@@ -111,8 +111,9 @@ Thêm rule vào profile không làm field lạ có autocomplete.
 | `Formula Variable Binding` | Binding của Formula Builder theo doctype / field | Có, qua adapter `fvb_scope` | Nguồn duy nhất có phạm vi field riêng (`applies_to_field`) |
 
 **Điều dễ lẫn nhất:** dòng `AL Variable Library` bật **Người dùng nhập** (`is_input`) **không** tự nuôi
-dialog "Tham số BOM". Dialog đó đọc `AL Variable Set` và biến hệ thống của Library. Cờ `is_input`
-chỉ đăng ký **tên biến** cho gợi ý và cho validate; giá trị đến từ chỗ khác. Cùng lý do với `row_literals`:
+dialog "Tham số BOM". Dialog đó đọc `AL Variable Set` và biến hệ thống của Library (biến hệ thống
+hiện ở vùng riêng "Biến hệ thống (tự động)", sửa được khi cần). Cờ `is_input` chỉ đăng ký **tên
+biến** cho gợi ý và cho validate; giá trị đến từ chỗ khác. Cùng lý do với `row_literals`:
 đăng ký tên, không tạo giá trị. Chi tiết đường đi của từng biến:
 [nguon-bien-theo-doctype.md](nguon-bien-theo-doctype.md).
 

@@ -10,7 +10,6 @@
   "label",
   "column_0",
   "category",
-  "group_tag",
   "is_active",
   "section_1",
   "description"
@@ -19,23 +18,25 @@
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin cơ bản"
   },
   {
    "fieldname": "slug",
    "fieldtype": "Data",
-   "label": "Slug Code",
+   "label": "Mã dòng",
    "reqd": 1,
    "unique": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "description": "Mã dòng, viết thường, không dấu (ví dụ kinh_tren). Công thức của dòng khác tham chiếu dòng này qua mã dòng; đổi mã sẽ làm công thức cũ không tìm thấy dòng."
   },
   {
    "fieldname": "label",
    "fieldtype": "Data",
-   "label": "Label",
+   "label": "Tên dòng",
    "reqd": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "description": "Tên dòng hiển thị cho người dùng (ví dụ Kính trên, Nẹp trên)."
   },
   {
    "fieldname": "column_0",
@@ -44,33 +45,26 @@
   {
    "fieldname": "category",
    "fieldtype": "Link",
-   "label": "Material Category",
+   "label": "Nhóm vật tư",
    "reqd": 1,
    "options": "AL Material Category"
   },
   {
-   "fieldname": "group_tag",
-   "fieldtype": "Select",
-   "label": "Group Tag",
-   "options": "KHUNG\nCANH\nGLASS\nNEP\nKEO\nGIOANG\nVIT\nPK",
-   "description": "Nhóm gắn thẻ để gom dòng trong màn cấu hình. Chỉ một số ít lựa chọn nên dùng danh sách chọn; cần nhóm mới ⇒ nhờ quản trị kỹ thuật bổ sung."
-  },
-  {
    "fieldname": "is_active",
    "fieldtype": "Check",
-   "label": "Is Active?",
+   "label": "Đang dùng?",
    "default": "1",
-   "description": "T\u1eaft \u0111\u1ec3 \"ngh\u1ec9 h\u01b0u\" 1 slug l\u1ed7i th\u1eddi m\u00e0 kh\u00f4ng x\u00f3a record (tr\u00e1nh v\u1ee1 Link \u1edf AL Bom Item/AL Accessory Item \u0111ang tham chi\u1ebfu slug c\u0169). Dropdown ch\u1ecdn slug m\u1edbi n\u00ean l\u1ecdc is_active=1."
+   "description": "Tắt để tạm ngừng dùng một mã dòng mà không phải xoá bản ghi (tránh làm hỏng các dòng cũ đang tham chiếu mã đó)."
   },
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "Details"
+   "label": "Chi tiết"
   },
   {
    "fieldname": "description",
    "fieldtype": "Small Text",
-   "label": "Description"
+   "label": "Mô tả"
   }
  ],
  "grid_page_length": 50,

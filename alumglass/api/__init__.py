@@ -738,7 +738,7 @@ def get_rule_input_variables():
     Biến toàn cục luôn `True` (engine đọc từ inputs của lượt tính).
 
     `computed = True` (§7.6): biến THEO DÒNG đọc được, nhưng giá trị do engine
-    TÍNH/nạp cho MỌI dòng BOM (`weight_per_unit`, `unit_price`, `scrap_pct`,
+    TÍNH/nạp cho MỌI dòng BOM (`weight_per_unit`, `unit_price`,
     `calc_pattern`, `item_code`, `color`, `supplier_location`,
     `install_position`, `cut_angle`, `note`, `has_weight`) — ⛔ phải field của
     `AL Glass Master`. Client dùng cờ này để cho chọn MỌI dòng BOM thay vì
@@ -1302,14 +1302,14 @@ def get_formula_context(doctype, docname=None, fieldname=None,
 
     # ── 9. Slug Library ─────────────────────────────────────────────
     slugs = frappe.get_all("AL Slug Library",
-                           fields=["slug", "label", "category", "group_tag"],
-                           order_by="group_tag, slug")
+                           fields=["slug", "label", "category"],
+                           order_by="category, slug")
     for s in slugs:
         references.append({
             "name": f"items.{s['slug']}.{{field}}",
             "label": f"{s['slug']} — {s.get('label', '')}",
             "doctype": "AL Bom Item",
-            "group": s.get("group_tag") or "Unknown",
+            "group": s.get("category") or "Khác",
             "category": s.get("category") or "",
         })
 
@@ -1891,11 +1891,8 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
 
     # ── 2b. V6 P5 (Phase 1c): overlay giá trị hệ profile vào default_value của
     #     system vars — dialog hiển thị đúng giá trị theo profile đã chọn.
-    #     Child table `system_variables` ưu tiên; phần field của profile đọc
-    #     DATA-DRIVEN từ AL Variable Library (source_doctype="AL Profile
-    #     System" + source_field) — trước đây map CỨNG 4 cặp offset_* và đã
-    #     SAI tên (offset_crossbar→OFFSET_DO_NGANG là ca điển hình). Thêm
-    #     biến hệ profile = thêm 1 record Library, không sửa code.
+    #     Nguồn duy nhất của giá trị theo hệ nhôm là bảng con
+    #     `AL Profile System.system_variables` (đã bỏ 4 ô offset cứng).
     if profile_system_code:
         try:
             ps_doc = frappe.get_cached_doc("AL Profile System", bom_set.profile_system)
@@ -1903,33 +1900,6 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
             for row in ps_doc.get("system_variables") or []:
                 if row.get("is_active") and row.get("value") not in (None, ""):
                     profile_vals[row.get("variable")] = row.get("value")
-
-            profile_sys_vars = frappe.get_all(
-                "AL Variable Library",
-                filters={"is_system": 1, "source_doctype": "AL Profile System"},
-                fields=["var_name", "source_field"],
-            )
-            for sv in profile_sys_vars:
-                source_field = sv.get("source_field")
-                if not source_field:
-                    continue
-                val = ps_doc.get(source_field)
-                if val is not None and sv["var_name"] not in profile_vals:
-                    profile_vals[sv["var_name"]] = val
-
-            # Fallback 4 tên CŨ chỉ khi Library CHƯA có dòng nào map "AL Profile
-            # System" (site chưa seed) — giữ dialog có giá trị như trước, và
-            # tự hết hiệu lực ngay khi Library được seed.
-            if not profile_sys_vars:
-                for fname, vname in (
-                    ("offset_frame", "OFFSET_FRAME"),
-                    ("offset_glass", "OFFSET_GLASS"),
-                    ("offset_fixed", "OFFSET_FIXED"),
-                    ("offset_crossbar", "OFFSET_DO_NGANG"),
-                ):
-                    val = ps_doc.get(fname)
-                    if val is not None and vname not in profile_vals:
-                        profile_vals[vname] = val
 
             for v in variables:
                 if v.get("var_name") in profile_vals:
@@ -2520,8 +2490,9 @@ def get_result_display(quotation_item_name, result_json=None):
             "line_label": ln.get("line_label", "") or "",
             "item_name": ln.get("item_name", "") or "",
             "item_code": ln.get("item_code", "") or "",
-            # `Rule` / `Fixed` / `Formula` — client dùng để biết dòng chọn mã
-            # theo QUY TẮC (nhánh hiện "Chưa tra được mã" + hộp giải thích).
+            # `Rule` / `Fixed` (chế độ `Formula` cũ đã bỏ) — client dùng để
+            # biết dòng chọn mã theo QUY TẮC (nhánh hiện "Chưa tra được mã"
+            # + hộp giải thích).
             # Thiếu khoá này thì nhánh `item_selection_mode === "Rule"` phía
             # client là nhánh CHẾT ⇒ dòng Rule thiếu mã hiện slug.
             "item_selection_mode": ln.get("item_selection_mode", "") or "",
@@ -2947,9 +2918,9 @@ def explain_bom_line(quotation_item_name, slug, result_json=None, parent=None):
                 '"Tham số BOM" → mục "Kính theo vị trí" để chọn kính, rồi bấm '
                 '"Tính giá".', True)
         elif ref_glass:
-            # Dòng nẹp/keo KHÔNG tự có thông số kính — rule_input_expr trỏ
-            # sang dòng kính. Đọc dòng đó từ CÙNG JSON kết quả (không tính
-            # lại engine).
+            # Dòng nẹp/keo KHÔNG tự có thông số kính — quy tắc chọn mã của
+            # dòng trỏ sang dòng kính (`rule_input_row` + biến tra theo).
+            # Đọc dòng đó từ CÙNG JSON kết quả (không tính lại engine).
             detail = 'Giá trị lấy từ dòng "%s" — %s' % (ref_label, ref_glass)
             if ref_field:
                 ref_value = (ref_line or {}).get(ref_field)
@@ -3052,9 +3023,6 @@ def explain_bom_line(quotation_item_name, slug, result_json=None, parent=None):
             _fmt_number(line.get("width")),
             _fmt_number(line.get("height")),
             _fmt_number(line.get("qty")))
-        scrap_pct = line.get("scrap_pct", 0) or 0
-        if scrap_pct:
-            detail += ", hao hụt %s%%" % _fmt_number(scrap_pct)
         detail += " → SL đơn vị %s; tổng SL %s%s" % (
             _fmt_number(line.get("unit_qty")),
             _fmt_number(line.get("total_qty")),

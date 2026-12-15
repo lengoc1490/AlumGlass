@@ -12,10 +12,8 @@ Nguyên tắc (theo thiết kế §4.3 Đ2):
   · Cả 4 doctype đều ``autoname = field:<mã>`` ⇒ phải đặt mã MỚI **trước khi
     insert**; mã trùng ⇒ ném lỗi rõ ràng, ⛔ tự thêm số (*-1, *-2) để người
     dùng khỏi nhận mã mình không chọn.
-  · Ghi nguồn gốc ``cloned_from`` / ``cloned_at`` để về sau biết bộ nào là gốc
-    ("clone trôi" là rủi ro đã nêu trong thiết kế).
-  · Site chưa migrate (chưa có 2 cột) **vẫn phải tạo được**: bỏ 2 field đó +
-    cảnh báo, ⛔ để lỗi cột thiếu làm hỏng luồng tạo sản phẩm.
+  · Không ghi nguồn gốc ``cloned_from`` / ``cloned_at`` — hai trường này đã
+    bỏ khỏi 4 DocType (dữ liệu nguồn gốc không còn lưu trên bộ mới).
 
 Các bộ được nhân bản (nếu nguồn có trỏ tới):
 
@@ -40,10 +38,6 @@ COST_TEMPLATE = "AL Cost Template"
 VARIABLE_SET = "AL Variable Set"
 BOM = "AL BOM"
 BOM_VERSION = "AL BOM Version"
-
-# ── Field nguồn gốc (2 field đọc-only thêm vào cả 4 doctype) ────────────
-CLONED_FROM_FIELD = "cloned_from"
-CLONED_AT_FIELD = "cloned_at"
 
 # Field mã + field tên của từng doctype được nhân bản.
 _KIND_META = {
@@ -88,14 +82,6 @@ def _clean(value):
     return value.strip()
 
 
-def _has_column(doctype, column):
-    """Cột đã có trên site chưa — dùng để chịu được site chưa migrate."""
-    try:
-        return bool(frappe.db.has_column(doctype, column))
-    except Exception:
-        return False
-
-
 class _Warnings:
     """Danh sách cảnh báo, giữ thứ tự và bỏ trùng."""
 
@@ -136,38 +122,6 @@ def _warn_unknown_options(options, warnings):
         warnings.add(
             "Bỏ qua tuỳ chọn không dùng được: %s. Chỉ nhận accessory_set, "
             "variable_set, cost_template." % ", ".join(unknown))
-
-
-# ══════════════════════════════════════════════════════════════════════
-# Nguồn gốc (cloned_from / cloned_at)
-# ══════════════════════════════════════════════════════════════════════
-def _apply_provenance(doc, provenance, warnings):
-    """Ghi "tạo từ <mã bộ gốc> lúc <giờ>" — bỏ qua khi site chưa migrate.
-
-    `provenance` là **mã/tên bộ gốc** (người đọc được), ⛔ "DocType:tên":
-    người dùng thấy chuỗi này ngay trên form nên không được có tên bảng kỹ thuật.
-
-    Trả True nếu đã ghi được. Khi thiếu cột ⇒ cảnh báo MỘT lần cho mỗi doctype
-    (site chưa chạy `bench migrate`) và ⛔ ném lỗi: migrate là việc của quản
-    trị, không phải lý do chặn nhân viên tạo sản phẩm.
-    """
-    doctype = doc.doctype
-    missing = [field for field in (CLONED_FROM_FIELD, CLONED_AT_FIELD)
-               if not _has_column(doctype, field)]
-    if missing:
-        # Chi tiết kỹ thuật (tên cột, tên DocType) vào Error Log; người dùng
-        # chỉ cần biết việc gì chưa có và nhờ ai.
-        frappe.log_error(
-            "product_clone: thiếu cột nguồn gốc trên %s: %s"
-            % (doctype, ", ".join(missing)),
-            "AlumGlass B9: thiếu cột nguồn gốc")
-        warnings.add(
-            "Bộ mới đã tạo nhưng chưa lưu được dấu vết \"tạo từ bộ nào, lúc "
-            "nào\". Nhờ quản trị bật phần này rồi tạo lại nếu cần dấu vết.")
-        return False
-    doc.set(CLONED_FROM_FIELD, provenance)
-    doc.set(CLONED_AT_FIELD, frappe.utils.now())
-    return True
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -384,14 +338,14 @@ def _created_row(doc, plan_row):
     }
 
 
-def _clone_document(doctype, source_name, code, new_name, provenance, warnings,
+def _clone_document(doctype, source_name, code, new_name, warnings,
                     extra=None):
     """Nhân bản 1 chứng từ (copy_doc theo meta) rồi đặt mã mới trước insert."""
     source = frappe.get_doc(doctype, source_name)
-    return _insert_clone(source, code, new_name, provenance, warnings, extra)
+    return _insert_clone(source, code, new_name, warnings, extra)
 
 
-def _insert_clone(source, code, new_name, provenance, warnings, extra=None):
+def _insert_clone(source, code, new_name, warnings, extra=None):
     code_field, name_field = _KIND_META[source.doctype]
     doc = frappe.copy_doc(source)
     doc.name = None
@@ -400,7 +354,6 @@ def _insert_clone(source, code, new_name, provenance, warnings, extra=None):
         doc.set(name_field, new_name)
     for fieldname, value in (extra or {}).items():
         doc.set(fieldname, value)
-    _apply_provenance(doc, provenance, warnings)
     doc.insert()
     return doc
 
@@ -424,7 +377,7 @@ def _execute_plan(plan, source_set_code, warnings):
         for item in plan[1:]:
             doc = _clone_document(
                 item["doctype"], item["source"], item["code"], item["name"],
-                item["source"], warnings,
+                warnings,
                 extra=(item.get("extra") or {}).get("repoint"))
             created.append(_created_row(doc, item))
 
@@ -436,8 +389,6 @@ def _execute_plan(plan, source_set_code, warnings):
         bom_doc.set("set_code", bom_plan["code"])
         bom_doc.set("set_name", bom_plan["name"])
         _repoint_links(bom_doc, plan)
-        _apply_provenance(
-            bom_doc, source_set_code, warnings)
         bom_doc.insert()
         created.insert(0, _created_row(bom_doc, bom_plan))
     except Exception:
@@ -632,8 +583,6 @@ def clone_from_version(version_name, new_code, new_name=None, options=None,
             "Bỏ qua %d ô trong snapshot không còn tồn tại trên bộ BOM hiện "
             "tại (field đã bị gỡ khỏi hệ thống)." % dropped)
 
-    # Nguồn gốc người-đọc-được: tên phiên bản, ⛔ "DocType:tên".
-    _apply_provenance(doc, version_name, warnings)
     try:
         doc.insert()
     except Exception:

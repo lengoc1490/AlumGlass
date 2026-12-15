@@ -34,7 +34,7 @@
    "reqd": 1
   },
   {
-   "description": "Nguồn biến cần lọc. Mỗi nguồn ứng với 1 adapter đã đăng ký.",
+   "description": "Nguồn biến cần lọc (thư viện biến, bộ biến, nhóm chi phí, biến theo dòng…).",
    "fieldname": "source_kind",
    "fieldtype": "Select",
    "in_list_view": 1,
@@ -43,7 +43,7 @@
    "reqd": 1
   },
   {
-   "description": "Để trống hoặc * = mọi bản ghi của nguồn. AUTO = tự dò theo chứng từ hiện tại. Hoặc mã cụ thể / danh sách ngăn cách bởi |.",
+   "description": "Để trống hoặc nhập * = áp cho mọi bản ghi của nguồn. Nhập mã cụ thể (nhiều mã ngăn cách bởi dấu |) để chỉ lọc theo các bản ghi đó.",
    "fieldname": "source_ref",
    "fieldtype": "Data",
    "in_list_view": 1,
@@ -54,7 +54,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Nhóm hiển thị trong autocomplete. VD: 01 · Chi phí",
+   "description": "Nhóm hiển thị khi gợi ý biến. Ví dụ: 01 · Chi phí.",
    "fieldname": "group_label",
    "fieldtype": "Data",
    "in_list_view": 1,
@@ -84,7 +84,7 @@
    "label": "Tiền tố tên"
   },
   {
-   "description": "Biểu thức chính quy Python, dùng re.search trên tên biến.",
+   "description": "Mẫu tìm kiếm theo tên biến (biểu thức chính quy; khớp một phần tên là đủ).",
    "fieldname": "name_regex",
    "fieldtype": "Data",
    "label": "Regex tên biến"
@@ -94,10 +94,10 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Lọc theo category/nhóm của nguồn (không phân biệt hoa thường), ngăn cách bởi |.",
+   "description": "Lọc theo nhóm của nguồn (không phân biệt hoa thường), nhiều nhóm ngăn cách bởi dấu |.",
    "fieldname": "category_tag",
    "fieldtype": "Data",
-   "label": "Category"
+   "label": "Nhóm của nguồn"
   },
   {
    "fieldname": "var_type",
@@ -106,25 +106,25 @@
    "options": "\nFloat\nInt\nData\nSelect\nLink\nCheck\nCurrency\nPercent"
   },
   {
-   "description": "Chỉ dùng cho nguồn fvb_scope: lọc theo Formula Variable Binding.source_type.",
+   "description": "Chỉ dùng cho nguồn “Liên kết biến công thức”: lọc theo kiểu nguồn của liên kết (ví dụ lấy từ bảng dữ liệu, từ công thức…).",
    "fieldname": "source_type",
    "fieldtype": "Data",
-   "label": "Source Type (FVB)"
+   "label": "Kiểu nguồn liên kết"
   },
   {
    "fieldname": "section_field",
    "fieldtype": "Section Break",
-   "label": "Lọc theo field đang sửa"
+   "label": "Lọc theo ô đang sửa"
   },
   {
-   "description": "JSON list các fieldname được phép hiện. VD: [\"qty\",\"width\"]. Để trống = mọi field. Khi client không gửi fieldname thì bỏ qua điều kiện này (không chặn oan).",
+   "description": "Ví dụ ô số lượng, ô chiều rộng. Để trống = cho phép mọi ô dữ liệu. Khi nơi gọi không gửi tên ô cụ thể thì bỏ qua điều kiện này (không chặn oan).",
    "fieldname": "only_fields",
    "fieldtype": "Small Text",
-   "label": "Chỉ hiện ở field"
+   "label": "Chỉ hiện ở ô dữ liệu"
   },
   {
    "default": "0",
-   "description": "Chỉ hiện biến khi resolve được giá trị khác rỗng.",
+   "description": "Chỉ hiện biến khi lấy được giá trị khác rỗng.",
    "fieldname": "require_value",
    "fieldtype": "Check",
    "label": "Bắt buộc có giá trị"

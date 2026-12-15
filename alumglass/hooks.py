@@ -64,13 +64,21 @@ app_include_js = [
     "/assets/alumglass/js/formula_setup.js?v=1.3.0",
     "/assets/alumglass/js/cost_template.js?v=1.2.0",
     "/assets/alumglass/js/grid_placeholder.js?v=1.0.1",
-    "/assets/alumglass/js/excel_io.js?v=1.0.1",
+    "/assets/alumglass/js/excel_io.js?v=1.0.2",
+    # 2026-12-15: lõi dialog Tham số BOM dùng chung cho form Quotation và
+    # trang Tính giá nhanh (pricing-center) — tách khỏi doctype_js quotation.js
+    # để trang nạp được qua /assets (doctype_js không phục vụ như asset).
+    # v1.0.2: vòng sửa UX1 (nhãn kiểu Việt, nút lỗi không kẹt, cảnh báo tham
+    # số đã đổi, tiêu đề Nhập/xuất Excel).
+    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.2",
     # Đèn báo mã cũ: so dấu build của quotation.js với bản mong đợi — trình
     # duyệt còn cache doctype_js cũ thì báo người dùng (xem tệp + docs/ops).
     # v0.0.7 (2026-11-25c): dấu build mong đợi đổi theo quotation.js.
     # v0.0.8 (2026-11-25d): quotation.js đổi mapper raw_to_display (nhãn thay
     # slug + giữ cờ quy tắc) ⇒ nâng dấu build cùng lúc.
-    "/assets/alumglass/js/build_beacon.js?v=0.0.8",
+    # v0.0.9 (2026-12-15a): dialog tham số 9 vùng + trang Tính giá nhanh.
+    # v0.0.10 (2026-12-15b): sửa UX1 vòng 2–3 (core + quotation + beacon cùng dấu).
+    "/assets/alumglass/js/build_beacon.js?v=0.0.10",
 ]
 app_include_css = [
     "/assets/alumglass/css/formula_fix.css?v=1.0.0",
@@ -90,6 +98,24 @@ doctype_js = {
     # doctype CON, `__js` không được eval trong lưới — chúng nạp qua
     # app_include_js (xem khối JS/CSS bên trên).
     "AL Rule": "al_formula_rules/doctype/al_rule/al_rule.js",
+    # 2026-12-15: form script của AL Variable Library (bảng chọn Options theo
+    # kiểu Select + widget giá trị mặc định) và AL Formula Field (nạp danh
+    # sách Fieldname hợp lệ theo Doctype/bảng con). Phải khai ở đây vì Frappe
+    # chỉ nhúng tệp `doctype_js` vào form meta; tệp nằm trong thư mục doctype
+    # tự nó KHÔNG được nạp.
+    "AL Variable Library": "al_master_data/doctype/al_variable_library/al_variable_library.js",
+    "AL Formula Field": "al_master_data/doctype/al_formula_field/al_formula_field.js",
+    # 2026-12-15: nhãn hiển thị tiếng Việt cho các ô chọn mã enum kỹ thuật
+    # (giữ nguyên giá trị lưu trong DB) — cùng cơ chế nhúng vào form meta.
+    "AL Cost Bucket": "al_bom_engine/doctype/al_cost_bucket/al_cost_bucket.js",
+    "AL Pricing Dimension": "al_master_data/doctype/al_pricing_dimension/al_pricing_dimension.js",
+}
+
+# ---- DocType List JS (nhãn tiếng Việt trên danh sách) ----
+doctype_list_js = {
+    "AL Rule": "al_formula_rules/doctype/al_rule/al_rule_list.js",
+    "AL Cost Bucket": "al_bom_engine/doctype/al_cost_bucket/al_cost_bucket_list.js",
+    "AL Variable Library": "al_master_data/doctype/al_variable_library/al_variable_library_list.js",
 }
 
 # ---- Custom Fields ----

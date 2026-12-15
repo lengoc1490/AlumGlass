@@ -357,6 +357,80 @@ check("(4e) dòng ĐÃ LƯU ⛔ không result_json → nút dùng đường cũ 
     assert(!/data-explain-key="ex-/.test(btn), "không có payload thì ⛔ gắn key");
 });
 
+check("(4g) Y2: dòng MỚI chưa có phiếu cha ⇒ ẨN nút giải thích (không có gì để giải thích)", () => {
+    const html = render_lines({
+        quotation_item: "",
+        explain_result_json: RESULT_JSON,
+        explain_parent: "",
+    });
+    eq(explain_btn(html), null);
+});
+
+check("(4h) Y2: bấm giải thích khi chưa có dữ liệu ⇒ báo rõ chưa lưu, ⛔ im lặng", () => {
+    let shown = "";
+    const old_alert = frappe.show_alert;
+    frappe.show_alert = function (payload) {
+        shown = String((payload && payload.message) || payload || "");
+    };
+    try {
+        alumglass.explain_bom_line_dialog({ quotation_item: "", slug: "kinh_tren" });
+    } finally {
+        frappe.show_alert = old_alert;
+    }
+    assert(shown.indexOf("chưa được lưu") >= 0, "phải nói rõ dòng chưa lưu: " + shown);
+});
+
+// R1 — kiểu biến hiển thị tiếng Việt, vẫn nhận mã cũ và nhãn tiếng Việt.
+check("(5a) R1: mã kiểu cũ ⇄ nhãn tiếng Việt chuẩn hoá đúng", () => {
+    const ag = global.alumglass || alumglass;
+    eq(ag.normalize_var_type("Float"), "Float");
+    eq(ag.normalize_var_type("Số lẻ"), "Float");
+    eq(ag.normalize_var_type("so le"), "Float");
+    eq(ag.normalize_var_type("Data"), "Data");
+    eq(ag.normalize_var_type("Chữ"), "Data");
+    eq(ag.normalize_var_type("Percent"), "Percent");
+    eq(ag.normalize_var_type("Phần trăm"), "Percent");
+    eq(ag.normalize_var_type("Check"), "Check");
+    eq(ag.normalize_var_type("Có/Không"), "Check");
+    eq(ag.normalize_var_type("Không rõ"), "");
+    eq(ag.var_type_label("Check"), "Có/Không");
+    eq(ag.var_type_label("Int"), "Số nguyên");
+    eq(ag.var_type_label("Select"), "Danh sách chọn");
+    eq(ag.var_type_label("Link"), "Liên kết");
+    eq(ag.var_type_label("Currency"), "Tiền tệ");
+});
+
+check("(5b) bộ nhãn chuẩn: nhận nhãn mới, nhãn cũ, không dấu và mã cũ", () => {
+    const ag = global.alumglass || alumglass;
+    const cases = [
+        // Nhãn chuẩn dùng trên form Thư viện biến
+        ["Chữ", "Data"], ["Số lẻ", "Float"], ["Số nguyên", "Int"],
+        ["Danh sách chọn", "Select"], ["Liên kết", "Link"], ["Có/Không", "Check"],
+        ["Tiền tệ", "Currency"], ["Phần trăm", "Percent"],
+        // Nhãn cũ của màn Thư viện biến
+        ["Số thập phân", "Float"], ["Chọn danh sách", "Select"],
+        ["Liên kết bảng dữ liệu", "Link"], ["Tiền", "Currency"], ["Đúng/Sai", "Check"],
+        // Bản không dấu
+        ["Chu", "Data"], ["So le", "Float"], ["So nguyen", "Int"],
+        ["Danh sach chon", "Select"], ["Lien ket", "Link"], ["Co/Khong", "Check"],
+        ["Tien te", "Currency"], ["Phan tram", "Percent"],
+        ["So thap phan", "Float"], ["Chon danh sach", "Select"],
+        ["Lien ket bang du lieu", "Link"], ["Tien", "Currency"], ["Dung/Sai", "Check"],
+        // Mã nội bộ
+        ["Data", "Data"], ["Float", "Float"], ["Int", "Int"], ["Select", "Select"],
+        ["Link", "Link"], ["Check", "Check"], ["Currency", "Currency"], ["Percent", "Percent"],
+    ];
+    cases.forEach(([input, code]) => {
+        eq(ag.normalize_var_type(input), code);
+        eq(ag.var_type_label(input), ag.VAR_TYPE_LABELS[code]);
+    });
+    eq(ag.var_type_label("Số thập phân"), "Số lẻ");
+    eq(ag.var_type_label("Chọn danh sách"), "Danh sách chọn");
+    eq(ag.var_type_label("Liên kết bảng dữ liệu"), "Liên kết");
+    eq(ag.var_type_label("Tiền"), "Tiền tệ");
+    eq(ag.var_type_label("Đúng/Sai"), "Có/Không");
+});
+
 check("(4f) đăng ký payload nhận cả object (⛔ để lọt '[object Object]')", () => {
     const key = alumglass.register_explain_payload({ lines: [] }, "QTN-1");
     assert(key, "object cũng phải đăng ký được");

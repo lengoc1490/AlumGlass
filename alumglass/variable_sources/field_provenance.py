@@ -3,7 +3,7 @@
 
 Vì sao cần
 ──────────
-Cùng một con số (độ dày kính, đơn giá, % hao hụt…) đi vào engine qua nhiều
+Cùng một con số (độ dày kính, đơn giá…) đi vào engine qua nhiều
 đường khác nhau, và giao diện gợi ý biến phải nói được "biến này lấy từ đâu"
 để người cấu hình không đoán. Trước bản vá, mỗi nơi tự viết một câu mô tả
 (uie `adapters.py`, tài liệu, seed) ⇒ sửa một chỗ là lệch các chỗ còn lại.
@@ -56,11 +56,6 @@ ROW_LITERAL_SOURCES = {
         "label": "Khổ kính tối đa (m²)",
     },
     # ── Vật tư / danh mục ────────────────────────────────────────────
-    "scrap_pct": {
-        "doctype": "AL Material Category",
-        "field": "default_scrap_pct",
-        "label": "% Hao hụt",
-    },
     "has_weight": {
         "doctype": "AL Material Category",
         "field": "has_weight",
@@ -138,7 +133,6 @@ _DISPLAY_LABELS = {
     "glass_thick": "Độ dày kính",
     "glass_type": "Loại kính",
     "max_area_m2": "Khổ kính tối đa",
-    "scrap_pct": "Hao hụt",
     "unit_price": "Đơn giá",
     "weight_per_unit": "Trọng lượng riêng",
     "calc_pattern": "Cách tính số lượng",
@@ -150,7 +144,6 @@ _DISPLAY_UNITS = {
     "total_thick_mm": " mm",
     "glass_thick": " mm",
     "max_area_m2": " m²",
-    "scrap_pct": "%",
 }
 
 

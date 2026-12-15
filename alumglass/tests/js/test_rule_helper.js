@@ -1140,7 +1140,7 @@ check("Xuất API — đủ hàm cho AL Bom Item / AL Accessory Item / AL Rule",
         "callPreviewRule",
         "extractServerMessage",
         "insertFormula", "rowFieldWrapper",
-        "openInsert", "openRulePreview", "openInputPicker",
+        "openInsert", "openRulePreview",
     ].forEach((name) => {
         assert(typeof helper[name] === "function", "thiếu hàm " + name);
     });

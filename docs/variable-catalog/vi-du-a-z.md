@@ -11,6 +11,13 @@
 >
 > Mọi câu bên dưới nhắc “mở `AL Variable Settings`” là **lịch sử đã xoá hẳn** — trạng thái hiện tại xem
 > [thiết kế gộp cấu hình](../design/gop-noi-cau-hinh-bien-va-tinh-toan.md).
+>
+> 🔴 **Cập nhật 2026-12-15 (dọn master data):** các field/literal đã bỏ — `scrap_pct` (và
+> `default_scrap_pct`, `apply_scrap_pct`), `AL Slug Library.group_tag`, `AL Bom Set.formula_fieldnames`,
+> `AL Formula Field.id_field/editor_opts`, `AL Rule.current_version`; bốn ô `AL Profile System.offset_*`
+> chuyển vào bảng con `system_variables`. Mọi câu dưới đây nhắc chúng là lịch sử — trạng thái hiện tại
+> xem [huong-dan-truong-du-lieu-alumglass.md](../huong-dan-truong-du-lieu-alumglass.md) và
+> [huong-dan-al-rule-formula-variable.md](../huong-dan-al-rule-formula-variable.md).
 
 
 > **Mốc code tài liệu này mô tả**
@@ -360,7 +367,7 @@ Patch còn 3 dòng cấp cha (đủ 11): `AL Alert Config.trigger_condition`,
 
 1. `child_table` là **tên field bảng** (`items`), ⛔ không phải tên doctype con (`AL Bom Item`).
    Field cấp cha ⇒ để trống.
-2. `target_doctype` là fieldname thật trong DB (nhãn form: **Doctype**). ⛔ Không đặt tên field là
+2. `target_doctype` là fieldname thật trong DB (nhãn form: **Bảng dữ liệu**). ⛔ Không đặt tên field là
    `doctype` — Frappe coi là từ khoá dành riêng, migrate sẽ từ chối.
 3. Bộ `(target_doctype, child_table, fieldname)` phải **duy nhất**; controller chặn lưu nếu trùng.
 

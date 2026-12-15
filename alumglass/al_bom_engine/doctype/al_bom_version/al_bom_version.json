@@ -24,7 +24,7 @@
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin cơ bản"
   },
   {
    "fieldname": "bom",
@@ -39,7 +39,7 @@
    "fieldname": "version_name",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Version Name",
+   "label": "Tên phiên bản",
    "reqd": 1
   },
   {
@@ -49,41 +49,41 @@
   {
    "fieldname": "valid_from",
    "fieldtype": "Datetime",
-   "label": "Valid From",
+   "label": "Hiệu lực từ",
    "reqd": 1
   },
   {
    "fieldname": "valid_to",
    "fieldtype": "Datetime",
    "hidden": 1,
-   "label": "Valid To"
+   "label": "Hiệu lực đến"
   },
   {
    "fieldname": "workflow_state",
    "fieldtype": "Select",
-   "label": "Workflow State",
+   "label": "Trạng thái duyệt",
    "options": "Draft\nPending Approval\nApproved\nPublished\nRetired"
   },
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "Snapshots"
+   "label": "Bản chụp"
   },
   {
    "fieldname": "bom_set_snapshot",
    "fieldtype": "JSON",
-   "label": "BOM Set Snapshot"
+   "label": "Bản chụp bộ BOM"
   },
   {
    "fieldname": "cost_template_snapshot",
    "fieldtype": "JSON",
-   "label": "Cost Template Snapshot"
+   "label": "Bản chụp công thức chi phí"
   },
   {
-   "description": "Auto-captured t\u1ea1i th\u1eddi \u0111i\u1ec3m Publish \u2014 \u0111\u00f3ng b\u0103ng to\u00e0n b\u1ed9 AL Pricing Dimension + AL Variable Dimension Mapping \u0111\u1ec3 b\u00e1o gi\u00e1 t\u00e1i l\u1eadp \u0111\u01b0\u1ee3c. Immutable sau Published.",
+   "description": "Máy tự chụp lúc phát hành — đóng băng toàn bộ chiều tra giá và ánh xạ biến theo chiều để báo giá tái lập được. Không đổi sau khi phát hành.",
    "fieldname": "pricing_dimension_snapshot",
    "fieldtype": "Long Text",
-   "label": "Pricing Dimension Snapshot",
+   "label": "Bản chụp chiều tra giá",
    "no_copy": 1,
    "print_hide": 1,
    "read_only": 1
@@ -91,12 +91,12 @@
   {
    "fieldname": "section_2",
    "fieldtype": "Section Break",
-   "label": "Change Log"
+   "label": "Nhật ký thay đổi"
   },
   {
    "fieldname": "items",
    "fieldtype": "Table",
-   "label": "Change Log Items",
+   "label": "Các dòng nhật ký",
    "options": "AL BOM Change Log"
   }
  ],

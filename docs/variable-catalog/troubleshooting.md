@@ -1,5 +1,11 @@
 # Xử lý sự cố — Variable Catalog (v28_14)
 
+> 🔴 **Cập nhật 2026-12-15:** tài liệu này mô tả bản v28_14 (2026-11-12). Từ đợt dọn master data
+> 2026-12: `AL Variable Settings` đã gộp vào `AL Variable Library`; `scrap_pct`, `default_scrap_pct`,
+> `formula_fieldnames`, `editor_opts`, `id_field` (trên `AL Formula Field`) và `offset_*` (trên
+> `AL Profile System`) đã bỏ. Trạng thái hiện tại xem
+> [huong-dan-truong-du-lieu-alumglass.md](../huong-dan-truong-du-lieu-alumglass.md).
+
 > **Mốc code tài liệu này mô tả**
 >
 > | | |
@@ -237,7 +243,7 @@ bench --site <dev> execute alumglass.api.variable_catalog.get_row_literal_names
 | Dòng `items` của `AL Bom Set` / `AL Accessory Set` / `AL Cost Template` | `items` |
 | Field cấp cha (`trigger_condition`, `calc_fn`, `formula_expr`) | để **trống** |
 
-> `target_doctype` là fieldname thật trong DB (nhãn trên form: **Doctype**). ⛔ Không đặt tên
+> `target_doctype` là fieldname thật trong DB (nhãn trên form: **Bảng dữ liệu**). ⛔ Không đặt tên
 > field là `doctype` —
 > Frappe coi đó là từ khoá dành riêng và DocType bị từ chối khi migrate.
 

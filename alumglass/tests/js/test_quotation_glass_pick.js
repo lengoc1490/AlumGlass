@@ -2404,13 +2404,22 @@ check("(12d) kết quả preview ⇒ câu 'Giá vừa tính chưa được lưu�
     const dlg = makePreviewDialog({ frm: frm, child_doc: row });
     dlg._preview_unsaved = quotation.quotation._is_preview_unsaved(row);
     const html = dlg._unsaved_banner();
-    assert(html.indexOf("Giá vừa tính chưa được lưu") >= 0,
-        "phải nhắc rõ giá chưa lưu để người dùng không gửi khách bản cũ");
-    assert(html.indexOf("Bấm nút Lưu ở thanh trên") >= 0, "phải nêu việc cần làm");
-    assert(html.indexOf("đóng trang hoặc tải lại là mất kết quả này") >= 0,
-        "phải nêu HẬU QUẢ nếu bỏ qua (UX1 2026-11-21)");
+    // R6: chế độ báo giá — đúng tên nút thực tế "Áp dụng vào dòng", không
+    // còn câu chung "Bấm nút Lưu ở thanh trên" (sai ở cả 2 chế độ).
+    assert(html.indexOf("Bấm «Áp dụng vào dòng», rồi đóng hộp thoại và bấm Lưu báo giá.") >= 0,
+        "chế độ báo giá phải nêu đúng nút Áp dụng vào dòng rồi Lưu báo giá");
+    assert(html.indexOf("Lưu ở thanh trên") < 0,
+        "⛔ còn câu cũ 'Bấm nút Lưu ở thanh trên'");
     assert(html.indexOf("al_calc") < 0 && html.indexOf("params_hash") < 0,
         "⛔ không phơi mã kỹ thuật ra người dùng");
+
+    // R6: chế độ trang Tính giá nhanh — đúng chuỗi nút của trang.
+    dlg.standalone = true;
+    const standalone_html = dlg._unsaved_banner();
+    assert(standalone_html.indexOf("Kết quả này chưa nằm trong bảng. Bấm «Áp dụng vào dòng đang tính», rồi «+ Thêm dòng vào bảng» và «Lưu nháp trang» nếu muốn giữ lại.") >= 0,
+        "chế độ độc lập phải nói đúng các nút của trang Tính giá nhanh");
+    assert(standalone_html.indexOf("Lưu báo giá") < 0,
+        "chế độ độc lập ⛔ nhắc nút Lưu báo giá");
 
     dlg._preview_unsaved = false;
     eq(dlg._unsaved_banner(), "", "chưa preview lượt nào ⇒ không hiện nhắc");

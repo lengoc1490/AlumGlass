@@ -22,12 +22,12 @@
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin cơ bản"
   },
   {
    "fieldname": "alert_code",
    "fieldtype": "Data",
-   "label": "Alert Code",
+   "label": "Mã cảnh báo",
    "reqd": 1,
    "unique": 1,
    "in_list_view": 1,
@@ -36,7 +36,7 @@
   {
    "fieldname": "alert_name",
    "fieldtype": "Data",
-   "label": "Alert Name",
+   "label": "Tên cảnh báo",
    "reqd": 1,
    "in_list_view": 1
   },
@@ -47,48 +47,49 @@
   {
    "fieldname": "alert_type",
    "fieldtype": "Select",
-   "label": "Alert Type",
+   "label": "Loại cảnh báo",
    "reqd": 1,
    "options": "BOM_VERSION_EXPIRED\nCOST_VARIANCE\nSCHEDULE_DELAY\nQC_FAILED\nMATERIAL_SHORTAGE\nWARRANTY_EXPIRING"
   },
   {
    "fieldname": "is_active",
    "fieldtype": "Check",
-   "label": "Is Active?",
+   "label": "Đang dùng?",
    "default": "1"
   },
   {
    "fieldname": "cooldown_minutes",
    "fieldtype": "Int",
-   "label": "Cooldown (minutes)"
+   "label": "Thời gian chờ (phút)"
   },
   {
    "fieldname": "variable_profile",
    "fieldtype": "Link",
-   "label": "Variable Profile",
+   "label": "Hồ sơ biến",
    "options": "AL Variable Profile",
-   "description": "Bộ lọc danh sách biến gợi ý (autocomplete/validate) cho biểu thức Trigger Condition. Để trống = dùng hành vi cũ."
+   "description": "Bộ lọc danh sách biến gợi ý khi soạn điều kiện kích hoạt cảnh báo. Để trống = dùng hành vi cũ."
   },
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "Configuration"
+   "label": "Cấu hình"
   },
   {
    "fieldname": "trigger_condition",
    "fieldtype": "Small Text",
-   "label": "Trigger Condition (FB formula)"
+   "label": "Điều kiện kích hoạt (công thức)",
+   "description": "Biểu thức điều kiện để gửi cảnh báo."
   },
   {
    "fieldname": "recipients",
    "fieldtype": "Table MultiSelect",
-   "label": "Recipients",
+   "label": "Người nhận",
    "options": "User"
   },
   {
    "fieldname": "notification_channel",
    "fieldtype": "Select",
-   "label": "Notification Channel",
+   "label": "Kênh gửi",
    "options": "EMAIL\nSYSTEM\nSMS\nALL"
   }
  ],

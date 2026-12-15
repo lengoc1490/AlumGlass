@@ -7,14 +7,13 @@ Trước bản vá có BA danh sách cùng trả lời một câu:
     1. `AL Formula Field` (11 bản ghi seed) — sổ đăng ký, editor JS đã dùng;
     2. `AL Bom Set.formula_fieldnames` (JSON mỗi bộ một danh sách);
     3. `DEFAULT_FORMULA_FIELDS` (6 tên cứng, bom_orchestrator.py).
-Engine đọc (2) rồi rơi về (3); (1) không ai phía máy chủ đọc.
-
-Thứ tự ưu tiên đã cài (`BomOrchestrator._resolve_formula_fieldnames`):
-    1. Danh sách riêng của bộ CÓ giá trị ⇒ giữ hành vi cũ + cảnh báo
-       `formula_fields_legacy_list:<mã bộ>` (B0 chưa đo ⇒ ⛔ đổi số tiền);
-    2. Không có ⇒ sổ đăng ký `AL Formula Field` (items, is_active, sort_order);
-    3. Sổ đăng ký RỖNG ⇒ DEFAULT + cảnh báo `formula_fields_fallback_registry`;
-    4. Sổ đăng ký THIẾU field dòng BOM đang có công thức ⇒ dùng đúng registry
+Nay (2026-12) `AL Bom Set.formula_fieldnames` đã bị bỏ khỏi DocType — dữ liệu
+cũ còn sót trên doc/snapshot bị bỏ qua hoàn toàn. Thứ tự ưu tiên đã cài
+(`BomOrchestrator._resolve_formula_fieldnames`):
+    1. Sổ đăng ký `AL Formula Field` (items, is_active, sort_order) — nguồn
+       DUY NHẤT;
+    2. Sổ đăng ký RỖNG ⇒ DEFAULT + cảnh báo `formula_fields_fallback_registry`;
+    3. Sổ đăng ký THIẾU field dòng BOM đang có công thức ⇒ dùng đúng registry
        + cảnh báo `formula_fields_registry_thieu:<field>` (⛔ tự thêm lại).
 
 CÁCH CHẠY (không cần site):
@@ -164,10 +163,11 @@ def test_khong_danh_sach_rieng_va_so_dang_ky_day_du_khong_canh_bao():
 
 
 # ═══════════════════════════════════════════════════════════════════
-# (2) Có danh sách riêng ⇒ giữ hành vi cũ + CẢNH BÁO
+# (2) Dữ liệu cũ `formula_fieldnames` còn sót ⇒ BỎ QUA, dùng sổ đăng ký
 # ═══════════════════════════════════════════════════════════════════
-def test_danh_sach_rieng_duoc_giu_va_co_canh_bao():
-    """Bộ còn khai danh sách riêng ⇒ dùng nó (⛔ đổi số) + cảnh báo nêu mã bộ."""
+def test_danh_sach_rieng_cu_khong_con_duoc_dung():
+    """Field `AL Bom Set.formula_fieldnames` đã bỏ ⇒ doc còn sót giá trị cũ
+    cũng ⛔ được đọc; sổ đăng ký thắng, ⛔ cảnh báo legacy."""
     _setup_registry(_registry_six())
     orch = _make_orch(
         formula_fieldnames=json.dumps(["width", "qty"]),
@@ -175,23 +175,34 @@ def test_danh_sach_rieng_duoc_giu_va_co_canh_bao():
 
     fields = orch._resolve_formula_fieldnames()
 
-    assert fields == ["width", "qty"], fields
-    key = "formula_fields_legacy_list:ALBS-1"
-    assert key in orch.bom_engine_errors, orch.bom_engine_errors
-    message = orch.bom_engine_errors[key]
-    assert "ALBS-1" in message, message
-    assert "Formula Fieldnames" in message, message
+    assert fields == _SIX, fields
+    assert not [k for k in orch.bom_engine_errors
+                if k.startswith("formula_fields_legacy_list")], \
+        orch.bom_engine_errors
     # ⛔ cảnh báo rơi lưới / thiếu field khi đang dùng danh sách riêng.
     assert "formula_fields_fallback_registry" not in orch.bom_engine_errors
 
 
-def test_danh_sach_rieng_rong_thi_khong_canh_bao_legacy():
-    """ĐỐI CHỨNG ÂM: bỏ cảnh báo legacy ⇒ test (2) đỏ; ở đây key phải VẮNG.
+def test_danh_sach_rieng_cu_khong_che_canh_bao_thieu_field():
+    """Dữ liệu cũ còn sót ⛔ che cảnh báo registry thiếu field."""
+    _setup_registry([
+        _registry_row("width", sort_order=10),
+        _registry_row("height", sort_order=20),
+    ])
+    orch = _make_orch(
+        formula_fieldnames=json.dumps(["width", "height", "qty"]),
+        bom_items=_BOM_ITEMS)
 
-    Cùng một fixture, chỉ đổi `formula_fieldnames` từ danh sách sang None ⇒
-    khoá `formula_fields_legacy_list:*` biến mất. Nếu ai đó bỏ nhánh cảnh
-    báo trong code, test (2) đỏ; nếu ai đó kêu vô điều kiện, test này đỏ.
-    """
+    fields = orch._resolve_formula_fieldnames()
+
+    assert fields == ["width", "height"], fields
+    assert "formula_fields_registry_thieu:qty" in orch.bom_engine_errors, \
+        orch.bom_engine_errors
+
+
+def test_danh_sach_rieng_rong_thi_khong_canh_bao_legacy():
+    """ĐỐI CHỨNG ÂM: ⛔ còn khoá cảnh báo `formula_fields_legacy_list:*`
+    ở bất kỳ đường nào (field đã bỏ — cảnh báo legacy cũng đã bỏ)."""
     _setup_registry(_registry_six())
     orch = _make_orch(formula_fieldnames=None, bom_items=_BOM_ITEMS)
 
@@ -269,7 +280,7 @@ def test_so_dang_ky_co_du_field_thi_khong_canh_bao_thieu():
 
 
 # ═══════════════════════════════════════════════════════════════════
-# (5) Không đổi công thức/kết quả: danh sách riêng cũ == sổ đăng ký đầy đủ
+# (5) Không đổi công thức/kết quả: dữ liệu cũ còn sót == sổ đăng ký đầy đủ
 # ═══════════════════════════════════════════════════════════════════
 def _formula_pairs(orch):
     return [(f["name"], f["formula"]) for f in orch.bom_formulas]
@@ -279,15 +290,15 @@ def test_b3_danh_sach_rieng_cu_bang_so_dang_ky_day_du():
     """Cùng 6 field ⇒ danh sách formula (và kết quả B3) GIỐNG HỆT.
 
     Đây là cổng "⛔ đổi số tiền": 11 bản ghi seed của `AL Formula Field` khai
-    ĐÚNG 6 field của `DEFAULT_FORMULA_FIELDS`, nên bộ đang chạy bằng danh
-    sách riêng/`DEFAULT` phải ra y nguyên formula như trước.
+    ĐÚNG 6 field của `DEFAULT_FORMULA_FIELDS`, nên bộ còn sót danh sách cũ
+    (nay bị bỏ qua) hay bộ không có đều phải ra y nguyên formula như trước.
     """
     _setup_registry(_registry_six())
-    # (a) đường CŨ: danh sách riêng = 6 field
+    # (a) doc còn sót thuộc tính cũ `formula_fieldnames`
     old = _make_orch(formula_fieldnames=json.dumps(_SIX), bom_items=_BOM_ITEMS)
     old.b3_build_formulas()
 
-    # (b) đường MỚI: sổ đăng ký = đúng 6 field đó
+    # (b) doc không có thuộc tính cũ
     new = _make_orch(formula_fieldnames=None, bom_items=_BOM_ITEMS)
     new.b3_build_formulas()
 

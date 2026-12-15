@@ -29,11 +29,11 @@
    "label": "Thông tin chung"
   },
   {
-   "description": "Mã profile dùng để gán vào doctype mẹ. VD: P_COST_TEMPLATE_DEFAULT",
+   "description": "Mã hồ sơ dùng để gán vào bảng dữ liệu cha; nên đặt ngắn, dễ nhớ.",
    "fieldname": "profile_code",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Mã profile",
+   "label": "Mã hồ sơ",
    "reqd": 1,
    "unique": 1
   },
@@ -41,7 +41,7 @@
    "fieldname": "profile_name",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Tên profile",
+   "label": "Tên hồ sơ",
    "reqd": 1
   },
   {
@@ -63,15 +63,15 @@
    "label": "Hồ sơ mặc định"
   },
   {
-   "description": "Doctype nghiệp vụ gợi ý sẵn khi bấm 'Xem trước' hồ sơ này. Để trống thì người xem tự chọn.",
+   "description": "Bảng dữ liệu nghiệp vụ gợi ý sẵn khi bấm “Xem trước” hồ sơ này. Để trống thì người xem tự chọn.",
    "fieldname": "preview_doctype",
    "fieldtype": "Link",
-   "label": "Doctype xem trước",
+   "label": "Bảng dữ liệu xem trước",
    "options": "DocType"
   },
   {
    "default": "INCLUDE_ALL",
-   "description": "INCLUDE_ALL: mặc định hiện mọi biến, rules chỉ dùng để loại bớt. EXCLUDE_ALL: mặc định ẩn hết, chỉ hiện biến khớp rule Include.",
+   "description": "Hiện tất cả: mặc định hiện mọi biến, các luật chỉ dùng để loại bớt. Ẩn tất cả: mặc định ẩn hết, chỉ hiện biến khớp luật cho phép.",
    "fieldname": "default_action",
    "fieldtype": "Select",
    "label": "Chế độ mặc định",
@@ -96,19 +96,19 @@
   {
    "fieldname": "rules",
    "fieldtype": "Table",
-   "label": "Rules",
+   "label": "Luật lọc biến",
    "options": "AL Variable Profile Rule"
   },
   {
    "fieldname": "section_cross_row",
    "fieldtype": "Section Break",
-   "label": "Biến chéo dòng (slug)"
+   "label": "Biến chéo dòng"
   },
   {
-   "description": "Khai báo child table nào được gợi ý dạng items.<slug>.<field>. Để trống + default_action=INCLUDE_ALL thì dùng lại hành vi cũ (mọi child table).",
+   "description": "Khai báo bảng con nào được gợi ý biến chéo dòng (lấy giá trị từ ô của dòng khác trong cùng bộ). Để trống và chế độ mặc định là Hiện tất cả thì dùng lại hành vi cũ (mọi bảng con).",
    "fieldname": "cross_row",
    "fieldtype": "Table",
-   "label": "Cross Row",
+   "label": "Khai báo bảng con",
    "options": "AL Variable Cross Row"
   }
  ],

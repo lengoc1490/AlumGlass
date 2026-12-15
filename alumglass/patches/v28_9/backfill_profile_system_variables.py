@@ -23,25 +23,63 @@ OFFSET_MAP = [
 
 
 def execute():
-    profiles = frappe.get_all(
-        "AL Profile System",
-        fields=["name", "system_code", "offset_frame", "offset_glass", "offset_fixed", "offset_crossbar"],
-        order_by="name asc",
-    )
+    """Backfill an toàn khi 4 cột offset_* đã bỏ khỏi AL Profile System.
+
+    Site đã chạy patch mới (migrate_profile_offsets_to_system_variables) hoặc
+    đã migrate schema mới sẽ không còn cột offset_* — kiểm tra cột tồn tại
+    trước khi query, thiếu thì bỏ qua thay vì ném lỗi SQL.
+    """
+    try:
+        meta = frappe.get_meta("AL Profile System")
+        available = [
+            fieldname for fieldname, _var_name in OFFSET_MAP
+            if meta.has_field(fieldname)
+        ]
+    except Exception:
+        available = []
+    if not available:
+        print("backfill_profile_system_variables: không còn cột offset_* — bỏ qua")
+        return
+
+    try:
+        if not frappe.db.table_exists("AL Profile System Variable", cached=False):
+            print("backfill_profile_system_variables: chưa có bảng con — bỏ qua")
+            return
+    except Exception:
+        return
+
+    try:
+        profiles = frappe.get_all(
+            "AL Profile System",
+            fields=["name"] + available,
+            order_by="name asc",
+        ) or []
+    except Exception:
+        frappe.logger("alumglass").warning(
+            "backfill_profile_system_variables: không đọc được AL Profile System "
+            "— bỏ qua: %s" % frappe.get_traceback())
+        return
+
     updated = 0
     skipped = 0
     for p in profiles:
-        existing = frappe.get_all(
-            "AL Profile System Variable",
-            filters={"parent": p["name"]},
-            limit=1,
-        )
+        try:
+            existing = frappe.get_all(
+                "AL Profile System Variable",
+                filters={"parent": p["name"]},
+                limit=1,
+            )
+        except Exception:
+            skipped += 1
+            continue
         if existing:
             skipped += 1
             continue
 
         rows = []
         for fieldname, var_name in OFFSET_MAP:
+            if fieldname not in available:
+                continue
             val = p.get(fieldname)
             if val is None:
                 continue
@@ -58,11 +96,16 @@ def execute():
             skipped += 1
             continue
 
-        doc = frappe.get_doc("AL Profile System", p["name"])
-        doc.set("system_variables", rows)
-        doc.flags.ignore_permissions = True
-        doc.save()
-        updated += 1
+        try:
+            doc = frappe.get_doc("AL Profile System", p["name"])
+            doc.set("system_variables", rows)
+            doc.flags.ignore_permissions = True
+            doc.save()
+            updated += 1
+        except Exception:
+            frappe.logger("alumglass").warning(
+                "backfill_profile_system_variables: hệ %s lỗi — bỏ qua: %s"
+                % (p.get("name"), frappe.get_traceback()))
 
     frappe.db.commit()
     print(f"backfill_profile_system_variables: {updated} updated, {skipped} skipped")

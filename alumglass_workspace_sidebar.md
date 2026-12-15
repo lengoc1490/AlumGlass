@@ -66,6 +66,7 @@
 ### Sidebar
 
 - 🏠 **Home** → `BOM & Pricing`
+- ⚡ **Tính giá nhanh** → Page: `pricing-center` (`/app/pricing-center`)
 
 ### BOM
 

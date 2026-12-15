@@ -3,13 +3,11 @@
 Sáu bảo đảm:
   (a) Bộ mới có mã mới, **số dòng con bằng nguồn** và nội dung dòng khớp từng ô
       (kể cả field không được mã nhắc tên — đúng tinh thần `copy_doc` theo meta).
-  (b) `cloned_from` / `cloned_at` đúng ở cả 4 bộ, ⛔ đè lên bộ nguồn.
+  (b) ⛔ ghi trường nguồn gốc `cloned_from` / `cloned_at` (đã bỏ khỏi DocType).
   (c) Mã trùng ⇒ ném lỗi tiếng Việt, ⛔ tạo gì (kể cả mã trùng ở bộ con).
   (d) `dry_run=True` ⇒ ⛔ insert (đếm = 0) nhưng kế hoạch đúng.
   (e) Snapshot rỗng / hỏng ⇒ lỗi rõ ràng, ⛔ đọc bộ đang sống; snapshot tốt thì
       dựng bộ mới từ đúng dữ liệu snapshot.
-  (f) Site chưa migrate (thiếu cột cloned_from/cloned_at) ⇒ vẫn tạo được
-      (đối chứng âm cho migration).
 
 Chạy:
     cd ~/myfrappe/apps/alumglass
@@ -40,8 +38,7 @@ SCHEMA = {
         "fields": [
             "set_code", "set_name", "item_code", "product_type", "brand",
             "profile_system", "variable_set", "default_accessory_set",
-            "version", "is_active", "variable_profile", "apply_scrap_pct",
-            "formula_fieldnames", "items", "cloned_from", "cloned_at",
+            "version", "is_active", "variable_profile", "items",
         ],
     },
     "AL Accessory Set": {
@@ -50,7 +47,7 @@ SCHEMA = {
         "fields": [
             "set_code", "set_name", "item_code", "category", "cost_bucket",
             "product_type", "variable_set", "is_active", "variable_profile",
-            "items", "cloned_from", "cloned_at",
+            "items",
         ],
     },
     "AL Cost Template": {
@@ -58,7 +55,7 @@ SCHEMA = {
         "children": {"items": "AL Cost Template Item"},
         "fields": [
             "template_code", "template_name", "product_type", "is_active",
-            "variable_profile", "items", "cloned_from", "cloned_at",
+            "variable_profile", "items",
         ],
     },
     "AL Variable Set": {
@@ -66,7 +63,6 @@ SCHEMA = {
         "children": {"items": "AL Variable Set Item"},
         "fields": [
             "set_code", "set_name", "product_type", "is_active", "items",
-            "cloned_from", "cloned_at",
         ],
     },
     "AL Bom Item": {
@@ -160,8 +156,7 @@ class FakeDB:
 
     def __init__(self):
         self.records = {doctype: {} for doctype in SCHEMA}
-        self.columns = {doctype: {"cloned_from", "cloned_at"}
-                        for doctype in CLONE_DOCTYPES}
+        self.columns = {doctype: set() for doctype in CLONE_DOCTYPES}
         self.inserts = []
 
     def exists(self, doctype, name=None):
@@ -331,8 +326,7 @@ def _seed():
         "item_code": "SP-CD-2C", "product_type": "PT-CUA-DI",
         "brand": "ALU", "profile_system": "ALUMIL_M9560",
         "variable_set": "VS-1", "default_accessory_set": "ACC-1",
-        "version": "v9", "is_active": 1, "apply_scrap_pct": 1,
-        "cloned_from": None, "cloned_at": None,
+        "version": "v9", "is_active": 1,
     }, rows=SOURCE_ROWS)
     _stored("AL Accessory Set", "ACC-1", {
         "set_code": "ACC-1", "set_name": "Phụ kiện chuẩn",
@@ -427,7 +421,6 @@ class TestCloneProduct(CloneTestBase):
             self.assertEqual(_row_data(new_row), _row_data(old_row))
         # Field KHÔNG được mã nhắc tên vẫn đi theo (copy_doc theo meta):
         self.assertEqual(new_set.version, "v9")
-        self.assertEqual(new_set.apply_scrap_pct, 1)
         self.assertEqual(new_set.brand, "ALU")
         self.assertEqual(new_set.items[0].supplier_location, "HCM")
 
@@ -491,37 +484,29 @@ class TestCloneProduct(CloneTestBase):
 
 
 # ══════════════════════════════════════════════════════════════════════
-# (b) Nguồn gốc
+# (b) Không còn trường nguồn gốc
 # ══════════════════════════════════════════════════════════════════════
-class TestProvenance(CloneTestBase):
-    def test_ghi_dung_nguon_goc_ca_bon_bo(self):
+class TestNoProvenance(CloneTestBase):
+    def test_khong_ghi_truong_nguon_goc(self):
         pc.clone_product(SOURCE_SET, "CDMQ-MOI", "Cửa đi mới")
 
-        # Nguồn gốc là MÃ BỘ GỐC người-đọc-được (⛔ "DocType:tên" — chuỗi này
-        # hiện thẳng trên form cho người dùng).
         expected = {
-            "AL Bom Set": ("CDMQ-MOI", SOURCE_SET),
-            "AL Accessory Set": ("CDMQ-MOI-ACC", "ACC-1"),
-            "AL Variable Set": ("CDMQ-MOI-VS", "VS-1"),
-            "AL Cost Template": ("CDMQ-MOI-CT", "CT-1"),
+            "AL Bom Set": "CDMQ-MOI",
+            "AL Accessory Set": "CDMQ-MOI-ACC",
+            "AL Variable Set": "CDMQ-MOI-VS",
+            "AL Cost Template": "CDMQ-MOI-CT",
         }
-        for doctype, (name, provenance) in expected.items():
+        for doctype, name in expected.items():
             doc = _record(doctype, name)
-            self.assertEqual(doc.cloned_from, provenance, doctype)
-            self.assertEqual(doc.cloned_at, NOW, doctype)
+            self.assertFalse(hasattr(doc, "cloned_from"), doctype)
+            self.assertFalse(hasattr(doc, "cloned_at"), doctype)
 
-    def test_khong_de_len_bo_nguon(self):
+    def test_khong_dong_vao_bo_nguon(self):
         pc.clone_product(SOURCE_SET, "CDMQ-MOI", "Cửa đi mới")
 
         source_set = _record("AL Bom Set", SOURCE_SET)
-        self.assertIsNone(source_set.cloned_from)
-        self.assertIsNone(source_set.cloned_at)
-        self.assertIsNone(getattr(
-            _record("AL Accessory Set", "ACC-1"), "cloned_from", None))
-        self.assertIsNone(getattr(
-            _record("AL Variable Set", "VS-1"), "cloned_from", None))
-        self.assertIsNone(getattr(
-            _record("AL Cost Template", "CT-1"), "cloned_from", None))
+        self.assertFalse(hasattr(source_set, "cloned_from"))
+        self.assertFalse(hasattr(source_set, "cloned_at"))
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -639,11 +624,11 @@ class TestCloneFromVersion(CloneTestBase):
         pc.clone_from_version("V-SNAP", "CDMQ-SNAP")
         self.assertEqual(frappe.reads, ["AL BOM Version"])
 
-    def test_snapshot_ghi_nguon_goc_la_version(self):
+    def test_snapshot_khong_ghi_truong_nguon_goc(self):
         pc.clone_from_version("V-SNAP", "CDMQ-SNAP")
         new_set = _record("AL Bom Set", "CDMQ-SNAP")
-        self.assertEqual(new_set.cloned_from, "V-SNAP")
-        self.assertEqual(new_set.cloned_at, NOW)
+        self.assertFalse(hasattr(new_set, "cloned_from"))
+        self.assertFalse(hasattr(new_set, "cloned_at"))
 
     def test_snapshot_trung_ma_thi_dung(self):
         _stored("AL Bom Set", "CDMQ-SNAP", {
@@ -653,34 +638,6 @@ class TestCloneFromVersion(CloneTestBase):
             pc.clone_from_version("V-SNAP", "CDMQ-SNAP")
         self.assertIn("đã có. Chọn mã khác.", str(ctx.exception))
         self.assertEqual(frappe.db.inserts, [])
-
-
-# ══════════════════════════════════════════════════════════════════════
-# (f) Site chưa migrate — thiếu cột nguồn gốc vẫn tạo được
-# ══════════════════════════════════════════════════════════════════════
-class TestMissingProvenanceColumns(CloneTestBase):
-    def test_thieu_cot_van_tao_duoc_va_canh_bao(self):
-        frappe.db.columns = {}
-
-        result = pc.clone_product(SOURCE_SET, "CDMQ-MOI", "Cửa đi mới")
-
-        self.assertTrue(result["ok"])
-        self.assertEqual(len(frappe.db.inserts), 4)
-        new_set = _record("AL Bom Set", "CDMQ-MOI")
-        self.assertIsNone(getattr(new_set, "cloned_from", None))
-        self.assertIsNone(getattr(new_set, "cloned_at", None))
-        self.assertEqual(len(new_set.items), 4)
-        self.assertTrue(any("dấu vết" in warning
-                            for warning in result["warnings"]))
-
-    def test_thieu_cot_khi_tao_tu_snapshot(self):
-        frappe.db.columns = {}
-        result = pc.clone_from_version("V-SNAP", "CDMQ-SNAP")
-        self.assertTrue(result["ok"])
-        new_set = _record("AL Bom Set", "CDMQ-SNAP")
-        self.assertIsNone(getattr(new_set, "cloned_from", None))
-        self.assertTrue(any("dấu vết" in warning
-                            for warning in result["warnings"]))
 
 
 # ══════════════════════════════════════════════════════════════════════

@@ -14,6 +14,13 @@ Phạm vi (giữ đúng như patch D3):
      `source_field` **thuộc 2 nguồn có đường link trên AL Bom Set** → FVB
      `source_type="linked_doctype_field"`, `applies_to_doctype="AL Bom Set"`.
 
+Biến theo hệ nhôm (OFFSET_FRAME, OFFSET_GLASS, OFFSET_FIXED, OFFSET_DO_NGANG)
+nay lấy giá trị từ bảng con `AL Profile System.system_variables` — `source_field`
+để trống, nên ⛔ vào kế hoạch: Formula Builder không có bộ đọc bảng con theo
+biến; engine tự đọc `system_variables` ở bước B1 (ưu tiên cao hơn FVB). Ngoài
+ra bỏ qua field nguồn không còn tồn tại trên DocType nguồn (dữ liệu Library cũ
+còn trỏ cột đã bỏ) để không sinh binding chết.
+
 Biến do app tự resolve (biến người dùng theo bộ, literal theo dòng, cost
 bucket…) ⛔ đưa vào FVB: Formula Builder không có bộ đọc tương ứng, ghi vào chỉ
 tạo binding chết.
@@ -51,6 +58,26 @@ def _binding_exists(variable_name, applies_to_doctype, is_global):
         "applies_to_doctype": applies_to_doctype or "",
         "is_global": 1 if is_global else 0,
     })
+
+
+def _source_field_exists(source_doctype, source_field):
+    """Trường nguồn còn tồn tại trên DocType nguồn hay không.
+
+    Đề phòng dữ liệu `AL Variable Library` còn trỏ cột đã bỏ (vd 4 ô offset_*
+    của `AL Profile System`): tạo FVB `linked_doctype_field` tới field không
+    tồn tại sẽ làm Formula Builder đọc lỗi. Không đọc được meta (vd môi trường
+    test không có `get_meta`) ⇒ coi là còn, giữ hành vi cũ.
+    """
+    try:
+        meta = frappe.get_meta(source_doctype)
+    except Exception:
+        return True
+    if meta is None:
+        return True
+    try:
+        return bool(meta.has_field(source_field))
+    except Exception:
+        return True
 
 
 def plan():
@@ -101,6 +128,15 @@ def plan():
             continue
         link_field = LINK_BY_SOURCE_DOCTYPE.get(source_doctype)
         if not link_field:
+            continue
+        if not _source_field_exists(source_doctype, source_field):
+            try:
+                frappe.logger("alumglass").warning(
+                    "fb_binding_sync: bỏ qua biến %s — trường nguồn %s.%s "
+                    "không còn tồn tại."
+                    % (var_name, source_doctype, source_field))
+            except Exception:
+                pass
             continue
         planned.append({
             "variable_name": var_name,

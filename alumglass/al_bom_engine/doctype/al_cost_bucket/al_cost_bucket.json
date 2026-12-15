@@ -27,12 +27,12 @@
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin cơ bản"
   },
   {
    "fieldname": "bucket_code",
    "fieldtype": "Data",
-   "label": "Bucket Code",
+   "label": "Mã nhóm chi phí",
    "reqd": 1,
    "unique": 1,
    "in_list_view": 1,
@@ -41,7 +41,7 @@
   {
    "fieldname": "bucket_name",
    "fieldtype": "Data",
-   "label": "Bucket Name",
+   "label": "Tên nhóm chi phí",
    "reqd": 1,
    "in_list_view": 1
   },
@@ -52,40 +52,44 @@
   {
    "fieldname": "bucket_role",
    "fieldtype": "Select",
-   "label": "Bucket Role",
+   "label": "Vai trò nhóm",
    "reqd": 1,
    "in_list_view": 1,
-   "options": "LEAF\nAGGREGATE"
+   "options": "LEAF\nAGGREGATE",
+   "description": "Vai trò nhóm chi phí: “Từ dòng vật tư” là nhóm cộng trực tiếp từ các dòng BOM hoặc tính thuần; “Tổng hợp / công thức” là nhóm gom từ nhóm chi phí khác hoặc tính bằng công thức giá thành."
   },
   {
    "fieldname": "parent_bucket",
    "fieldtype": "Link",
-   "label": "Parent Bucket",
+   "label": "Nhóm chi phí cha",
    "options": "AL Cost Bucket",
-   "depends_on": "eval:doc.bucket_role=='AGGREGATE'"
+   "depends_on": "eval:doc.bucket_role=='AGGREGATE'",
+   "description": "Nhóm chi phí cha trong cây phân nhóm (dùng cho nhóm tổng hợp). Hiện chỉ lưu để mô tả cây; khi tính, hệ thống gom theo công thức ở bảng Công thức chi phí và chưa đọc ô này."
   },
   {
    "fieldname": "is_active",
    "fieldtype": "Check",
-   "label": "Is Active?",
+   "label": "Đang dùng?",
    "default": "1"
   },
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "Data Source Definition"
+   "label": "Cách tính nguồn dữ liệu"
   },
   {
    "fieldname": "source_type",
    "fieldtype": "Select",
-   "label": "Source Type",
+   "label": "Cách tính",
    "reqd": 1,
-   "options": "aggregate_from_items\nformula\ndoctype_query\ncustom_function\nconstant\npipeline\nconditional\nfallback_chain"
+   "options": "aggregate_from_items\nformula\ndoctype_query\ncustom_function\nconstant\npipeline\nconditional\nfallback_chain",
+   "description": "Cách tính giá trị nhóm chi phí. Hiện hệ thống chỉ thực thi cách “Cộng từ các dòng vật tư” (cộng tiền các dòng BOM thuộc nhóm này; tuỳ chọn chi tiết khai ở ô Cấu hình chi tiết). Các cách còn lại — công thức giá thành, tra từ bảng dữ liệu khác, hàm tính riêng, số cố định, chuỗi bước tính, tính theo điều kiện, thử lần lượt nhiều nguồn — mới được khai báo, chưa có đường chạy: nếu chọn, hệ thống sẽ cảnh báo và vẫn tạm cộng tiền các dòng như cách mặc định."
   },
   {
    "fieldname": "source_config",
    "fieldtype": "JSON",
-   "label": "Source Config"
+   "label": "Cấu hình chi tiết",
+   "description": "Cấu hình chi tiết cho cách tính (do công cụ công thức quản lý). Với cách “Cộng từ các dòng vật tư”: khai nguồn dòng, khoá gom, giá trị cộng, bộ lọc, giá trị mặc định… Để trống thì hệ thống cộng thành tiền các dòng theo cách mặc định."
   },
   {
    "fieldname": "column_1",
@@ -94,33 +98,34 @@
   {
    "fieldname": "depends_on",
    "fieldtype": "JSON",
-   "label": "Depends On"
+   "label": "Phụ thuộc nhóm khác",
+   "description": "Danh sách mã nhóm chi phí cần tính trước nhóm này (ví dụ TONG_VL, TONG_NC). Dùng để khai báo thứ tự phụ thuộc; hiện hệ thống tính theo thứ tự quy định và chưa tự sắp xếp theo ô này."
   },
   {
    "fieldname": "batch_group",
    "fieldtype": "Data",
-   "label": "Batch Group"
+   "label": "Nhóm tính gộp"
   },
   {
    "fieldname": "section_2",
    "fieldtype": "Section Break",
-   "label": "Accounting & Reporting"
+   "label": "Kế toán & báo cáo"
   },
   {
    "fieldname": "default_expense_account",
    "fieldtype": "Link",
-   "label": "Default Expense Account",
+   "label": "Tài khoản chi phí mặc định",
    "options": "Account"
   },
   {
    "fieldname": "report_group",
    "fieldtype": "Data",
-   "label": "Report Group"
+   "label": "Nhóm báo cáo"
   },
   {
    "fieldname": "sort_order",
    "fieldtype": "Int",
-   "label": "Sort Order"
+   "label": "Thứ tự"
   }
  ],
  "grid_page_length": 50,

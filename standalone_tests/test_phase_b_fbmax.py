@@ -478,12 +478,22 @@ def _prepare_orchestrator(extra=None):
     st.set_doc("AL BOM", "BOM-1", {"current_version": "ALBOMV-1", "bom_set": "ALBS-1"})
     st.set_doc("AL Bom Set", "ALBS-1", {
         "profile_system": "ALPS-1", "product_type": "ALPT-1",
-        "formula_fieldnames": None,
     })
     st.set_doc("AL Profile System", "ALPS-1", {
-        "offset_frame": 20, "offset_glass": 10, "offset_fixed": 5,
-        "offset_crossbar": 15,
+        "system_variables": [
+            {"variable": "OFFSET_FRAME", "value": "20", "is_active": 1},
+            {"variable": "OFFSET_GLASS", "value": "10", "is_active": 1},
+            {"variable": "OFFSET_FIXED", "value": "5", "is_active": 1},
+            {"variable": "OFFSET_DO_NGANG", "value": "15", "is_active": 1},
+        ],
     })
+    # Meta tối thiểu để resolver tự dò field Link trên AL Bom Set.
+    st.set_meta_fields("AL Bom Set", [
+        types.SimpleNamespace(fieldname="profile_system", fieldtype="Link",
+                              options="AL Profile System"),
+        types.SimpleNamespace(fieldname="product_type", fieldtype="Link",
+                              options="AL Product Type"),
+    ])
     st.set_doc("AL Product Type", "ALPT-1", {
         "nc_pct": 0.15, "nc_ld_rate": 0.08, "profit_margin": 0.2,
     })
@@ -509,13 +519,25 @@ def _prepare_orchestrator(extra=None):
         # đòi `glass_thick == 6`, còn golden B6 lại chốt theo `glass_thick == 0`.
         # Muốn khai field này thì phải tính LẠI TOÀN BỘ số vàng — việc riêng,
         # ⛔ không được đoán. Xem docs/review-alumglass.md.
-        {"name": "VL_KINH", "default_scrap_pct": 0.03},
-        {"name": "VL_NHOM", "default_scrap_pct": 0.02},
+        {"name": "VL_KINH"},
+        {"name": "VL_NHOM"},
     ])
     st.set_get_all("AL Variable Library", [
         {"var_name": "OFFSET_FRAME", "var_label": "Offset frame",
          "var_type": "Float", "source_doctype": "AL Profile System",
-         "source_field": "offset_frame", "default_value": 0, "is_system": 1,
+         "source_field": "", "default_value": "", "is_system": 1,
+         "description": ""},
+        {"var_name": "OFFSET_GLASS", "var_label": "Offset glass",
+         "var_type": "Float", "source_doctype": "AL Profile System",
+         "source_field": "", "default_value": "", "is_system": 1,
+         "description": ""},
+        {"var_name": "OFFSET_FIXED", "var_label": "Offset fixed",
+         "var_type": "Float", "source_doctype": "AL Profile System",
+         "source_field": "", "default_value": "", "is_system": 1,
+         "description": ""},
+        {"var_name": "OFFSET_DO_NGANG", "var_label": "Offset do ngang",
+         "var_type": "Float", "source_doctype": "AL Profile System",
+         "source_field": "", "default_value": "", "is_system": 1,
          "description": ""},
         {"var_name": "NC_SX_PCT", "var_label": "NC sx pct",
          "var_type": "Float", "source_doctype": "AL Product Type",
@@ -1053,7 +1075,7 @@ def _prepare_with_accessories(extra=None):
     orch = _prepare_orchestrator(extra)
     _STUB.docs[("AL Bom Set", "ALBS-1")] = FakeDoc({
         "profile_system": "ALPS-1", "product_type": "ALPT-1",
-        "formula_fieldnames": None, "default_accessory_set": "ACC-1",
+        "default_accessory_set": "ACC-1",
     }, "ALBS-1")
     _STUB.cached_docs[("AL Bom Set", "ALBS-1")] = _STUB.docs[("AL Bom Set", "ALBS-1")]
     _STUB.set_doc("AL Accessory Set", "ACC-1", {

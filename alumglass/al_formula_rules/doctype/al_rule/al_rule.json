@@ -29,7 +29,6 @@
   "section_2",
   "lookup_rows",
   "section_admin",
-  "current_version",
   "is_active"
  ],
  "fields": [
@@ -46,7 +45,7 @@
    "unique": 1,
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "description": "Mã kỹ thuật của quy tắc — công thức dùng đúng mã này trong lookup_rule('MÃ', …). Đổi mã sẽ làm các công thức đang trỏ tới nó không tra được."
+   "description": "Mã kỹ thuật duy nhất của quy tắc — công thức dùng đúng mã này để tra quy tắc. Ví dụ: RULE-NEP-THEO-DAY-KINH. Mã không được trùng và nên đặt theo việc quy tắc làm. Đổi mã sẽ làm các công thức đang trỏ tới mã cũ không tra được."
   },
   {
    "fieldname": "rule_name",
@@ -54,13 +53,13 @@
    "label": "Tên quy tắc",
    "reqd": 1,
    "in_list_view": 1,
-   "description": "Tên nghiệp vụ hiện cho người dùng khi chọn quy tắc (ô Quy tắc chọn mã, hộp giải thích giá)."
+   "description": "Tên nghiệp vụ hiện cho người dùng khi chọn quy tắc (ô Quy tắc chọn mã, hộp giải thích giá). Ví dụ: \"Chọn nẹp theo độ dày kính\"."
   },
   {
    "fieldname": "rule_description",
    "fieldtype": "Small Text",
    "label": "Mô tả nghiệp vụ",
-   "description": "Một câu nói quy tắc dùng để làm gì, vd \"Chọn mã nẹp theo độ dày kính\". Hiện trong hộp giải thích giá; để trống vẫn chạy."
+   "description": "Một câu nói quy tắc dùng để làm gì, hiện dưới tiêu đề form và trong hộp giải thích giá. Ví dụ: \"Kính dày 8 mm dùng nẹp A, kính dày 10 mm dùng nẹp B\". Để trống vẫn chạy."
   },
   {
    "fieldname": "column_0",
@@ -72,9 +71,8 @@
    "label": "Kiểu quy tắc",
    "reqd": 1,
    "in_list_view": 1,
-   "in_standard_filter": 1,
    "options": "CONSTANT\nTHRESHOLD\nLOOKUP",
-   "description": "Hằng số: luôn trả một giá trị. Tra theo dải: tra theo khoảng (từ – đến). Tra theo bảng: tra theo khoá trong bảng."
+   "description": "Cách quy tắc trả kết quả. Hằng số: luôn trả một số cố định (ví dụ số bản lề mặc định = 3). Tra theo dải: chia khoảng số liên tiếp, mỗi khoảng một kết quả (ví dụ độ dày kính 0–8 mm → nẹp A, 8–10 mm → nẹp B). Tra theo bảng: khớp đúng một giá trị khoá (ví dụ loại kính LOWE → mã keo K-LOWE)."
   },
   {
    "fieldname": "result_type",
@@ -84,13 +82,14 @@
    "default": "NUMBER",
    "in_list_view": 1,
    "options": "NUMBER\nITEM",
-   "description": "Số: kết quả là một con số (dùng trong công thức tính). Mã vật tư: kết quả là mã hàng (dùng để chọn mã cho dòng báo giá)."
+   "description": "Kiểu kết quả. Số: quy tắc trả một con số để tính trong công thức (ví dụ số bản lề, hệ số nhân). Mã vật tư: quy tắc trả mã hàng để chọn mã cho dòng báo giá (ví dụ nẹp, keo). Hằng số chỉ dùng được với kết quả Số."
   },
   {
    "fieldname": "constant_value",
    "fieldtype": "Float",
    "label": "Giá trị cố định",
-   "depends_on": "eval:doc.rule_type=='CONSTANT' && doc.result_type=='NUMBER'"
+   "depends_on": "eval:doc.rule_type=='CONSTANT' && doc.result_type=='NUMBER'",
+   "description": "Số quy tắc luôn trả về khi Kiểu quy tắc = Hằng số và Loại kết quả = Số. Ví dụ: đặt 4 để mọi trường hợp trả 4 bản lề; đặt 1.05 cho hệ số nhân. Chỉ hiện với kiểu Hằng số + Số."
   },
   {
    "fieldname": "section_input",
@@ -103,7 +102,7 @@
    "fieldtype": "Link",
    "label": "Tra theo",
    "options": "AL Variable Library",
-   "description": "Quy tắc này tra theo dữ liệu gì — chọn từ danh mục biến, vd Độ dày kính / Loại kính / Chiều cao."
+   "description": "Biến quy tắc đọc để tra kết quả — chọn từ Thư viện biến. Ví dụ: chọn \"Độ dày kính\" để chọn nẹp theo độ dày; chọn \"Chiều cao\" để chọn số bản lề theo chiều cao. Danh sách chỉ mời những biến hệ thống đọc được ở bước chọn mã."
   },
   {
    "fieldname": "input_scope",
@@ -113,14 +112,14 @@
    "default": "GLOBAL",
    "read_only": 1,
    "hidden": 1,
-   "description": "Máy tự suy từ nhóm của biến ở trên: biến theo dòng (nhóm Row Literals) ⇒ ROW, còn lại ⇒ GLOBAL. Không sửa tay."
+   "description": "Máy tự suy từ nhóm của biến ở trên: biến theo dòng BOM thì dữ liệu lấy theo từng dòng, còn lại lấy theo cả lượt tính. Không sửa tay; dùng cho cảnh báo và kiểm công thức."
   },
   {
    "fieldname": "input_label",
    "fieldtype": "Data",
    "label": "Tên dữ liệu đem tra",
    "in_list_view": 1,
-   "description": "Tên người đọc của dữ liệu đem tra, vd \"Độ dày kính\". Dùng làm nhãn cột của bảng điều kiện và trong câu giải thích thay cho tên kỹ thuật."
+   "description": "Tên người đọc của dữ liệu đem tra, ví dụ \"Độ dày kính\" hay \"Chiều cao\". Dùng làm nhãn cột của bảng điều kiện và trong câu giải thích thay cho tên kỹ thuật của biến. Để trống ⇒ máy tự lấy nhãn của biến đã chọn."
   },
   {
    "fieldname": "column_input",
@@ -130,14 +129,14 @@
    "fieldname": "input_unit",
    "fieldtype": "Data",
    "label": "Đơn vị",
-   "description": "Đơn vị của dữ liệu đem tra, vd \"mm\"."
+   "description": "Đơn vị của dữ liệu đem tra, chỉ để hiển thị. Ví dụ: mm cho độ dày kính; m cho chiều cao lắp đặt."
   },
   {
    "fieldname": "output_label",
    "fieldtype": "Data",
    "label": "Kết quả trả về",
    "in_list_view": 1,
-   "description": "Kết quả trả về là gì, vd \"Mã nẹp\" hoặc \"Số bản lề mỗi cánh\". Dùng làm nhãn cột kết quả của bảng điều kiện."
+   "description": "Kết quả trả về là gì, ví dụ \"Mã nẹp\" hoặc \"Số bản lề mỗi cánh\". Dùng làm nhãn cột kết quả của bảng điều kiện."
   },
   {
    "fieldname": "section_help",
@@ -145,7 +144,8 @@
   },
   {
    "fieldname": "input_help_html",
-   "fieldtype": "HTML"
+   "fieldtype": "HTML",
+   "description": "Vùng giải thích động do form vẽ (câu \"Quy tắc này tra theo…\", số điều kiện, khe hở, chồng lấn, khoá bị lặp). Không nhập tay; chỉ để hiển thị."
   },
   {
    "fieldname": "section_conditions",
@@ -166,7 +166,7 @@
    "label": "Bảng ngưỡng",
    "options": "AL Rule Threshold Row",
    "depends_on": "eval:doc.rule_type=='THRESHOLD'",
-   "description": "Mỗi dòng: khoảng dữ liệu đọc → kết quả trả về. Khai liền nhau: \"đến\" của dòng trên bằng \"từ\" của dòng dưới."
+   "description": "Mỗi dòng là một dải: Từ là giá trị bắt đầu (tính vào dải), Đến là giá trị kết thúc (không tính vào dải; bỏ trống ở dòng cuối = trở lên). Ví dụ: 0–8 mm → nẹp A; 8–10 mm → nẹp B; 10 mm trở lên → nẹp C. Các dải phải liền nhau, không chồng lấn."
   },
   {
    "fieldname": "section_2",
@@ -180,19 +180,12 @@
    "label": "Bảng tra",
    "options": "AL Rule Lookup Row",
    "depends_on": "eval:doc.rule_type=='LOOKUP'",
-   "description": "Mỗi dòng: một giá trị cần tra → kết quả trả về. Giá trị lặp lại thì dòng đầu tiên khớp sẽ thắng."
+   "description": "Mỗi dòng là một cặp giá trị cần tra → kết quả. Ví dụ: LOWE → mã keo K-LOWE; CLEAR → mã keo K-CLEAR. Giá trị của dữ liệu đem tra phải khớp đúng khoá của một dòng; nếu trùng khoá thì dòng đầu tiên khớp sẽ thắng."
   },
   {
    "fieldname": "section_admin",
    "fieldtype": "Section Break",
    "label": "4. Quản trị"
-  },
-  {
-   "fieldname": "current_version",
-   "fieldtype": "Link",
-   "label": "Phiên bản hiện tại",
-   "options": "AL Rule Version",
-   "read_only": 1
   },
   {
    "fieldname": "is_active",
@@ -206,7 +199,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-25 00:00:00.000000",
+ "modified": "2026-12-15 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "AL Formula Rules",
  "name": "AL Rule",

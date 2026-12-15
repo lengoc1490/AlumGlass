@@ -591,13 +591,18 @@ def _bare_orchestrator(input_label="", input_unit="", rule_description=""):
         "output_label": "Mã nẹp",
         "rule_description": rule_description,
     }}
+    orch._rule_input_cfg = {"RULE-NEP": {
+        "input_variable": "glass_thick",
+        "input_scope": "ROW",
+        "input_label": input_label or "dữ liệu quy tắc đọc",
+    }}
     orch._item_names = {"NEP-10": "Nẹp nhôm 10mm"}
     return orch
 
 
 ITEM_RULE_ROW = {
     "item_rule": "RULE-NEP",
-    "rule_input_expr": "items.kinh_tren.glass_thick",
+    "rule_input_row": "kinh_tren",
     "item_selection_mode": "Rule",
 }
 
@@ -616,13 +621,14 @@ def test_trace_uu_tien_gia_tri_va_ket_qua_truoc_quy_tac():
     assert text.index('theo quy tắc "') > arrow, text
 
 
-def test_trace_rule_cu_chua_khai_nhan_giu_nguyen_nhan_field():
-    """Đối chứng âm của (3): rule chưa khai `input_label` ⇒ nhãn field."""
+def test_trace_rule_chua_dat_nhan_dung_cau_chung():
+    """Đối chứng âm của (3): rule chưa đặt `input_label` ⇒ câu chung, ⛔ tên biến."""
     orch = _bare_orchestrator()
     text = orch._rule_trace_text(orch._rule_trace_parts(ITEM_RULE_ROW))
-    assert text == ('độ dày kính của dòng "Kính trên" = 10 mm → '
+    assert text == ('dữ liệu quy tắc đọc của dòng "Kính trên" = 10 mm → '
                     '"Nẹp nhôm 10mm" (NEP-10) · theo quy tắc '
                     '"Chọn nẹp theo độ dày kính".'), text
+    assert "glass_thick" not in text, text
 
 
 def test_trace_khong_khop_van_gia_tri_truoc_quy_tac():
@@ -906,7 +912,6 @@ def test_al_rule_json_nhan_tieng_viet():
         "rule_type": "Kiểu quy tắc",
         "result_type": "Loại kết quả",
         "constant_value": "Giá trị cố định",
-        "current_version": "Phiên bản hiện tại",
         "is_active": "Đang dùng?",
         "threshold_rows": "Bảng ngưỡng",
         "lookup_rows": "Bảng tra",

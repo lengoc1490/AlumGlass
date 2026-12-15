@@ -248,9 +248,19 @@ frappe.provide("alumglass.excel_io");
 				? '<button class="btn btn-xs btn-default excel-io-export" type="button">' +
 					'<i class="fa fa-file-excel-o"></i> ' + _esc(_t(config, "export")) + '</button>'
 				: "";
+			// Ô HTML của Frappe ⛔ vẽ `label` ⇒ phải tự in tiêu đề để người dùng
+			// thấy rõ đây là khu vực Nhập / xuất Excel (các dialog cũ không truyền
+			// `labels.title` vẫn có tiêu đề mặc định).
+			var heading = (config.labels && config.labels.heading)
+				|| (config && config.title
+					? __("Nhập / xuất Excel") + " — " + config.title
+					: __("Nhập / xuất Excel"));
 
 			return '' +
 				'<div class="excel-io-area" style="padding: 10px 0;">' +
+					'<div class="excel-io-heading" style="font-weight: 700; margin-bottom: 6px;">' +
+						_esc(heading) +
+					'</div>' +
 					'<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px;">' +
 						'<button class="btn btn-xs btn-default excel-io-template" type="button">' +
 							'<i class="fa fa-download"></i> ' + _esc(_t(config, "template")) + '</button>' +

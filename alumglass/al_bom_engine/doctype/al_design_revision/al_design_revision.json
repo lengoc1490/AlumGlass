@@ -25,12 +25,12 @@
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin cơ bản"
   },
   {
    "fieldname": "revision_code",
    "fieldtype": "Data",
-   "label": "Revision Code",
+   "label": "Mã yêu cầu sửa đổi",
    "reqd": 1,
    "in_list_view": 1
   },
@@ -50,64 +50,64 @@
   {
    "fieldname": "requested_by",
    "fieldtype": "Link",
-   "label": "Requested By",
+   "label": "Người yêu cầu",
    "reqd": 1,
    "options": "User"
   },
   {
    "fieldname": "revision_type",
    "fieldtype": "Select",
-   "label": "Revision Type",
+   "label": "Loại sửa đổi",
    "reqd": 1,
    "options": "DIMENSION\nMATERIAL\nPROFILE_SYSTEM\nGLASS_SPEC\nACCESSORY"
   },
   {
    "fieldname": "workflow_state",
    "fieldtype": "Select",
-   "label": "Workflow State",
+   "label": "Trạng thái duyệt",
    "options": "Draft\nUnder Review\nApproved\nImplemented"
   },
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "Change Details"
+   "label": "Nội dung thay đổi"
   },
   {
    "fieldname": "description",
    "fieldtype": "Text",
-   "label": "Description",
+   "label": "Mô tả",
    "reqd": 1
   },
   {
    "fieldname": "old_spec_json",
    "fieldtype": "JSON",
-   "label": "Old Spec (JSON)"
+   "label": "Thông số cũ"
   },
   {
    "fieldname": "new_spec_json",
    "fieldtype": "JSON",
-   "label": "New Spec (JSON)"
+   "label": "Thông số mới"
   },
   {
    "fieldname": "impact_analysis",
    "fieldtype": "Text",
-   "label": "Impact Analysis"
+   "label": "Phân tích ảnh hưởng"
   },
   {
    "fieldname": "section_2",
    "fieldtype": "Section Break",
-   "label": "Outcome"
+   "label": "Kết quả"
   },
   {
    "fieldname": "requires_new_bom_version",
    "fieldtype": "Check",
-   "label": "Requires New BOM Version?",
+   "label": "Cần tạo phiên bản BOM mới?",
    "default": "0"
   },
   {
    "fieldname": "new_bom_version",
    "fieldtype": "Link",
-   "label": "New BOM Version",
+   "label": "Phiên bản BOM mới",
    "options": "AL BOM Version",
    "depends_on": "eval:doc.requires_new_bom_version==1"
   }

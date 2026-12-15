@@ -1,5 +1,13 @@
 # Hướng dẫn sử dụng tính năng mới v28_14 — AlumGlass
 
+> 🔴 **Cập nhật 2026-12-15:** tài liệu này mô tả bản v28_14 (2026-11-13). Từ đợt dọn master data
+> 2026-12: `AL Variable Settings` đã gộp vào `AL Variable Library`; `scrap_pct` / `default_scrap_pct` /
+> `apply_scrap_pct`, `formula_fieldnames`, `editor_opts`, `id_field` (trên `AL Formula Field`) và
+> `offset_*` (trên `AL Profile System`) đã bỏ — bảng con `AL Formula Field Widget` và
+> `AL Profile System.system_variables` thay thế. Trạng thái hiện tại xem
+> [huong-dan-truong-du-lieu-alumglass.md](../huong-dan-truong-du-lieu-alumglass.md) và
+> [huong-dan-al-rule-formula-variable.md](../huong-dan-al-rule-formula-variable.md).
+
 > **Phạm vi tài liệu**
 >
 > | | |
@@ -80,7 +88,7 @@
 | 7 | Nút **Xem trước danh sách biến** | Form `AL Variable Profile` đã lưu → nhóm nút **Công cụ** | Admin thấy đúng danh sách biến một ngữ cảnh sẽ nhận, kèm nguồn và cảnh báo trùng tên |
 | 8 | API `explain_variable` | Gọi API/console (chưa có nút trên form) | Trả lời "vì sao tôi thấy / không thấy biến này" |
 | 9 | Registry field động (`get_formula_fields`) | Chạy ngầm khi mở form | Thêm field công thức = thêm 1 record, ⛔ không sửa JS, ⛔ không build lại asset |
-| 10 | Autocomplete lọc theo profile | Trong ô công thức (Monaco) | Gõ `VL_`, `TONG_`… chỉ thấy biến đúng ngữ cảnh thay vì toàn bộ 9 nhóm cũ |
+| 10 | Autocomplete lọc theo profile | Trong khung soạn công thức | Gõ `VL_`, `TONG_`… chỉ thấy biến đúng ngữ cảnh thay vì toàn bộ 9 nhóm cũ |
 | 11 | Gợi ý biến chéo dòng | Trong ô công thức | Chèn `items.<slug>.<field>`; dạng `items[n].<field>` chỉ để tra, ⛔ không dùng trong công thức |
 
 Chi tiết từng cột của rule và 11 nguồn biến: [huong-dan-setting-bien.md](huong-dan-setting-bien.md).
@@ -178,21 +186,19 @@ Thay đổi so với bản trước: [CHANGELOG-v28_14.md](CHANGELOG-v28_14.md).
 
   | Cột | Nhập gì |
   |---|---|
-  | Doctype (`target_doctype` trong DB) | Doctype chứa field, ví dụ `AL Bom Set` |
-  | Child table | Để trống nếu field ở cấp cha; nhập `items` nếu ở dòng con |
-  | Fieldname | **Đúng** fieldname của field công thức |
-  | ID field | Field định danh dòng, mặc định `slug` |
-  | Editor Options | JSON, ví dụ `{"height":"70px","float_popup":true}` |
-  | Thứ tự / Đang dùng | `sort_order`, `is_active` |
+  | Bảng dữ liệu | Bảng dữ liệu chứa ô công thức, ví dụ `AL Bom Set` |
+  | Bảng con | Để trống nếu ô ở cấp cha; nhập `items` nếu ở dòng con |
+  | Tên ô dữ liệu | Chọn từ danh sách ô hợp lệ (không gõ tay) |
+  | Tuỳ chọn khung soạn công thức | Tích **Bật?** cho tuỳ chọn muốn dùng, nhập **Giá trị** nếu tuỳ chọn có tham số (ví dụ chiều cao `70px`) |
+  | Thứ tự / Đang dùng | Thứ tự hiển thị và bật/tắt trường công thức |
 
 - **Kết quả mong đợi:** lần mở form kế tiếp (client cache 60 giây), field đó được gắn editor công
   thức + autocomplete. Không cần sửa JS, không cần build lại asset.
 - **Lỗi thường gặp:**
-  - `fieldname` gõ sai ⇒ record vẫn lưu hợp lệ nhưng **vô dụng** — hệ thống ⛔ không kiểm field
-    có tồn tại. Xem [troubleshooting.md](troubleshooting.md) mục 2.10.
-  - Chọn sai `child_table` ⇒ widget không gắn (bỏ qua, không báo lỗi).
-  - API lỗi/thiếu bảng ⇒ **không** rơi về danh sách cứng (danh sách cứng đã bị dẹp) — field chỉ
-    không có autocomplete nâng cao.
+  - Chọn sai ô dữ liệu/bảng con ⇒ hệ thống chặn lưu với câu hướng dẫn chọn lại từ danh sách.
+  - Trùng bộ Bảng dữ liệu / Bảng con / Tên ô dữ liệu ⇒ hệ thống báo ngay để sửa hoặc xoá dòng cũ.
+  - Không lấy được danh sách ô hợp lệ ⇒ form hiện thông báo, danh sách để trống thay vì dùng danh
+    sách cứng.
 
 ### 4.5 Xem trước danh sách biến
 
@@ -315,15 +321,15 @@ chắc: chạy tính giá và đọc `al_bom_result.lines[].trace`. Biến **kh�
 
 **Mục tiêu:** một field mới có editor công thức + autocomplete mà không sửa JS.
 
-1. Field phải **đã tồn tại** trên doctype/bảng con (record này ⛔ không tạo field).
-2. `AL Formula Field` → **New** → nhập Doctype, Child table, Fieldname, ID field, Editor Options.
-3. Lưu → đóng và mở lại form (client cache 60 giây).
-4. Kiểm: bấm vào field → phải mở editor công thức; gõ thử một tiền tố → có gợi ý.
+1. Ô dữ liệu phải **đã tồn tại** trên bảng dữ liệu/bảng con (bản ghi này không tạo ô dữ liệu mới).
+2. `AL Formula Field` → **New** → chọn **Bảng dữ liệu**, **Bảng con** (nếu có), **Tên ô dữ liệu**,
+   tích **Tuỳ chọn khung soạn công thức** cần dùng (ví dụ chiều cao `70px`, mở bảng nổi khi bấm).
+3. Lưu → đóng và mở lại form.
+4. Kiểm: bấm vào ô dữ liệu → phải mở khung soạn công thức; gõ thử một tiền tố → có gợi ý.
 
-**Kết quả mong đợi:** widget gắn đúng field, đúng chiều cao/kiểu popup đã khai trong
-`editor_opts`.
-**Dấu hiệu sai:** record đã lưu nhưng không có tác dụng ⇒ kiểm `fieldname` và `child_table` trước
-tiên (hệ thống không kiểm field có tồn tại). Xem [troubleshooting.md](troubleshooting.md) mục 2.10.
+**Kết quả mong đợi:** khung soạn công thức gắn đúng ô dữ liệu, đúng các tuỳ chọn đã khai.
+**Dấu hiệu sai:** bản ghi đã lưu nhưng không có tác dụng ⇒ kiểm **Bảng dữ liệu**, **Bảng con**,
+**Tên ô dữ liệu** và **Đang dùng**. Xem [troubleshooting.md](troubleshooting.md) mục 2.10.
 
 ### 5.4 Bật biến chéo dòng cho bộ phụ kiện
 

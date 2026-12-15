@@ -57,7 +57,8 @@ def _doc_currency(doc):
         "Tra giá nhôm theo composite key từ AL Variable Dimension Mapping. "
         "Hỗ trợ 2 mode (source_config.pricing_mode): "
         "'exact_match' — lookup chính xác trên Item Price theo composite key; "
-        "'multiplier_chain' — base price × ∏(multipliers theo dimensions). "
+        "'multiplier_chain' — tra dòng giá gốc (không nhân hệ số ngầm; hệ số "
+        "nếu cần phải nằm trong công thức). "
         "Thêm pricing dimension mới = 1 AL Pricing Dimension + 1 Mapping record."
     ),
     config_schema={
@@ -68,7 +69,7 @@ def _doc_currency(doc):
             "pricing_mode": {
                 "type": "string",
                 "enum": ["exact_match", "multiplier_chain"],
-                "description": "exact_match: lookup chính xác; multiplier_chain: base price × chain",
+                "description": "exact_match: lookup chính xác; multiplier_chain: tra dòng giá gốc (không nhân hệ số ngầm)",
             },
         },
     },
@@ -84,7 +85,9 @@ def aluminum_price_composite(binding, doc, resolved_so_far):
 
     Hỗ trợ 2 chế độ (source_config.pricing_mode):
     - "exact_match" (default): Composite key lookup chính xác trên Item Price
-    - "multiplier_chain": Base price × ∏(multipliers từ dimensions)
+    - "multiplier_chain": Tra dòng giá gốc (đã bỏ nhân hệ số ngầm từ 2026-12;
+      price_multiplier không còn trên AL Variable Dimension Mapping / AL Color
+      Standard — hệ số nếu cần phải nằm trong công thức)
 
     Thêm pricing dimension mới = 1 AL Pricing Dimension + 1 Mapping record.
     """
@@ -118,8 +121,7 @@ def aluminum_price_composite(binding, doc, resolved_so_far):
 
     mappings = frappe.get_all("AL Variable Dimension Mapping",
                                filters=mapping_filters,
-                               fields=["variable_name", "pricing_dimension",
-                                       "price_multiplier"])
+                               fields=["variable_name", "pricing_dimension"])
 
     dims = {}
     if mappings:
@@ -206,7 +208,7 @@ def aluminum_price_composite(binding, doc, resolved_so_far):
             add_engine_warning(
                 "thieu_gia_goc:%s" % item_code,
                 "Không có dòng Item Price còn hiệu lực cho item '%s' (bảng giá "
-                "'%s') — không có giá gốc để nhân multiplier, tạm tính 0."
+                "'%s') — không có giá gốc, tạm tính 0."
                 % (item_code, price_list),
             )
             return 0
@@ -214,49 +216,13 @@ def aluminum_price_composite(binding, doc, resolved_so_far):
             add_engine_warning(
                 "gia_goc_thieu_dong_tran:%s" % item_code,
                 "Item '%s' không có dòng giá GỐC (dòng không gắn pricing "
-                "dimension) trong bảng giá '%s' — tạm lấy dòng '%s' làm giá gốc "
-                "rồi nhân multiplier, có thể tính trùng phụ phí."
+                "dimension) trong bảng giá '%s' — tạm lấy dòng '%s' làm giá gốc, "
+                "có thể đã gồm phụ phí dimension."
                 % (item_code, price_list, rows[0].get("name", "?")),
             )
 
-        # B2: Apply multipliers chain
-        total_multiplier = 1.0
-        for m in mappings:
-            var_value = resolved_so_far.get(m["variable_name"])
-            if var_value is None or var_value == "":
-                continue
-
-            dim = dims.get(m["pricing_dimension"])
-            if not dim:
-                continue
-
-            # Ưu tiên 1: multiplier từ Variable Dimension Mapping
-            map_mult = m.get("price_multiplier", 1.0) or 1.0
-
-            # Ưu tiên 2: nếu dimension link đến doctype có price_multiplier
-            # (vd: AL Color Standard → price_multiplier cho từng màu cụ thể)
-            linked_mult = None
-            link_doctype = dim.get("link_doctype")
-            if link_doctype and var_value:
-                try:
-                    linked_raw = frappe.get_cached_value(
-                        link_doctype, var_value, "price_multiplier")
-                    linked_mult = float(linked_raw) if linked_raw else None
-                except Exception as exc:
-                    # D9: nuốt im lặng ở đây từng che lỗi tra master data.
-                    frappe.logger("alumglass").error(
-                        "AlumGlass: không tra được price_multiplier của %s '%s' "
-                        "(item '%s') — dùng multiplier từ mapping — %s"
-                        % (link_doctype, var_value, item_code, exc))
-                    linked_mult = None
-
-            # F5-4: None = dimension CHƯA khai multiplier → lấy theo mapping.
-            # Còn 1.0 THẬT (khai tay) phải được tôn trọng — bản cũ dùng
-            # `linked_mult != 1.0` nên biến 1.0 thành map_mult.
-            effective_mult = linked_mult if linked_mult is not None else map_mult
-            total_multiplier *= effective_mult
-
-        return base_price * total_multiplier
+        # Đã gỡ price_multiplier khỏi Mapping/Color Standard: không nhân ngầm.
+        return base_price
 
     # Fallback: pricing_mode lạ — trước đây trả 0 im lặng (F5-7 cùng loại).
     add_engine_warning(

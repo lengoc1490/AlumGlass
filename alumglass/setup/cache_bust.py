@@ -29,7 +29,11 @@ import frappe
 
 # DocType có `doctype_js` trong `alumglass/hooks.py`. Chỉ cần xoá đúng các
 # DocType này — xoá cả hash sẽ làm mọi form khác dựng lại meta vô ích.
-CACHE_BUST_DOCTYPES = ("Quotation", "Sales Order")
+CACHE_BUST_DOCTYPES = (
+	"Quotation", "Sales Order", "AL Rule",
+	"AL Variable Library", "AL Formula Field",
+	"AL Cost Bucket", "AL Pricing Dimension",
+)
 
 
 def _delete_value(cache, key, **kwargs):

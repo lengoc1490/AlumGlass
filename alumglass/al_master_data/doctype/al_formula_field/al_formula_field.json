@@ -11,9 +11,8 @@
   "child_table",
   "column_0",
   "fieldname",
-  "id_field",
   "section_1",
-  "editor_opts",
+  "editor_widgets",
   "column_1",
   "sort_order",
   "is_active"
@@ -22,53 +21,48 @@
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Đăng ký field công thức"
+   "label": "Đăng ký trường công thức"
   },
   {
-   "description": "Doctype chứa field công thức. Tên field trong DB là target_doctype vì 'doctype' là từ khoá dành riêng của Frappe (không đặt làm fieldname được).",
+   "description": "Bảng dữ liệu chứa ô công thức. Ví dụ: Bộ BOM.",
    "fieldname": "target_doctype",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Doctype",
+   "label": "Bảng dữ liệu",
    "options": "DocType",
    "reqd": 1
   },
   {
-   "description": "Để trống nếu field nằm trên chính doctype (field cấp cha). VD: items",
+   "description": "Để trống nếu ô công thức nằm trên chính bảng dữ liệu (ví dụ ô điều kiện cảnh báo của Cấu hình cảnh báo). Điền tên bảng con (ví dụ bảng dòng vật tư) nếu ô nằm trên dòng bảng con; danh sách ô dữ liệu bên phải sẽ đổi theo bảng con này.",
    "fieldname": "child_table",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Child table"
+   "label": "Bảng con"
   },
   {
    "fieldname": "column_0",
    "fieldtype": "Column Break"
   },
   {
+   "description": "Chọn từ danh sách ô dữ liệu hợp lệ của bảng dữ liệu hoặc bảng con bên trái (không tự gõ). Chỉ các ô chứa được chuỗi công thức mới hiện trong danh sách.",
    "fieldname": "fieldname",
-   "fieldtype": "Data",
+   "fieldtype": "Select",
    "in_list_view": 1,
-   "label": "Fieldname",
+   "label": "Tên ô dữ liệu",
    "reqd": 1
-  },
-  {
-   "default": "slug",
-   "description": "Field định danh dòng của child table (dùng cho biến chéo dòng).",
-   "fieldname": "id_field",
-   "fieldtype": "Data",
-   "label": "ID field"
   },
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "Tuỳ chọn editor"
+   "label": "Tuỳ chọn khung soạn công thức",
+   "description": "Bảng đầy đủ các tuỳ chọn khung soạn công thức — hệ thống tự nạp đủ danh mục khi mở bản ghi mới. Tích “Bật?” cho tuỳ chọn muốn dùng; tuỳ chọn có tham số thì nhập thêm ô “Giá trị” (ví dụ chiều cao 70px). Tuỳ chọn để trống sẽ dùng mặc định của công cụ công thức."
   },
   {
-   "default": "{}",
-   "description": "JSON tuỳ chọn cho widget công thức. VD: {\"height\":\"70px\",\"float_popup\":true}",
-   "fieldname": "editor_opts",
-   "fieldtype": "JSON",
-   "label": "Editor Options"
+   "description": "Danh sách tuỳ chọn khung soạn công thức — bản ghi mới được nạp sẵn đủ các tuỳ chọn, chỉ cần tích “Bật?” cho tuỳ chọn muốn dùng và nhập giá trị nếu tuỳ chọn cần tham số. Ví dụ bật “Mở bảng nổi khi bấm vào ô” cho bảng con nhiều dòng.",
+   "fieldname": "editor_widgets",
+   "fieldtype": "Table",
+   "label": "Tuỳ chọn khung soạn công thức",
+   "options": "AL Formula Field Widget"
   },
   {
    "fieldname": "column_1",
@@ -76,12 +70,14 @@
   },
   {
    "default": "0",
+   "description": "Thứ tự sắp xếp ô công thức (số nhỏ đứng trước), ví dụ ô công thức rộng 10, ô công thức cao 20, ô công thức số lượng 30. Hệ thống lấy danh sách ô công thức theo thứ tự này nên giữ thứ tự ổn định.",
    "fieldname": "sort_order",
    "fieldtype": "Int",
    "label": "Thứ tự"
   },
   {
    "default": "1",
+   "description": "Tắt thì ô không còn được gắn khung soạn công thức và gợi ý biến, và hệ thống không coi là ô công thức. Dùng để tắt tạm mà không phải xoá cấu hình.",
    "fieldname": "is_active",
    "fieldtype": "Check",
    "in_list_view": 1,
@@ -90,7 +86,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-11-12 00:00:00.000000",
+ "modified": "2026-12-15 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "AL Master Data",
  "name": "AL Formula Field",

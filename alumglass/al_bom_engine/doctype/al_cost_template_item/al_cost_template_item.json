@@ -19,38 +19,38 @@
   {
    "fieldname": "sort_order",
    "fieldtype": "Int",
-   "label": "Sort Order"
+   "label": "Thứ tự"
   },
   {
    "fieldname": "line_code",
    "fieldtype": "Data",
-   "label": "Line Code",
+   "label": "Mã dòng",
    "reqd": 1,
    "in_list_view": 1
   },
   {
    "fieldname": "line_label",
    "fieldtype": "Data",
-   "label": "Line Label",
+   "label": "Tên dòng",
    "in_list_view": 1
   },
   {
    "fieldname": "calc_formula",
    "fieldtype": "Small Text",
-   "label": "Calc Formula",
+   "label": "Công thức tính",
    "reqd": 1,
    "in_list_view": 1
   },
   {
    "fieldname": "cost_bucket",
    "fieldtype": "Link",
-   "label": "Cost Bucket",
+   "label": "Nhóm chi phí",
    "options": "AL Cost Bucket"
   },
   {
    "fieldname": "is_subtotal",
    "fieldtype": "Check",
-   "label": "Is Subtotal?",
+   "label": "Là dòng tổng?",
    "default": "0"
   },
   {
@@ -58,20 +58,20 @@
    "fieldtype": "Check",
    "label": "Là giá bán cuối cùng",
    "default": "0",
-   "description": "V6 P10: đánh dấu ĐÚNG 1 dòng làm kết quả gia_vat trả về Quotation (bom_orchestrator._resolve_final_price). Bỏ trống toàn bộ = fallback dòng line_code='GIA_VAT' (tương thích ngược)."
+   "description": "Đánh dấu đúng 1 dòng làm kết quả giá sau VAT trả về báo giá. Bỏ trống toàn bộ thì hệ thống lấy dòng giá sau VAT mặc định."
   },
   {
    "fieldname": "is_pre_vat_price",
    "fieldtype": "Check",
    "label": "Là giá trước VAT (đơn giá bán)",
    "default": "0",
-   "description": "V6 P10/D7: đánh dấu ĐÚNG 1 dòng làm kết quả al_gia_ban (giá trước VAT) trả về Quotation (bom_orchestrator._resolve_pre_vat_price). Bỏ trống toàn bộ = fallback dòng line_code='GIA_BAN' (tương thích ngược)."
+   "description": "Đánh dấu đúng 1 dòng làm kết quả giá bán trước VAT trả về báo giá. Bỏ trống toàn bộ thì hệ thống lấy dòng giá bán mặc định."
   },
   {
    "fieldname": "show_on_quotation",
    "fieldtype": "Check",
    "hidden": 1,
-   "label": "Show on Quotation?",
+   "label": "Hiện trên báo giá?",
    "default": "0"
   }
  ],

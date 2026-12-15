@@ -13,20 +13,20 @@
  ],
  "fields": [
   {
-   "description": "Biến hệ thống bổ sung theo hệ profile (Link → AL Variable Library). KO gõ tay.",
+   "description": "Biến hệ thống được phép ghi đè hoặc khai giá trị mặc định cho hệ nhôm này — chọn từ Thư viện biến (không gõ tay). Ví dụ: biến khe hở khung, khe hở cánh.",
    "fieldname": "variable",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Variable",
+   "label": "Biến",
    "options": "AL Variable Library",
    "reqd": 1
   },
   {
-   "description": "Giá trị cho biến (số hoặc công thức). Để trống → engine dùng field cứng/fallback.",
+   "description": "Giá trị của biến cho hệ nhôm này (số hoặc chuỗi công thức). Giá trị ở đây ưu tiên hơn giá trị mặc định trong Thư viện biến hoặc nguồn dữ liệu khi tính BOM và khi hiển thị trong hộp thoại báo giá. Để trống = không ghi đè.",
    "fieldname": "value",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Value"
+   "label": "Giá trị"
   },
   {
    "fieldname": "column_info",
@@ -37,7 +37,8 @@
    "fieldname": "is_active",
    "fieldtype": "Check",
    "in_list_view": 1,
-   "label": "Is Active"
+   "label": "Đang dùng",
+   "description": "Bỏ tích để tạm thời không dùng dòng này (biến quay về giá trị lấy từ Thư viện biến hoặc nguồn dữ liệu) mà không cần xoá dòng."
   }
  ],
  "istable": 1,

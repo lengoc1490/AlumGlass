@@ -81,12 +81,16 @@ def _brands():
         if not _ex("Brand",b): _ins(frappe.get_doc({"doctype":"Brand","brand":b}))
 
 def _color_standards():
-    for c,n,s,pm in [("WHITE","Trắng",1,1.0),("DARK","Đen",1,1.08),("GRAY","Ghi",1,1.05),("GO","Vân gỗ",0,1.20)]:
-        if not _ex("AL Color Standard",c): _ins(frappe.get_doc({"doctype":"AL Color Standard","color_code":c,"color_name":n,"is_standard_stock":s,"price_multiplier":pm}))
+    for c,n in [("WHITE","Trắng"),("DARK","Đen"),("GRAY","Ghi"),("GO","Vân gỗ")]:
+        if not _ex("AL Color Standard",c): _ins(frappe.get_doc({"doctype":"AL Color Standard","color_code":c,"color_name":n}))
 
 def _profile_systems():
     for c,n,b,fr,gl,fi,cb in [("XINGFA_55","Xingfa hệ 55","XINGFA",48,90,50,48),("ALUMIL_M9560","Alumil M9560","ALUMIL",44,86,46,44)]:
-        if not _ex("AL Profile System",c): _ins(frappe.get_doc({"doctype":"AL Profile System","system_code":c,"system_name":n,"brand":b,"offset_frame":fr,"offset_glass":gl,"offset_fixed":fi,"offset_crossbar":cb}))
+        if not _ex("AL Profile System",c):
+            doc = frappe.get_doc({"doctype":"AL Profile System","system_code":c,"system_name":n,"brand":b})
+            for var_name, val in [("OFFSET_FRAME",fr),("OFFSET_GLASS",gl),("OFFSET_FIXED",fi),("OFFSET_DO_NGANG",cb)]:
+                doc.append("system_variables", {"variable": var_name, "value": str(val), "is_active": 1})
+            _ins(doc)
 
 def _glass_types():
     for c,n in [("DON","Kính dán"),("CUONG_LUC","Kính cường lực"),("HOP","Kính hộp"),("LOWE","Kính Low-E"),("LAM","Kính Lam")]:
@@ -193,14 +197,14 @@ def _product_type():
     if not _ex("AL Product Type","DOOR"): _ins(frappe.get_doc({"doctype":"AL Product Type","type_code":"DOOR","type_name":"Cửa đi","nc_pct":8,"nc_ld_rate":12,"profit_margin":16}))
 
 def _material_categories():
-    for c,n,calc,bkt,ri,rpbi,rgm,rctx,hw,hd,sp in [("NHOM","Nhôm","LENGTH_TO_WEIGHT","VL_NHOM",1,1,0,0,1,1,3),("KINH","Kính","AREA","VL_KINH",1,0,1,1,0,1,5),("VTP","Vật tư phụ","LENGTH_ONLY","VL_VTP",1,0,0,0,0,1,2),("PK","Phụ kiện","COUNT","VL_PK",1,0,0,0,0,0,0)]:
-        if not _ex("AL Material Category",c): _ins(frappe.get_doc({"doctype":"AL Material Category","category_code":c,"category_name":n,"default_calc_pattern":calc,"default_cost_bucket":bkt,"requires_item_code":ri,"requires_price_base_item":rpbi,"requires_glass_master":rgm,"requires_ctx_inject_prefix":rctx,"has_weight":hw,"has_dimensions":hd,"default_scrap_pct":sp}))
+    for c,n,calc,bkt,ri,rpbi,rgm,rctx,hw,hd in [("NHOM","Nhôm","LENGTH_TO_WEIGHT","VL_NHOM",1,1,0,0,1,1),("KINH","Kính","AREA","VL_KINH",1,0,1,1,0,1),("VTP","Vật tư phụ","LENGTH_ONLY","VL_VTP",1,0,0,0,0,1),("PK","Phụ kiện","COUNT","VL_PK",1,0,0,0,0,0)]:
+        if not _ex("AL Material Category",c): _ins(frappe.get_doc({"doctype":"AL Material Category","category_code":c,"category_name":n,"default_calc_pattern":calc,"default_cost_bucket":bkt,"requires_item_code":ri,"requires_price_base_item":rpbi,"requires_glass_master":rgm,"requires_ctx_inject_prefix":rctx,"has_weight":hw,"has_dimensions":hd}))
 
 def _slug_library():
-    for s,l,c,t in [("khung_ngang_tren","Khung ngang trên","NHOM","KHUNG"),("khung_ngang_duoi","Khung ngang dưới","NHOM","KHUNG"),("khung_dung","Khung đứng","NHOM","KHUNG"),("do_ngang","Đố ngang","NHOM","KHUNG"),("canh_ngang","Cánh ngang","NHOM","CANH"),("canh_dung","Cánh đứng","NHOM","CANH"),("kinh_tren","Kính cố định trên","KINH","GLASS"),("kinh_duoi","Kính cánh dưới","KINH","GLASS"),("nep_kinh_tren","Nẹp kính trên","NHOM","NEP"),("nep_kinh_duoi","Nẹp kính dưới","NHOM","NEP"),("keo_tren","Keo dán kính trên","VTP","KEO"),("keo_duoi","Keo dán kính dưới","VTP","KEO"),("gioang","Gioăng","VTP","GIOANG"),("vit","Vít","VTP","VIT"),("tay_nam","Tay nắm","PK","PK"),("khoa","Khóa","PK","PK"),("ban_le","Bản lề","PK","PK"),
+    for s,l,c in [("khung_ngang_tren","Khung ngang trên","NHOM"),("khung_ngang_duoi","Khung ngang dưới","NHOM"),("khung_dung","Khung đứng","NHOM"),("do_ngang","Đố ngang","NHOM"),("canh_ngang","Cánh ngang","NHOM"),("canh_dung","Cánh đứng","NHOM"),("kinh_tren","Kính cố định trên","KINH"),("kinh_duoi","Kính cánh dưới","KINH"),("nep_kinh_tren","Nẹp kính trên","NHOM"),("nep_kinh_duoi","Nẹp kính dưới","NHOM"),("keo_tren","Keo dán kính trên","VTP"),("keo_duoi","Keo dán kính dưới","VTP"),("gioang","Gioăng","VTP"),("vit","Vít","VTP"),("tay_nam","Tay nắm","PK"),("khoa","Khóa","PK"),("ban_le","Bản lề","PK"),
         # CDMQ-4C: 4 cánh + 2 transom + sidelite
-        ("khung_dung_trai","Khung đứng trái","NHOM","KHUNG"),("khung_dung_phai","Khung đứng phải","NHOM","KHUNG"),("do_ngang_tren","Đố ngang trên","NHOM","KHUNG"),("do_ngang_duoi","Đố ngang dưới","NHOM","KHUNG"),("canh_dung_c1","Cánh đứng cánh 1","NHOM","CANH"),("canh_dung_c2","Cánh đứng cánh 2","NHOM","CANH"),("canh_dung_c3","Cánh đứng cánh 3","NHOM","CANH"),("canh_dung_c4","Cánh đứng cánh 4","NHOM","CANH"),("canh_ngang_c1","Cánh ngang cánh 1","NHOM","CANH"),("canh_ngang_c2","Cánh ngang cánh 2","NHOM","CANH"),("canh_ngang_c3","Cánh ngang cánh 3","NHOM","CANH"),("canh_ngang_c4","Cánh ngang cánh 4","NHOM","CANH"),("kinh_fixed_top","Kính cố định trên","KINH","GLASS"),("kinh_fixed_bottom","Kính cố định dưới","KINH","GLASS"),("kinh_canh","Kính cánh","KINH","GLASS"),("kinh_sidelite","Kính vách bên","KINH","GLASS"),("nep_kinh_top","Nẹp kính ô trên","NHOM","NEP"),("nep_kinh_bottom","Nẹp kính ô dưới","NHOM","NEP"),("nep_kinh_canh","Nẹp kính cánh","NHOM","NEP"),("nep_kinh_sidelite","Nẹp kính vách","NHOM","NEP"),("keo_top","Keo ô kính trên","VTP","KEO"),("keo_bottom","Keo ô kính dưới","VTP","KEO"),("keo_canh","Keo kính cánh","VTP","KEO"),("keo_sidelite","Keo kính vách","VTP","KEO")]:
-        if not _ex("AL Slug Library",s): _ins(frappe.get_doc({"doctype":"AL Slug Library","slug":s,"label":l,"category":c,"group_tag":t}))
+        ("khung_dung_trai","Khung đứng trái","NHOM"),("khung_dung_phai","Khung đứng phải","NHOM"),("do_ngang_tren","Đố ngang trên","NHOM"),("do_ngang_duoi","Đố ngang dưới","NHOM"),("canh_dung_c1","Cánh đứng cánh 1","NHOM"),("canh_dung_c2","Cánh đứng cánh 2","NHOM"),("canh_dung_c3","Cánh đứng cánh 3","NHOM"),("canh_dung_c4","Cánh đứng cánh 4","NHOM"),("canh_ngang_c1","Cánh ngang cánh 1","NHOM"),("canh_ngang_c2","Cánh ngang cánh 2","NHOM"),("canh_ngang_c3","Cánh ngang cánh 3","NHOM"),("canh_ngang_c4","Cánh ngang cánh 4","NHOM"),("kinh_fixed_top","Kính cố định trên","KINH"),("kinh_fixed_bottom","Kính cố định dưới","KINH"),("kinh_canh","Kính cánh","KINH"),("kinh_sidelite","Kính vách bên","KINH"),("nep_kinh_top","Nẹp kính ô trên","NHOM"),("nep_kinh_bottom","Nẹp kính ô dưới","NHOM"),("nep_kinh_canh","Nẹp kính cánh","NHOM"),("nep_kinh_sidelite","Nẹp kính vách","NHOM"),("keo_top","Keo ô kính trên","VTP"),("keo_bottom","Keo ô kính dưới","VTP"),("keo_canh","Keo kính cánh","VTP"),("keo_sidelite","Keo kính vách","VTP")]:
+        if not _ex("AL Slug Library",s): _ins(frappe.get_doc({"doctype":"AL Slug Library","slug":s,"label":l,"category":c}))
 
 
 def _variable_library():
@@ -231,13 +235,16 @@ def _variable_library():
         # System variables — resolve tự động từ source_doctype.source_field
         # Phase 0b: default_value lưu PHẦN TRĂM NGUYÊN (8/12/16/10/3/3) —
         # engine chia 100 → 0.08/0.12/0.16/0.10/0.03/0.03 trước khi dùng.
-        ("OFFSET_FRAME", "Khe hở khung-cánh", "Float", "", "", "", "System", 1, "AL Profile System", "offset_frame"),
-        ("OFFSET_GLASS", "Khe hở cánh-kính", "Float", "", "", "", "System", 1, "AL Profile System", "offset_glass"),
-        ("OFFSET_FIXED", "Khe hở khung-kính cố định", "Float", "", "", "", "System", 1, "AL Profile System", "offset_fixed"),
-        ("OFFSET_DO_NGANG", "Khe hở đố ngang", "Float", "", "", "", "System", 1, "AL Profile System", "offset_crossbar"),
-        ("NC_SX_PCT", "% Nhân công SX", "Float", "", "", "8", "System", 1, "AL Product Type", "nc_pct"),
-        ("NC_LD_PCT", "% Nhân công LĐ", "Float", "", "", "12", "System", 1, "AL Product Type", "nc_ld_rate"),
-        ("PROFIT_MARGIN", "% Lợi nhuận", "Float", "", "", "16", "System", 1, "AL Product Type", "profit_margin"),
+        # 4 biến offset: nguồn giá trị là bảng con AL Profile System.system_variables
+        # theo từng hệ nhôm → giữ source_doctype để máy dò ra hệ profile, để trống
+        # source_field vì không còn cột offset_* trên AL Profile System.
+        ("OFFSET_FRAME", "Khe hở khung-cánh", "Float", "", "", "", "System", 1, "AL Profile System", ""),
+        ("OFFSET_GLASS", "Khe hở cánh-kính", "Float", "", "", "", "System", 1, "AL Profile System", ""),
+        ("OFFSET_FIXED", "Khe hở khung-kính cố định", "Float", "", "", "", "System", 1, "AL Profile System", ""),
+        ("OFFSET_DO_NGANG", "Khe hở đố ngang", "Float", "", "", "", "System", 1, "AL Profile System", ""),
+        ("NC_SX_PCT", "% Nhân công SX", "Float", "", "", "", "System", 1, "AL Product Type", "nc_pct"),
+        ("NC_LD_PCT", "% Nhân công LĐ", "Float", "", "", "", "System", 1, "AL Product Type", "nc_ld_rate"),
+        ("PROFIT_MARGIN", "% Lợi nhuận", "Float", "", "", "", "System", 1, "AL Product Type", "profit_margin"),
         ("VAT_RATE", "Thuế VAT", "Float", "", "", "10", "System", 1, "", ""),
         ("OH_VC_PCT", "% VC overhead", "Float", "", "", "3", "System", 1, "", ""),
         ("OH_QLY_PCT", "% QL overhead", "Float", "", "", "3", "System", 1, "", ""),
@@ -279,14 +286,14 @@ def _calc_rules():
     # TRIEN_KHAI_CHI_TIET.md §VL_PK: 2000000) + ví dụ MultiTableFormulaBuilder
     # (assert accessories__ban_le__qty == 8) cùng khớp 8 bản lề.
     if not _ex("AL Rule","RULE-BANLE-QTY"):
-        doc = frappe.get_doc({"doctype":"AL Rule","rule_code":"RULE-BANLE-QTY","rule_name":"Số bản lề theo chiều cao","rule_type":"THRESHOLD","result_type":"NUMBER"})
+        doc = frappe.get_doc({"doctype":"AL Rule","rule_code":"RULE-BANLE-QTY","rule_name":"Số bản lề theo chiều cao","rule_type":"THRESHOLD","result_type":"NUMBER","input_variable":"H_mm","input_scope":"GLOBAL","input_label":"Chiều cao","input_unit":"mm"})
         for f,t,v in [(0,2100,2),(2101,2700,4),(2701,99999,4)]:
             doc.append("threshold_rows",{"from_value":f,"to_value":t,"result_value":v})
         _ins(doc)
 
     # RULE-HEIGHT-MULT: Hệ số nhân công theo độ cao lắp đặt
     if not _ex("AL Rule","RULE-HEIGHT-MULT"):
-        doc = frappe.get_doc({"doctype":"AL Rule","rule_code":"RULE-HEIGHT-MULT","rule_name":"Hệ số NC theo độ cao","rule_type":"THRESHOLD","result_type":"NUMBER"})
+        doc = frappe.get_doc({"doctype":"AL Rule","rule_code":"RULE-HEIGHT-MULT","rule_name":"Hệ số NC theo độ cao","rule_type":"THRESHOLD","result_type":"NUMBER","input_variable":"installation_height_m","input_scope":"GLOBAL","input_label":"Cao lắp đặt","input_unit":"m"})
         for f,t,v in [(0,10,1.0),(10.1,30,1.2),(30.1,60,1.5),(60.1,999,2.0)]:
             doc.append("threshold_rows",{"from_value":f,"to_value":t,"result_value":v})
         _ins(doc)
@@ -307,11 +314,11 @@ def _dynamic_item_rules():
     # trùng ở 2 doctype rule cũ (đã deprecated, chỉ giữ để rollback). Dòng con
     # dùng `result_item`.
     if not _ex("AL Rule","RULE-NEP-GLASSTHICK"):
-        doc=frappe.get_doc({"doctype":"AL Rule","rule_code":"RULE-NEP-GLASSTHICK","rule_name":"Chọn nẹp theo độ dày kính","rule_type":"THRESHOLD","result_type":"ITEM"})
+        doc=frappe.get_doc({"doctype":"AL Rule","rule_code":"RULE-NEP-GLASSTHICK","rule_name":"Chọn nẹp theo độ dày kính","rule_type":"THRESHOLD","result_type":"ITEM","input_variable":"total_thick_mm","input_scope":"ROW","input_label":"Độ dày kính","input_unit":"mm"})
         for f,t,i in [(0,10.38,"C3209-20"),(10.39,16,"C3210-20"),(16.01,999,"C3211-20")]: doc.append("threshold_rows",{"from_value":f,"to_value":t,"result_item":i})
         _ins(doc)
     if not _ex("AL Rule","RULE-KEO-GLASSTYPE"):
-        doc=frappe.get_doc({"doctype":"AL Rule","rule_code":"RULE-KEO-GLASSTYPE","rule_name":"Chọn keo theo loại kính","rule_type":"LOOKUP","result_type":"ITEM"})
+        doc=frappe.get_doc({"doctype":"AL Rule","rule_code":"RULE-KEO-GLASSTYPE","rule_name":"Chọn keo theo loại kính","rule_type":"LOOKUP","result_type":"ITEM","input_variable":"glass_type","input_scope":"ROW","input_label":"Loại kính"})
         for k,i in [("LOWE","KEO-TT-01"),("DON","KEO-TT-02")]: doc.append("lookup_rows",{"key_field":k,"result_item":i})
         _ins(doc)
 
@@ -321,9 +328,9 @@ def _pricing_dimensions():
 
 def _variable_dimension_mapping():
     """Map input variable → pricing dimension → composite key cho tra giá Item Price."""
-    for vn, pd, mc, pm in [("aluminum_color","MAU_SAC","NHOM",1.0),("aluminum_origin","XUAT_XU","NHOM",1.0),("aluminum_thickness","DO_DAY","NHOM",1.0),("aluminum_surface","BE_MAT","NHOM",1.0)]:
+    for vn, pd, mc in [("aluminum_color","MAU_SAC","NHOM"),("aluminum_origin","XUAT_XU","NHOM"),("aluminum_thickness","DO_DAY","NHOM"),("aluminum_surface","BE_MAT","NHOM")]:
         if not _ex("AL Variable Dimension Mapping",{"variable_name":vn,"pricing_dimension":pd}):
-            _ins(frappe.get_doc({"doctype":"AL Variable Dimension Mapping","variable_name":vn,"pricing_dimension":pd,"material_category":mc,"price_multiplier":pm}))
+            _ins(frappe.get_doc({"doctype":"AL Variable Dimension Mapping","variable_name":vn,"pricing_dimension":pd,"material_category":mc}))
 
 def _cost_template():
     if _ex("AL Cost Template","CT-01-STANDARD"): return
@@ -343,17 +350,15 @@ def _accessory_set():
 
 def _bom_items_and_set():
     if _ex("AL Bom Set","BS-CDMQ-2C"): return
-    import json
-    doc=frappe.get_doc({"doctype":"AL Bom Set","set_code":"BS-CDMQ-2C","set_name":"Cửa đi 2 cánh mở quay + ô kính cố định","product_type":"DOOR","profile_system":"XINGFA_55","variable_set":"VS-CDMQ","default_accessory_set":"ACC-CDMQ-2C",
-        "formula_fieldnames":json.dumps(["width","height","qty","show_condition","item_condition_formula","rule_input_expr"])})
+    doc=frappe.get_doc({"doctype":"AL Bom Set","set_code":"BS-CDMQ-2C","set_name":"Cửa đi 2 cánh mở quay + ô kính cố định","product_type":"DOOR","profile_system":"XINGFA_55","variable_set":"VS-CDMQ","default_accessory_set":"ACC-CDMQ-2C"})
     items=[("khung_ngang_tren","Fixed","XF55-KB-20","W_mm","","1","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("khung_ngang_duoi","Fixed","XF55-KB-20","W_mm","","1","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("khung_dung","Fixed","XF55-KB-20","H_mm","","2","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("do_ngang","Fixed","XF55-KB-20","W_mm - 2*OFFSET_DO_NGANG","","1","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("canh_ngang","Fixed","XF55-CANH-20","safe_div(W_mm, n_panel, 0) - OFFSET_FRAME","","2*n_panel","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("canh_dung","Fixed","XF55-CANH-20","(H_mm-TransomHeight_mm) - OFFSET_FRAME","","2*n_panel","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("kinh_tren","Fixed","KINH-LOWE-24","W_mm - 2*OFFSET_FIXED","TransomHeight_mm - OFFSET_FIXED","1","AREA","VL_KINH","Fixed",""),("kinh_duoi","Fixed","KINH-LOWE-24","safe_div(W_mm, n_panel, 0) - OFFSET_GLASS","(H_mm-TransomHeight_mm) - OFFSET_GLASS","n_panel","AREA","VL_KINH","Fixed",""),("nep_kinh_tren","Rule","","2*(items.kinh_tren.width + items.kinh_tren.height)","","2","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("nep_kinh_duoi","Rule","","2*(items.kinh_duoi.width + items.kinh_duoi.height)","","2*n_panel","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("keo_tren","Rule","","2*(items.kinh_tren.width + items.kinh_tren.height)","","1","LENGTH_ONLY","VL_VTP","Fixed",""),("keo_duoi","Rule","","2*(items.kinh_duoi.width + items.kinh_duoi.height)","","n_panel","LENGTH_ONLY","VL_VTP","Fixed",""),("gioang","Fixed","GIO-EPDM-55","items.khung_ngang_tren.width + items.khung_ngang_duoi.width + 2*items.khung_dung.width","","1","LENGTH_ONLY","VL_VTP","Fixed",""),("vit","Fixed","VIT-TK-35X16","","","10*n_panel + 8","COUNT","VL_VTP","Fixed","")]
     for s,mode,ic,w,h,q,calc,bkt,ptype,pbi in items:
         cat=frappe.db.get_value("AL Slug Library",s,"category")
-        row={"slug":s,"category":cat,"item_selection_mode":mode,"item_code":ic or None,"width":w or None,"height":h or None,"qty":q,"calc_pattern":calc,"cost_bucket":bkt,"price_type":ptype,"price_base_item":pbi or None}
+        row={"slug":s,"category":cat,"item_selection_mode":mode,"item_code":ic or None,"width":w or None,"height":h or None,"qty":q,"calc_pattern":calc,"cost_bucket":bkt,"price_base_item":pbi or None}
         if mode=="Rule":
             row["item_rule"]="RULE-NEP-GLASSTHICK" if "nep" in s else "RULE-KEO-GLASSTYPE"
-            row["rule_input_expr"]=f"items.{'kinh_tren' if 'tren' in s else 'kinh_duoi'}.{'glass_thick' if 'nep' in s else 'glass_type'}"
-        if s in ("kinh_tren","kinh_duoi"): row["default_glass_master"]="KINH-LOWE-24"; row["ctx_inject_prefix"]=s
+            row["rule_input_row"]="kinh_tren" if "tren" in s else "kinh_duoi"
+        if s in ("kinh_tren","kinh_duoi"): row["default_glass_master"]="KINH-LOWE-24"
         doc.append("items",row)
     _ins(doc)
 
@@ -370,8 +375,8 @@ def _bom_version():
 
 def seed_cdmq_4c():
     """Seed sản phẩm phức tạp: Cửa đi 4 cánh + 2 ô kính cố định + vách kính bên.
-    Demo TOÀN BỘ tính năng v28.7.1: system vars, cross-row ref, dynamic item rule,
-    lookup_rule, price multiplier, scrap, cost template chain.
+    Demo các tính năng: system vars, cross-row ref, dynamic item rule,
+    lookup_rule, cost template chain.
     """
     _variable_set_4c()
     _accessory_set_4c()
@@ -415,13 +420,10 @@ def _accessory_set_4c():
 
 def _bom_items_and_set_4c():
     if _ex("AL Bom Set","BS-CDMQ-4C"): return
-    import json
     doc = frappe.get_doc({"doctype":"AL Bom Set","set_code":"BS-CDMQ-4C",
         "set_name":"Cửa đi 4 cánh + 2 transom + sidelite",
         "product_type":"DOOR","profile_system":"XINGFA_55",
-        "variable_set":"VS-CDMQ-4C","default_accessory_set":"ACC-CDMQ-4C",
-        "formula_fieldnames":json.dumps(["width","height","qty","show_condition",
-            "item_condition_formula","rule_input_expr"])})
+        "variable_set":"VS-CDMQ-4C","default_accessory_set":"ACC-CDMQ-4C"})
 
     # Định nghĩa 22 Bom Items
     # Format: (slug, mode, item_code, width, height, qty, calc_pattern, cost_bucket, price_type, price_base_item)
@@ -462,14 +464,12 @@ def _bom_items_and_set_4c():
         row = {"slug":s,"category":cat,"item_selection_mode":mode,
             "item_code":ic or None,"width":w or None,"height":h or None,
             "qty":q,"calc_pattern":calc,"cost_bucket":bkt,
-            "price_type":ptype,"price_base_item":pbi or None}
+            "price_base_item":pbi or None}
         if mode == "Rule":
             row["item_rule"] = "RULE-NEP-GLASSTHICK" if "nep" in s else "RULE-KEO-GLASSTYPE"
-            target_glass = "kinh_canh" if "canh" in s else "kinh_sidelite"
-            row["rule_input_expr"] = f"items.{target_glass}.{'glass_thick' if 'nep' in s else 'glass_type'}"
+            row["rule_input_row"] = "kinh_canh" if "canh" in s else "kinh_sidelite"
         if s in ("kinh_fixed_top","kinh_fixed_bottom","kinh_canh","kinh_sidelite"):
             row["default_glass_master"] = "KINH-LOWE-24"
-            row["ctx_inject_prefix"] = s
         doc.append("items",row)
 
     # Thêm gioăng + vít (Fixed, không formula complex)
@@ -481,7 +481,7 @@ def _bom_items_and_set_4c():
         doc.append("items",{"slug":s,"category":cat,"item_selection_mode":"Fixed",
             "item_code":ic,"width":w or None,"height":h or None,
             "qty":q,"calc_pattern":calc,"cost_bucket":bkt,
-            "price_type":ptype,"price_base_item":pbi or None})
+            "price_base_item":pbi or None})
     _ins(doc)
 
 def _bom_4c():

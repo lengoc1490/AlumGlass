@@ -18,6 +18,7 @@ CÁCH CHẠY (không cần site):
     python3 standalone_tests/test_cache_bust.py
 """
 
+import ast
 import importlib.util
 import os
 import sys
@@ -27,6 +28,22 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.dirname(_HERE)
 _CACHE_BUST_PATH = os.path.join(
     _REPO_ROOT, "alumglass", "setup", "cache_bust.py")
+_HOOKS_PATH = os.path.join(_REPO_ROOT, "alumglass", "hooks.py")
+
+
+def load_doctype_js_keys():
+    """Đọc các khoá của `doctype_js` trong hooks.py mà KHÔNG import hooks
+    (hooks.py import frappe, chưa có site). Dùng ast để không chạy mã."""
+    with open(_HOOKS_PATH, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "doctype_js":
+                    if not isinstance(node.value, ast.Dict):
+                        break
+                    return tuple(k.value for k in node.value.keys)
+    raise AssertionError("không tìm thấy doctype_js trong hooks.py")
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -147,14 +164,13 @@ def reset():
     STUB.logger_calls = []
 
 
-def test_xoa_dung_2_key_doctype():
+def test_xoa_dung_5_key_doctype():
     reset()
     CACHE_BUST.after_migrate()
     calls = [(name, key) for (name, key, _shared) in STUB._cache.hdel_calls]
-    eq(calls, [
-        ("doctype_form_meta", "Quotation"),
-        ("doctype_form_meta", "Sales Order"),
-    ], "phải xoá ĐÚNG 2 key form meta của Quotation + Sales Order")
+    expected = list(load_doctype_js_keys())
+    eq(calls, [("doctype_form_meta", dt) for dt in expected],
+       "phải xoá ĐÚNG 5 key form meta khớp doctype_js trong hooks.py")
 
 
 def test_xoa_assets_json_shared():
@@ -169,17 +185,20 @@ def test_cache_trong_khong_nem():
     reset()                     # rỗng hoàn toàn
     # ⛔ được ném khi cache/hash không tồn tại
     CACHE_BUST.after_migrate()
-    eq(len(STUB._cache.hdel_calls), 2)
+    eq(len(STUB._cache.hdel_calls), len(load_doctype_js_keys()))
 
 
 def test_idempotent_2_lan():
     reset()
+    n = len(load_doctype_js_keys())
     first = CACHE_BUST.after_migrate()
     second = CACHE_BUST.after_migrate()
-    eq(first, 4, "lần 1: 2 hdel (doctype) + 2 delete_value (assets_json)")
-    eq(second, 4, "lần 2 cũng 4 — ⛔ được ném / ⛔ được bỏ qua")
-    eq(len(STUB._cache.hdel_calls), 4, "gọi hdel 2 key × 2 lần")
+    eq(first, n + 2, "lần 1: %s hdel (doctype) + 2 delete_value (assets_json)" % n)
+    eq(second, n + 2, "lần 2 cũng %s — ⛔ được ném / ⛔ được bỏ qua" % (n + 2))
+    eq(len(STUB._cache.hdel_calls), n * 2, "gọi hdel %s key × 2 lần" % n)
     eq(len(STUB._cache.delete_calls), 4, "assets_json xoá 2 biến thể × 2 lần")
+    eq(first + second, (n + 2) * 2,
+       "2 lần gọi = %s×2 hdel + 2×2 delete_value = %s key" % (n, (n + 2) * 2))
 
 
 def test_log_1_dong_co_so_key():
@@ -188,13 +207,21 @@ def test_log_1_dong_co_so_key():
     eq(STUB.logger_calls, ["alumglass"], "logger phải mang tên app alumglass")
     eq(len(STUB._logger.infos), 1, "đúng 1 dòng log mỗi lần chạy")
     msg, args, _kwargs = STUB._logger.infos[0]
-    assert_("cache_bust" in msg and 4 in args,
+    n = len(load_doctype_js_keys())
+    assert_("cache_bust" in msg and (n + 2) in args,
             "log phải nêu số key đã xoá: %r %r" % (msg, args))
+    joined = " ".join(str(a) for a in args)
+    for doctype in load_doctype_js_keys():
+        assert_(doctype in joined,
+                "log phải nêu doctype %r: %r" % (doctype, args))
 
 
 def test_danh_sach_doctype_dung_khai_bao():
-    eq(tuple(CACHE_BUST.CACHE_BUST_DOCTYPES), ("Quotation", "Sales Order"),
+    hooks_keys = load_doctype_js_keys()
+    eq(tuple(CACHE_BUST.CACHE_BUST_DOCTYPES), hooks_keys,
        "khai báo phải khớp doctype_js trong hooks.py")
+    eq(len(hooks_keys), len(CACHE_BUST.CACHE_BUST_DOCTYPES),
+       "hooks.py doctype_js khớp danh sách cache")
 
 
 def test_cache_nem_khong_lam_hong_migrate():
@@ -244,7 +271,7 @@ def print_summary():
     return 0
 
 
-check("(1) xoá đúng 2 key form meta (Quotation + Sales Order)", test_xoa_dung_2_key_doctype)
+check("(1) xoá đúng 5 key form meta khớp doctype_js trong hooks.py", test_xoa_dung_5_key_doctype)
 check("(2) xoá assets_json (cả khoá shared lẫn khoá thường)", test_xoa_assets_json_shared)
 check("(3) cache trống ⇒ không ném", test_cache_trong_khong_nem)
 check("(4) gọi 2 lần liên tiếp ⇒ idempotent", test_idempotent_2_lan)

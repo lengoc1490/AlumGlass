@@ -457,8 +457,7 @@ _QUOTATION_TOTAL_FIELDS = (
 # get_formula_fieldnames`) — xem `_resolve_formula_fieldnames`: danh sách này
 # chỉ được dùng khi KHÔNG đọc được sổ đăng ký, và khi đó engine BẮT BUỘC ghi
 # cảnh báo `formula_fields_fallback_registry` vào túi lỗi (⛔ im lặng rơi lưới).
-DEFAULT_FORMULA_FIELDS = ["width", "height", "qty", "show_condition",
-                           "item_condition_formula", "rule_input_expr"]
+DEFAULT_FORMULA_FIELDS = ["width", "height", "qty", "show_condition"]
 
 # ── B1: sổ đăng ký "field nào là field công thức" ────────────────────
 # DocType + bảng con mà engine đánh giá công thức (xem `AL Formula Field`).
@@ -475,6 +474,40 @@ FORMULA_REGISTRY_CHILD_TABLE = "items"
 #: khỏi `AL Bom Item` (ô chết, engine không đọc) ⇒ bỏ khỏi đây. Giữ lại tên
 #: đã xoá sẽ làm cảnh báo "sổ đăng ký thiếu" trỏ tới field không còn tồn tại.
 FORMULA_FIELD_CANDIDATES = tuple(DEFAULT_FORMULA_FIELDS)
+
+
+def _canonical_rule_input(value):
+    """Khoá chuẩn hoá cho cache kết quả chọn mã theo đầu vào quy tắc.
+
+    Vì sao cần: cache cũ dùng thẳng `(rule_code, rule_input)` nên:
+      - `0`, `0.0`, `False` trùng khoá nhau trong Python (`0 == False`,
+        `hash(0) == hash(False)`) ⇒ đầu vào khác kiểu dùng chung kết quả;
+      - `"10"` và `10` (chuỗi/số) tạo 2 khoá khác nhau dù cùng khớp 1 dòng;
+      - chuỗi thừa khoảng trắng/khác hoa/thường cũng tạo khoá khác nhau.
+    Chuẩn hoá theo CÙNG quy tắc của `rule_engine.lookup_key` (số hữu hạn so
+    theo giá trị; chuỗi bỏ khoảng trắng thừa, không phân biệt hoa/thường) để
+    cache và phép so khớp LOOKUP luôn nhất quán.
+    """
+    try:
+        return rule_engine.lookup_key(value)
+    except Exception:  # noqa: BLE001 — giá trị lạ vẫn có khoá ổn định
+        return ("raw", type(value).__name__, repr(value))
+
+
+def _rule_cache_key(rule_code, input_value):
+    """Khoá cache `(rule_code, đầu vào đã chuẩn hoá)` — một bản dùng chung."""
+    return (rule_code, _canonical_rule_input(input_value))
+
+
+def _rule_cache_get(mapping, rule_code, input_value):
+    """Đọc cache kết quả chọn mã — chịu được cả khoá chuẩn hoá lẫn khoá thô
+    `(rule_code, input_value)` do caller/test cũ điền tay."""
+    if not mapping:
+        return None
+    key = _rule_cache_key(rule_code, input_value)
+    if key in mapping:
+        return mapping[key]
+    return mapping.get((rule_code, input_value))
 
 
 class BomOrchestrator:
@@ -573,8 +606,8 @@ class BomOrchestrator:
         self._glass_data = {}
         # Vết tra cứu (Phase 2) — additive, không tham gia tính toán:
         #   _resolved_rule_items: (rule_code, rule_input) -> item_code (B2)
-        #   _price_info: item_code -> {price_list, row, price, base_price,
-        #                              multiplier} — dòng Item Price ĐÃ dùng
+        #   _price_info: item_code -> {price_list, row, price} — dòng
+        #                              Item Price ĐÃ dùng
         #   _price_rows: item_code -> tên dòng Item Price khớp (tra nhanh)
         self._resolved_rule_items = {}
         self._price_info = {}
@@ -1492,7 +1525,7 @@ class BomOrchestrator:
                 glass_masters[gm["name"]] = {
                     # `total_thick_mm` = tên CHUẨN (trùng tên field nguồn trên
                     # AL Glass Master); `glass_thick` = alias cũ, giữ nguyên để
-                    # rule_input_expr / công thức đã viết không vỡ.
+                    # quy tắc/công thức đã viết không vỡ.
                     "total_thick_mm": gm.get("total_thick_mm", 0),
                     "glass_thick": gm.get("total_thick_mm", 0),
                     "glass_type": gm.get("glass_type", ""),
@@ -1542,7 +1575,7 @@ class BomOrchestrator:
                     continue
                 prices[code] = price
 
-        # ── Batch query #4: Material Categories (scrap_pct + has_weight) ──
+        # ── Batch query #4: Material Categories (has_weight) ──
         # V6 P8 (Phase 1e): `has_weight` (NHÔM/THÉP/INOX = 1) cho renderer
         # cột Trọng lượng (chỉ hiện khi has_weight + weight_per_unit > 0).
         material_categories = {}
@@ -1550,9 +1583,8 @@ class BomOrchestrator:
         if cat_codes:
             for mc in frappe.get_all("AL Material Category",
                                       filters={"name": ("in", cat_codes)},
-                                      fields=["name", "default_scrap_pct", "has_weight"]):
+                                      fields=["name", "has_weight"]):
                 material_categories[mc["name"]] = {
-                    "scrap_pct": mc.get("default_scrap_pct", 0) or 0,
                     "has_weight": 1 if mc.get("has_weight") else 0,
                 }
         # `self._glass_categories` đã tính Ở ĐẦU b2 (Pha 3 — dùng cho mã kính
@@ -1560,8 +1592,8 @@ class BomOrchestrator:
         # lại query ở đây.
 
         # ── Pre-build glass_data cho rule resolution ──────────────
-        # (phải build TRƯỚC khi resolve rules vì rule_input_expr
-        #  tham chiếu glass_thick/glass_type từ glass master)
+        # (phải build TRƯỚC khi resolve rules vì quy tắc ROW đọc
+        #  total_thick_mm/glass_thick/glass_type từ kính đã chọn)
         # V6 P10: kính override resolve theo TỪNG vị trí (glass_master_map)
         # trước, global (glass_master_override) sau → nep/keo rule resolve
         # đúng độ dày kính của TỪNG vị trí đã đổi trong dialog, không còn bị
@@ -1575,7 +1607,10 @@ class BomOrchestrator:
             else:
                 resolved_gm = None
             if resolved_gm and resolved_gm in glass_masters:
-                glass_data[slug] = glass_masters[resolved_gm]
+                # Đánh dấu đã chọn kính thật để bước chọn mã phân biệt được
+                # "dòng kính chưa được chọn" với "độ dày 0 hợp lệ".
+                glass_data[slug] = dict(glass_masters[resolved_gm],
+                                        _selected=True)
             else:
                 glass_data[slug] = {
                     "total_thick_mm": 0,
@@ -1584,10 +1619,54 @@ class BomOrchestrator:
                     "max_area_m2": 0,
                     "glass_name": "",
                     "glass_type_name": "",
+                    "_selected": False,
                 }
         # 2026-09 (nâng cấp #3): lưu lại để B4 validate diện tích kính vs
         # max_area_m2 sau khi đã tính unit_qty (m²) của từng dòng kính.
         self._glass_data = glass_data
+
+        # ── Row literals LÕI dựng TRƯỚC khi resolve Rule ─────────────
+        # Rule ROW có thể trỏ tới một dòng khác (vd dòng nhôm lấy item_code/
+        # unit_price/calc_pattern của dòng kính, hoặc dòng khác lấy dữ liệu
+        # của dòng nhôm). Trước đây `row_literals` chỉ được dựng SAU batch
+        # #5 ⇒ ROW rule không đọc được các biến này lúc chọn mã (ra None ->
+        # dòng mất mã). Bộ lõi này gồm đúng các biến ROW_RESOLVABLE_VARIABLES;
+        # bản cuối vẫn được dựng lại sau khi có kết quả Rule.
+        pre_rule_literals = {}
+        for item in self.bom_items:
+            slug = item.get("slug", "")
+            ic = item.get("item_code", "")
+            pbi = item.get("price_base_item", "")
+            if item.get("category") in self._glass_categories:
+                rep, is_real = glass_group_rep(item)
+                resolved_gm = self._resolve_glass_override(rep, is_real)
+                if resolved_gm and resolved_gm in glass_masters:
+                    ic = resolved_gm
+            gd = glass_data.get(slug, {})
+            _mc = material_categories.get(item.get("category", ""), {}) or {}
+            color_rep = color_group_rep(item)
+            resolved_color = (self._resolve_color_override(color_rep)
+                              if color_rep else None)
+            pre_rule_literals[slug] = {
+                "weight_per_unit": weights.get(ic, 0) if ic else 0,
+                "unit_price": (prices.get(pbi, 0) if pbi
+                               else (prices.get(ic, 0) if ic else 0)),
+                "calc_pattern": item.get("calc_pattern", ""),
+                "total_thick_mm": gd.get("total_thick_mm", 0),
+                "glass_thick": gd.get("glass_thick", 0),
+                "glass_type": gd.get("glass_type", ""),
+                "glass_type_name": gd.get("glass_type_name", ""),
+                "glass_name": gd.get("glass_name", ""),
+                "max_area_m2": gd.get("max_area_m2", 0) or 0,
+                "item_code": ic,
+                "has_weight": _mc.get("has_weight", 0),
+                "color": resolved_color or "",
+                "supplier_location": item.get("supplier_location", ""),
+                "install_position": item.get("install_position", ""),
+                "cut_angle": item.get("cut_angle", ""),
+                "note": item.get("note", ""),
+            }
+        self._pre_rule_literals = pre_rule_literals
 
         # ── Batch query #5: AL Rule chọn mã (NOW AFTER glass_data) ──
         # FIX (bug thật): code cũ resolve + cache theo `rule_code` DUY NHẤT
@@ -1596,14 +1675,15 @@ class BomOrchestrator:
         # khớp `item_rule == rule_code`. Khi ≥2 dòng dùng CHUNG 1 rule_code
         # (rất phổ biến — 1 rule ngưỡng độ dày dùng cho MỌI vị trí kính, VD
         # "nep_kinh_canh" và "nep_kinh_sidelite" cùng "RULE-NEP-GLASSTHICK"
-        # nhưng khác rule_input_expr vì tham chiếu 2 slug kính khác nhau) →
+        # nhưng chọn 2 dòng kính khác nhau) →
         # CHỈ dòng đầu tiên được resolve đúng, các dòng còn lại "mượn" luôn
         # cùng 1 item_code đã cache theo rule_code → đổi kính ở vị trí sau
         # không có tác dụng gì lên nẹp/keo của CHÍNH vị trí đó.
-        # Sửa: resolve theo TỪNG DÒNG bằng rule_input_expr CỦA CHÍNH nó, cache
-        # theo cặp (rule_code, rule_input) — vẫn tránh gọi resolve_item() thừa
-        # khi nhiều dòng cùng rule_code VÀ cùng input (trường hợp trùng thật).
-        resolved_items = {}          # (rule_code, rule_input) -> item_code
+        # Sửa: resolve theo TỪNG DÒNG bằng `rule_input_row`/biến của quy tắc,
+        # cache theo cặp (rule_code, đầu vào đã chuẩn hoá) — tránh gọi
+        # resolve_item() thừa khi nhiều dòng cùng rule_code VÀ cùng input,
+        # đồng thời ⛔ để các kiểu đầu vào khác nhau đụng khoá nhau.
+        resolved_items = {}          # (rule_code, canonical input) -> item_code
         resolved_item_names = {}
         for item in self.bom_items:
             if item.get("item_selection_mode") != "Rule" or not item.get("item_rule"):
@@ -1616,7 +1696,7 @@ class BomOrchestrator:
                 # hình quy tắc nên lời gọi lại này ⛔ thêm query.
                 self._warn_missing_rule_source(item, glass_data)
                 continue
-            cache_key = (rule_code, rule_input)
+            cache_key = _rule_cache_key(rule_code, rule_input)
             if cache_key not in resolved_items:
                 resolved = self._resolve_dynamic_item(rule_code, rule_input)
                 if resolved:
@@ -1738,7 +1818,6 @@ class BomOrchestrator:
                 "glass_name": gd.get("glass_name", ""),
                 "max_area_m2": gd.get("max_area_m2", 0) or 0,
                 "item_code": ic,
-                "scrap_pct": _mc.get("scrap_pct", 0),
                 # V6 P8 (Phase 1e): has_weight (NHÔM/THÉP/INOX) → renderer
                 # cột Trọng lượng. Rule-resolve item giữ category gốc.
                 "has_weight": _mc.get("has_weight", 0),
@@ -1756,7 +1835,8 @@ class BomOrchestrator:
             if item.get("item_selection_mode") == "Rule" and item.get("item_rule"):
                 rule_code = item["item_rule"]
                 rule_input = self._resolve_rule_input_for_item(item, glass_data)
-                resolved = resolved_items.get((rule_code, rule_input)) if rule_input not in (None, "") else None
+                resolved = (_rule_cache_get(resolved_items, rule_code, rule_input)
+                            if rule_input not in (None, "") else None)
                 if resolved:
                     lit["item_code"] = resolved
                     lit["unit_price"] = prices.get(resolved, 0)
@@ -1960,17 +2040,7 @@ class BomOrchestrator:
         mappings = frappe.get_all(
             "AL Variable Dimension Mapping",
             filters={"is_active": 1},
-            # price_multiplier (2026-09, fix nâng cấp #2): trước đây KHÔNG
-            # select field này ở nhánh live-query — mọi truy cập
-            # m.get("price_multiplier") ở nơi khác (vd
-            # _fetch_composite_prices_multiplier_chain) âm thầm luôn trả về
-            # default (1.0) dù DB có giá trị khác, CHỈ khi BOM Version CHƯA
-            # publish (chưa có pricing_dimension_snapshot — nhánh snapshot ở
-            # trên đã có price_multiplier đúng, xem al_bom_version.py
-            # _snapshot_pricing_dimensions). Thêm field vào đây để 2 nhánh
-            # (snapshot / live) luôn cho cùng kết quả.
-            fields=["variable_name", "pricing_dimension", "material_category",
-                    "price_multiplier"])
+            fields=["variable_name", "pricing_dimension", "material_category"])
         dim_codes = list({m["pricing_dimension"] for m in mappings})
         dims = {}
         if dim_codes:
@@ -2482,13 +2552,17 @@ class BomOrchestrator:
         return prices if prices else None
 
     def _fetch_composite_prices_multiplier_chain(self, item_codes, price_list):
-        """multiplier_chain mode — batch 1 query base price cho TẤT CẢ item_codes,
-        frappe.get_cached_value cho multiplier (đã request-cache sẵn trong Frappe).
+        """multiplier_chain mode — tra giá DÒNG GỐC cho TẤT CẢ item_codes.
+
+        Trước 2026-12 chế độ này nhân thêm hệ số khai trên AL Variable Dimension
+        Mapping (price_multiplier) / doctype link (vd AL Color Standard). Hai
+        field hệ số đã bị gỡ: nay chế độ chỉ trả giá dòng gốc ("dòng trần"),
+        KHÔNG nhân ngầm — hệ số (nếu cần) phải nằm trong công thức.
 
         F5-3/F5-4 (audit 2026-10): query base price trước đây chỉ lọc item_code
         + price_list và lấy dòng ĐẦU TIÊN (`setdefault`) — vừa lấy nhầm dòng giá
         đã hết hạn/khác tiền tệ, vừa có thể lấy dòng giá composite (đã gồm phụ
-        phí màu/độ dày) làm giá GỐC rồi nhân multiplier thêm lần nữa.
+        phí màu/độ dày) làm giá GỐC.
         """
         if not item_codes:
             return {}
@@ -2546,19 +2620,10 @@ class BomOrchestrator:
                 )
             base_price_by_item[item_code] = base_price
 
-        mappings, dims_raw = self._get_dim_mappings_raw()
-        dim_codes = list({m["pricing_dimension"] for m in mappings})
-        dim_link_doctype = {}
-        if dim_codes:
-            for d in frappe.get_all(
-                "AL Pricing Dimension",
-                filters={"name": ("in", dim_codes)},
-                fields=["name", "link_doctype"],
-            ):
-                dim_link_doctype[d["name"]] = d.get("link_doctype")
-
         prices = {}
         for item_code in item_codes:
+            dim_fieldnames = self._dim_fieldnames_for_category(
+                category_by_code.get(item_code, ""))
             base_price = base_price_by_item.get(item_code)
             if not base_price:
                 # F5-7: thiếu giá gốc KHÔNG trả 0 im lặng — ghi cảnh báo engine.
@@ -2575,41 +2640,12 @@ class BomOrchestrator:
                     % (item_code, price_list)
                 )
                 continue
-            category = category_by_code.get(item_code, "")
-            total_multiplier = 1.0
-            for m in mappings:
-                if category and m.get("material_category") != category:
-                    continue
-                var_value = self.inputs.get(m["variable_name"])
-                if var_value is None or var_value == "":
-                    continue
-                map_mult = m.get("price_multiplier", 1.0) or 1.0
-                link_doctype = dim_link_doctype.get(m["pricing_dimension"])
-                # F5-4: PHÂN BIỆT "multiplier vắng mặt" với "multiplier = 1.0".
-                # Trước đây `... or 1.0` rồi `linked_mult != 1.0` gộp cả 3 giá
-                # trị vắng mặt / 0 / 1.0 làm một → màu KHÔNG phụ phí (khai đúng
-                # 1.0) bị thay bằng multiplier của mapping (sai giá).
-                linked_mult = None
-                if link_doctype and var_value:
-                    try:
-                        linked_raw = frappe.get_cached_value(
-                            link_doctype, var_value, "price_multiplier")
-                        # 0/rỗng = chưa khai (không dùng để nhân ra giá 0)
-                        linked_mult = float(linked_raw) if linked_raw else None
-                    except Exception as exc:
-                        # D9: nuốt lỗi im lặng trước đây → ghi log, luồng không đổi
-                        frappe.logger("alumglass").error(
-                            "AlumGlass: không đọc được price_multiplier của %s "
-                            "'%s' — %s" % (link_doctype, var_value, exc))
-                effective_mult = (
-                    linked_mult if linked_mult is not None else map_mult)
-                total_multiplier *= effective_mult
-            prices[item_code] = base_price * total_multiplier
+            # Đã gỡ price_multiplier khỏi Mapping/Color Standard: không nhân ngầm.
+            prices[item_code] = base_price
             self._record_price_info(
                 item_code, price_list=price_list,
                 row=base_row_by_item.get(item_code),
-                price=base_price * total_multiplier,
-                base_price=base_price, multiplier=total_multiplier,
+                price=base_price,
                 dim_fieldnames=dim_fieldnames,
                 price_match="multiplier_chain")
         return prices
@@ -2685,7 +2721,7 @@ class BomOrchestrator:
         return prices
 
     def _record_price_info(self, item_code, price_list=None, row=None,
-                           price=None, base_price=None, multiplier=None,
+                           price=None,
                            dim_fieldnames=None, price_match="",
                            match_inputs=None):
         """Lưu vết tra giá của 1 mã (additive — KHÔNG tham gia tính toán).
@@ -2710,8 +2746,6 @@ class BomOrchestrator:
             "row_name": row_name,
             "dim_fieldnames": dict(dim_fieldnames or {}),
             "price": price,
-            "base_price": base_price,
-            "multiplier": multiplier,
             "price_match": price_match or "",
             "match_inputs": dict(match_inputs or {}),
         }
@@ -2787,8 +2821,8 @@ class BomOrchestrator:
     def _price_match_sentence(self, info):
         """Câu nói ĐÚNG cách engine chọn ra dòng giá — ⛔ không câu chung.
 
-        `multiplier_chain` tự có câu riêng (giá gốc × hệ số) và engine dừng
-        sớm ở nhánh đó; ở đây chỉ xử lý 2 nhánh còn lại.
+        `multiplier_chain` giữ tên nhánh thương thích cũ nhưng đã bỏ nhân hệ
+        số; nhánh đó không cần câu khớp riêng.
         """
         match = (info or {}).get("price_match") or ""
         if match == "composite":
@@ -2925,9 +2959,9 @@ class BomOrchestrator:
     def _rule_input_config(self, rule_code):
         """Cấu hình "tra theo dữ liệu gì" của quy tắc — cache theo instance.
 
-        `{}` khi quy tắc chưa khai `input_variable` (giữ nguyên hành vi cũ),
-        khi mã rỗng, hoặc khi không đọc được rule (mã sai) — nơi gọi rơi về
-        đường `rule_input_expr` cũ, ⛔ chết lượt tính.
+        `{}` khi quy tắc chưa khai `input_variable`, khi mã rỗng, hoặc khi
+        không đọc được rule (mã sai) — nơi gọi phát cảnh báo "chưa khai tra
+        theo", ⛔ chết lượt tính.
         """
         if not rule_code:
             return {}
@@ -2987,135 +3021,119 @@ class BomOrchestrator:
         return names[rule_code]
 
     def _rule_input_row_exists(self, row_slug, glass_data=None):
-        """Slug dòng nguồn còn trong bộ BOM không (glass_data ∪ row_literals)."""
+        """Slug dòng nguồn còn trong bộ BOM không."""
         if not row_slug:
             return False
+        for row in (getattr(self, "bom_items", None) or []):
+            if (row.get("slug") or "") == row_slug:
+                return True
         if glass_data and row_slug in glass_data:
             return True
-        return row_slug in (getattr(self, "row_literals", {}) or {})
-
-    def _rule_input_legacy(self, expr, glass_data=None):
-        """Đường lùi CŨ `rule_input_expr = items.<slug>.<field>`.
-
-        Trả `None` khi biểu thức không parse được (nơi gọi tự quyết định) —
-        tách ra để `_describe_rule_input` giữ ĐÚNG hành vi cũ mà vẫn gắn được
-        `input_missing` cho nhánh khai báo nhưng thiếu nguồn.
-        """
-        ref_match = re.match(
-            r'items\.(\w[\w-]*)\.(\w+)', expr) if expr else None
-        if not ref_match:
-            return None
-        ref_slug, ref_field = ref_match.group(1), ref_match.group(2)
-        if glass_data and ref_slug in glass_data:
-            value = glass_data[ref_slug].get(ref_field, 0)
-        else:
-            ref_lit = self.row_literals.get(ref_slug, {})
-            value = ref_lit.get(ref_field, 0)
-        return self._rule_input_parts(
-            expr, ref_slug, ref_field, value, True, "")
+        if row_slug in (getattr(self, "row_literals", {}) or {}):
+            return True
+        return row_slug in (getattr(self, "_pre_rule_literals", {}) or {})
 
     def _rule_input_from_row(self, row_slug, var_name, glass_data=None):
-        """Đọc biến `var_name` của dòng `row_slug` — glass_data trước, rồi
-        row_literals; alias độ dày kính do `rule_input.read_row_value` lo."""
+        """Đọc biến `var_name` của dòng `row_slug` — một nguồn sự thật.
+
+        Thứ tự:
+          - biến KÍNH (total_thick_mm/glass_thick/glass_type/...): chỉ đọc từ
+            `glass_data` của dòng đã chọn kính thật (`_selected=True`). Dòng
+            kính chưa chọn kính mang giá trị giữ chỗ 0/"" — nếu coi là "có
+            giá trị" thì quy tắc ROW sẽ tra bằng 0 thay vì báo thiếu dữ liệu.
+          - biến khác: `row_literals` (bản cuối, nếu đã dựng) → bộ lõi
+            `_pre_rule_literals` (dựng trước bước chọn mã) → `glass_data`.
+        Alias độ dày kính do `rule_input.read_row_value` xử lý.
+        """
+        var = (var_name or "").strip()
+        gd_map = glass_data if glass_data is not None else (
+            getattr(self, "_glass_data", {}) or {})
+        gd = (gd_map or {}).get(row_slug)
         sources = []
-        if glass_data:
-            sources.append(glass_data)
-        sources.append(getattr(self, "row_literals", {}) or {})
+        if var in rule_input_lib.GLASS_VALUE_FIELDS:
+            if isinstance(gd, dict):
+                # `_selected` thiếu (dữ liệu stub/cũ) ⇒ coi như đã có kính.
+                if not gd.get("_selected", True):
+                    return None, False
+                value, found = rule_input_lib.read_row_value(gd, var)
+                return (value, True) if found else (None, False)
+            sources = [getattr(self, "row_literals", {}) or {},
+                       getattr(self, "_pre_rule_literals", {}) or {}]
+        else:
+            sources = [getattr(self, "row_literals", {}) or {},
+                       getattr(self, "_pre_rule_literals", {}) or {},
+                       gd_map or {}]
         for source in sources:
             value, found = rule_input_lib.read_row_value(
-                source.get(row_slug), var_name)
+                source.get(row_slug), var)
             if found:
                 return value, True
         return None, False
 
     def _rule_input_global(self, var_name, item):
         """Đọc biến TOÀN CỤC từ inputs của lượt tính; thiếu thì thử dữ liệu
-        của CHÍNH dòng đó (`row_literals`) — §7.2 bước 3."""
+        của CHÍNH dòng đó (`_rule_input_from_row`) — §7.2 bước 3."""
         inputs = getattr(self, "inputs", {}) or {}
         if var_name in inputs and inputs.get(var_name) not in (None, ""):
             return inputs.get(var_name), True
-        literals = getattr(self, "row_literals", {}) or {}
-        value, found = rule_input_lib.read_row_value(
-            literals.get(item.get("slug") or ""), var_name)
-        if found:
-            return value, True
+        slug = item.get("slug") or ""
+        if slug:
+            value, found = self._rule_input_from_row(slug, var_name)
+            if found:
+                return value, True
         return None, False
 
     def _describe_rule_input(self, item, glass_data=None):
         """Phân giải đầu vào tra quy tắc cho ĐÚNG dòng `item` — §7.2.
 
-        Thứ tự:
-          1. quy tắc chưa khai `input_variable` ⇒ đường cũ `rule_input_expr`;
-          2. biến THEO DÒNG (`ROW`): đọc dòng `rule_input_row`; thiếu dòng
-             (hoặc dòng không mang biến đó) ⇒ lùi về `rule_input_expr` cũ;
-          3. biến TOÀN CỤC (`GLOBAL`): đọc `inputs`, thiếu thì `row_literals`
-             của chính dòng.
+        Một mô hình khai duy nhất (bỏ hẳn biểu thức `rule_input_expr` cũ):
+          - ROW: đọc `rule_input_row` của dòng BOM rồi lấy `input_variable`
+            từ dòng nguồn (alias độ dày kính `glass_thick` ↔ `total_thick_mm`
+            do `rule_input.read_row_value` xử lý);
+          - GLOBAL: đọc `inputs` của lượt tính, thiếu thì dữ liệu chính dòng.
 
-        ⚠ ALIAS độ dày kính (`glass_thick` ↔ `total_thick_mm`) do
-        `rule_input.read_row_value` xử lý — rule cũ/mới đọc ra cùng một số.
-
-        §7.6 — THIẾU NGUỒN ⛔ phải gộp với "không khớp": khi quy tắc CÓ khai
-        biến mà không phân giải được, kết quả vẫn giữ `var_name` + `input_scope`
-        (nếu không, câu giải thích quay về "chưa khai báo quy tắc" — SAI) và
-        gắn `input_missing`:
-          - `no_source_row`: ROW, `rule_input_row` rỗng, không có biểu thức lùi;
-          - `row_gone`: slug đã chọn không còn trong bộ BOM;
-          - `row_no_data`: dòng nguồn có nhưng không mang biến đó;
-          - `no_global_value`: GLOBAL, `inputs` không có giá trị.
-        Phạm vi ROW mà có `rule_input_expr` lùi được ⇒ giữ NGUYÊN hành vi cũ
-        (không gắn missing). ⚠ GLOBAL KHÔNG có đường lùi đó — engine chỉ đọc
-        `inputs` của lượt tính, nên thiếu giá trị vẫn là `no_global_value` dù
-        dòng còn biểu thức cũ. Riêng biểu thức CÓ nhưng KHÔNG parse được thì
-        vẫn là "không có nguồn" — giữ `var_name` và gắn missing, vì đường lùi
-        không chạy.
+        §7.6 — THIẾU NGUỒN ⛔ gộp với "không khớp": khi quy tắc CÓ khai biến
+        mà không phân giải được, giữ `var_name` + `input_scope` và gắn
+        `input_missing`:
+          - `no_source_row`: ROW, `rule_input_row` rỗng;
+          - `row_gone`: dòng nguồn không còn trong bộ BOM;
+          - `row_no_data`: dòng nguồn không mang biến đó (vd dòng kính chưa
+            chọn kính, hoặc không phải dòng kính với biến kính);
+          - `no_global_value`: GLOBAL, `inputs` và dữ liệu dòng đều trống.
+        Quy tắc chưa khai `input_variable` ⇒ trả parts rỗng (không `var_name`,
+        không `input_missing`) để caller phát cảnh báo "chưa khai tra theo".
 
         Trả dict `{expr, ref_slug, ref_field, var_name, input_scope,
-        input_value, input_found, input_missing}` — resolve và trace dùng CHUNG
-        một lần phân giải, ⛔ viết lại logic lần hai.
+        input_value, input_found, input_missing}` — resolve và trace dùng
+        CHUNG một lần phân giải.
         """
-        expr = str(item.get("rule_input_expr") or "").strip()
         config = self._rule_input_config(item.get("item_rule") or "")
         var_name = config.get("input_variable") or ""
         scope = config.get("input_scope") or ""
 
-        if var_name and scope == rule_input_lib.ROW_SCOPE:
+        if not var_name:
+            return self._rule_input_parts("", "", "", None, False, "")
+
+        if scope == rule_input_lib.ROW_SCOPE:
             row_slug = str(item.get("rule_input_row") or "").strip()
             if row_slug:
                 value, found = self._rule_input_from_row(
                     row_slug, var_name, glass_data)
                 if found:
                     return self._rule_input_parts(
-                        expr, row_slug, var_name, value, True, scope)
+                        "", row_slug, var_name, value, True, scope)
                 missing = ("row_no_data"
                            if self._rule_input_row_exists(row_slug, glass_data)
                            else "row_gone")
             else:
                 missing = "no_source_row"
-            if not expr:
-                return self._rule_input_parts(
-                    expr, row_slug, var_name, None, False, scope, missing)
-            # Có biểu thức để lùi ⇒ đường CŨ (không gắn missing).
-            legacy = self._rule_input_legacy(expr, glass_data)
-            if legacy is not None:
-                return legacy
-            # Biểu thức hỏng ⇒ vẫn chưa có nguồn; giữ var_name/scope để câu
-            # giải thích ⛔ quay về "chưa khai báo quy tắc".
             return self._rule_input_parts(
-                expr, row_slug, var_name, None, False, scope, missing)
-        if var_name:
-            value, found = self._rule_input_global(var_name, item)
-            # GLOBAL: `rule_input_expr` ⛔ phải đường lùi (engine đọc `inputs`
-            # của lượt tính) ⇒ thiếu giá trị LÀ thiếu nguồn thật, kể cả khi
-            # dòng còn biểu thức cũ — câu "không có mã nào khớp" ở đây là
-            # giải thích SAI (bảng quy tắc chưa hề được hỏi).
-            missing = "" if found else "no_global_value"
-            return self._rule_input_parts(
-                expr, "", var_name, value, found, scope, missing)
+                "", row_slug, var_name, None, False, scope, missing)
 
-        legacy = self._rule_input_legacy(expr, glass_data)
-        if legacy is not None:
-            return legacy
-        return self._rule_input_parts(expr, "", "", None, False, "")
+        value, found = self._rule_input_global(var_name, item)
+        missing = "" if found else "no_global_value"
+        return self._rule_input_parts(
+            "", "", var_name, value, found, scope, missing)
 
     # ── §7.6 — cảnh báo "dòng chọn mã thiếu nguồn dữ liệu tra" ──────
     @staticmethod
@@ -3191,22 +3209,12 @@ class BomOrchestrator:
             message = "Dòng \"%s\": %s %s — dòng này tạm không có mã vật tư, " \
                       "thành tiền chưa đúng." % (line_name, rule_phrase, detail)
         else:
-            # `input_missing` rỗng mà vẫn ⛔ có đầu vào: quy tắc CŨ chưa khai
-            # "tra theo" gì (hoặc biểu thức nâng cao không trỏ tới dòng nào).
-            # Nếu biểu thức đường lùi chạy được thì b2 đã ⛔ tới đây.
-            if parts.get("expr"):
-                message = (
-                    "Dòng \"%s\": %s có biểu thức nâng cao nhưng không xác "
-                    "định được lấy dữ liệu từ dòng nào — dòng này tạm không "
-                    "có mã vật tư, thành tiền chưa đúng. Báo quản trị kiểm "
-                    "tra lại phần nâng cao của dòng." % (line_name,
-                                                         rule_phrase))
-            else:
-                message = (
-                    "Dòng \"%s\": %s chưa khai tra theo dữ liệu nào — dòng "
-                    "này tạm không có mã vật tư, thành tiền chưa đúng. Báo "
-                    "quản trị bổ sung ô \"Tra theo\" trong quy tắc."
-                    % (line_name, rule_phrase))
+            # Quy tắc chưa khai "Tra theo" dữ liệu nào.
+            message = (
+                "Dòng \"%s\": %s chưa khai tra theo dữ liệu nào — dòng "
+                "này tạm không có mã vật tư, thành tiền chưa đúng. Báo "
+                "quản trị bổ sung ô \"Tra theo\" trong quy tắc."
+                % (line_name, rule_phrase))
         _record_engine_warning(
             "dynamic_rule_thieu_nguon:%s:%s" % (
                 rule_code, item.get("slug") or item.get("idx") or ""),
@@ -3214,39 +3222,18 @@ class BomOrchestrator:
         )
 
     def _resolve_rule_input_for_item(self, item, glass_data=None):
-        """Tìm rule_input cho ĐÚNG dòng `item` này, dùng `rule_input_expr` CỦA
-        CHÍNH nó — KHÔNG dò/mượn input từ dòng khác dù cùng `item_rule`
-        (xem chú thích ở nơi gọi trong b2_prefetch_master_data để hiểu bug cũ
-        đã sửa: cache theo rule_code DUY NHẤT làm mọi dòng cùng rule dùng
-        chung 1 input của dòng đầu tiên tìm thấy).
+        """Tìm đầu vào cho ĐÚNG dòng `item` này theo khai báo của quy tắc —
+        KHÔNG dò/mượn input từ dòng khác dù cùng `item_rule` (cache kết quả
+        theo cặp khóa chuẩn hoá, xem chú thích ở b2_prefetch_master_data).
 
-        Chặng 3: quy tắc tự khai `input_variable` (`AL Rule`) thì lấy theo
-        khai báo — xem `_describe_rule_input`. Quy tắc CHƯA khai ⇒ giữ NGUYÊN
-        hành vi cũ (`rule_input_expr`).
+        Quy tắc khai `input_variable` + `input_scope` (`AL Rule`): ROW đọc
+        `rule_input_row`, GLOBAL đọc `inputs` — xem `_describe_rule_input`.
+        Quy tắc chưa khai ⇒ `None` (caller cảnh báo thiếu nguồn).
 
-        ALIAS độ dày kính: `glass_data[slug]` có CẢ `total_thick_mm` (tên
-        chuẩn) lẫn `glass_thick` (tên cũ) cùng giá trị ⇒
-        `items.kinh.total_thick_mm` và `items.kinh.glass_thick` resolve ra
-        cùng một số, không phải sửa rule đã viết.
+        ALIAS độ dày kính: `total_thick_mm` và `glass_thick` resolve ra cùng
+        một số, không phải sửa rule đã viết.
         """
         return self._describe_rule_input(item, glass_data)["input_value"]
-
-    def _resolve_rule_input(self, item, lit):
-        """Phân giải rule_input_expr: 'items.kinh_tren.glass_thick' → giá trị.
-
-        ⚠️ HÀM CHẾT — không còn nơi nào gọi (đã `grep` toàn repo). Đường
-        resolve thật là `_resolve_rule_input_for_item` ở trên (biết `glass_data`
-        nên đọc được cả `total_thick_mm` lẫn alias `glass_thick`). Giữ lại chỉ
-        để không phá ai đang import trực tiếp; ⛔ đừng dùng cho code mới.
-        """
-        expr = item.get("rule_input_expr", "")
-        ref_match = re.match(
-            r'items\.(\w[\w-]*)\.(\w+)', expr) if expr else None
-        if ref_match:
-            ref_slug, ref_field = ref_match.group(1), ref_match.group(2)
-            ref_lit = self.row_literals.get(ref_slug, {})
-            return ref_lit.get(ref_field, 0)
-        return lit.get("glass_thick") if lit.get("glass_thick") else lit.get("glass_type", "")
 
     def _resolve_dynamic_item(self, rule_code, input_value):
         """Gọi AL Rule (rule chọn MÃ) để resolve item_code từ input.
@@ -3330,7 +3317,7 @@ class BomOrchestrator:
         }
         resolved = doc.resolve(input_value)
         if resolved:
-            self._rule_matches[(rule_code, input_value)] = {
+            self._rule_matches[_rule_cache_key(rule_code, input_value)] = {
                 "rule_name": self._rule_names[rule_code],
                 "rule_type": doc.get("rule_type") or "",
                 "match": self._describe_rule_match(doc, input_value),
@@ -3351,25 +3338,27 @@ class BomOrchestrator:
 
     @staticmethod
     def _describe_rule_match(doc, input_value):
-        """Mô tả dòng/ngưỡng ĐÃ KHỚP (cho bước 3) — chỉ dùng dữ liệu có sẵn."""
+        """Mô tả dòng/ngưỡng ĐÃ KHỚP (cho bước 3) — dùng CHUNG phép khớp với
+        `ALRule.resolve()` (`rule_engine.match_threshold_row` /
+        `match_lookup_row`) để câu mô tả ⛔ lệch kết quả thật (chuỗi LOOKUP
+        khác hoa/thường/khoảng trắng vẫn khớp đúng).
+        """
         try:
             if (doc.get("rule_type") or "") == "THRESHOLD":
-                val = float(input_value)
-                rows = sorted(
-                    doc.get("threshold_rows") or [],
-                    key=lambda r: r.get("from_value"))
-                for row in rows:
+                row = rule_engine.match_threshold_row(
+                    doc.get("threshold_rows") or [], input_value)
+                if row is not None:
                     start = row.get("from_value")
                     end = row.get("to_value")
-                    if start is None or end is None:
-                        continue
-                    if (start <= val < end) or val == end:
-                        return "dải %s – %s" % (_round_num(start),
-                                                _round_num(end))
+                    if end in (None, ""):
+                        return "dải từ %s trở lên" % _round_num(start)
+                    return "dải %s – %s" % (_round_num(start),
+                                            _round_num(end))
             elif (doc.get("rule_type") or "") == "LOOKUP":
-                for row in (doc.get("lookup_rows") or []):
-                    if str(row.get("key_field")) == str(input_value):
-                        return "giá trị khớp %s" % input_value
+                row = rule_engine.match_lookup_row(
+                    doc.get("lookup_rows") or [], input_value)
+                if row is not None:
+                    return "giá trị khớp %s" % input_value
         except (ValueError, TypeError):
             pass
         return ""
@@ -3378,38 +3367,6 @@ class BomOrchestrator:
     # B1 (thiết kế "gộp nơi cấu hình biến và tính toán", 2026-11-27)
     # MỘT nguồn duy nhất cho "field nào là field công thức".
     # ══════════════════════════════════════════════════════════════════
-    def _read_legacy_formula_fields(self, bom_set):
-        """Đọc danh sách RIÊNG của bộ: `AL Bom Set.formula_fieldnames`.
-
-        Field này đã ngừng dùng (thiết kế B1) nhưng vẫn được TÔN TRỌNG khi
-        có giá trị: B0 (đo trên site) chưa chạy, nên đổi nguồn cho các bộ
-        đang khai danh sách riêng có thể đổi SỐ TIỀN của báo giá đang chạy.
-        Bộ nào còn khai ⇒ giữ nguyên hành vi cũ + cảnh báo, để quản trị bỏ
-        dần (xem `_resolve_formula_fieldnames`).
-
-        Chấp nhận JSON string (kiểu lưu của field) hoặc list/dict đã parse.
-        Hỏng/không phải danh sách ⇒ [] (coi như bộ KHÔNG khai danh sách riêng).
-        """
-        if not bom_set:
-            return []
-        try:
-            raw = (bom_set.get("formula_fieldnames")
-                   if hasattr(bom_set, "get")
-                   else getattr(bom_set, "formula_fieldnames", None))
-        except Exception:
-            return []
-        if not raw:
-            return []
-        if isinstance(raw, str):
-            try:
-                raw = json.loads(raw)
-            except (ValueError, TypeError):
-                return []
-        if not isinstance(raw, (list, tuple)):
-            return []
-        return [str(f).strip() for f in raw
-                if isinstance(f, str) and str(f).strip()]
-
     def _read_registry_formula_fields(self):
         """Đọc sổ đăng ký `AL Formula Field` qua hàm DÙNG CHUNG.
 
@@ -3469,14 +3426,11 @@ class BomOrchestrator:
     def _resolve_formula_fieldnames(self):
         """Chọn danh sách field công thức theo ĐÚNG thứ tự ưu tiên (B1).
 
-        1. `AL Bom Set.formula_fieldnames` CÓ giá trị ⇒ giữ hành vi cũ (danh
-           sách riêng của bộ) + cảnh báo `formula_fields_legacy_list:<mã bộ>`.
-           Lý do: B0 chưa đo trên site, đổi nguồn có thể đổi số tiền.
-        2. Không có danh sách riêng ⇒ sổ đăng ký `AL Formula Field`
-           (child_table = items, is_active = 1, thứ tự `sort_order`).
-        3. Sổ đăng ký RỖNG (chưa migrate / đọc lỗi) ⇒ `DEFAULT_FORMULA_FIELDS`
+        1. Sổ đăng ký `AL Formula Field` (child_table = items, is_active = 1,
+           thứ tự `sort_order`) — NGUỒN DUY NHẤT.
+        2. Sổ đăng ký RỖNG (chưa migrate / đọc lỗi) ⇒ `DEFAULT_FORMULA_FIELDS`
            + cảnh báo TO `formula_fields_fallback_registry` (⛔ im lặng).
-        4. Sổ đăng ký có dữ liệu nhưng THIẾU field mà dòng BOM đang có công
+        3. Sổ đăng ký có dữ liệu nhưng THIẾU field mà dòng BOM đang có công
            thức ⇒ dùng đúng registry + cảnh báo
            `formula_fields_registry_thieu:<field>` (⛔ tự thêm lại).
 
@@ -3495,18 +3449,6 @@ class BomOrchestrator:
                             else getattr(bom_set, "name", "")) or ""
             except Exception:
                 set_code = ""
-
-        legacy = self._read_legacy_formula_fields(bom_set)
-        if legacy:
-            self.bom_engine_errors[
-                "formula_fields_legacy_list:%s" % (set_code or "?")] = (
-                "Cảnh báo: bộ BOM '%s' đang dùng danh sách field công thức "
-                "riêng (ô Formula Fieldnames) — nên bỏ để dùng sổ đăng ký "
-                "chung (AL Formula Field), tránh 2 danh sách lệch nhau."
-                % (set_code or "?")
-            )
-            self._formula_fieldnames = legacy
-            return legacy
 
         registry = self._read_registry_formula_fields()
         if not registry:
@@ -3541,9 +3483,8 @@ class BomOrchestrator:
         """Build list of {name, formula} dicts cho FormulaEngine.
 
         Danh sách field công thức lấy từ `_resolve_formula_fieldnames()` —
-        sổ đăng ký `AL Formula Field` là nguồn duy nhất, danh sách riêng của
-        bộ chỉ còn để tương thích (có cảnh báo), `DEFAULT_FORMULA_FIELDS` chỉ
-        là lưới an toàn có cảnh báo.
+        sổ đăng ký `AL Formula Field` là nguồn duy nhất, `DEFAULT_FORMULA_FIELDS`
+        chỉ là lưới an toàn có cảnh báo.
 
         V6 Phase 1d: với line có calc_pattern, đọc `input_vars` (danh sách biến
         phụ) từ AL Quantity Calc Method → resolve giá trị từ (1) input_vars của
@@ -3554,23 +3495,6 @@ class BomOrchestrator:
         """
         self.bom_formulas = []
         formula_fields = self._resolve_formula_fieldnames()
-
-        # ── 2026-09 (nâng cấp #1 — hao hụt cắt vật tư thật): áp dụng
-        # `AL Material Category.default_scrap_pct` (đã fetch vào context
-        # {slug}__scrap_pct từ B2) vào total_qty — PHẢN ÁNH đúng thực tế
-        # ngành nhôm kính: cắt thanh nhôm từ cây 6m / cắt kính từ tấm jumbo
-        # LUÔN có hao hụt (kerf lưỡi cưa, mép biên, đầu mẩu không đủ dùng
-        # lại) — trước bản vá này, `scrap_pct` được fetch vào context
-        # nhưng KHÔNG hàm nào thực sự nhân vào số lượng → giá thành bị
-        # tính THIẾU so với thực tế thu mua.
-        #
-        # OPT-IN qua `AL Bom Set.apply_scrap_pct` (Check, default 0) — theo
-        # đúng quy ước OPT-IN xuyên suốt codebase này (không có cờ = giữ
-        # nguyên 100% hành vi cũ, golden test không đổi). Bật cờ này cho
-        # từng Bom Set sau khi đã review lại giá bán với đội kinh doanh —
-        # đây là THAY ĐỔI SỐ LIỆU THẬT (tăng giá thành), không bật tràn lan.
-        bom_set_for_scrap = self._get_bom_set()
-        apply_scrap = bool(bom_set_for_scrap and bom_set_for_scrap.get("apply_scrap_pct"))
 
         # ── V6 P5 (Phase 1d): batch-fetch input_vars theo calc_pattern ──
         pattern_codes = list({
@@ -3598,7 +3522,7 @@ class BomOrchestrator:
             slug = item.get("slug", "")
             lit = self.row_literals.get(slug, {})
 
-            # Inject literals vào context (bao gồm scrap_pct từ Material Category)
+            # Inject literals vào context
             # `total_thick_mm` / `max_area_m2`: bơm vào context để công thức
             # width/height/qty dùng `items.X.total_thick_mm` /
             # `items.X.max_area_m2` ra ĐÚNG số (trước đây chỉ glass_data có,
@@ -3612,13 +3536,13 @@ class BomOrchestrator:
             for key in tuple(declared | {
                     "weight_per_unit", "unit_price", "calc_pattern",
                     "total_thick_mm", "glass_thick", "glass_type",
-                    "max_area_m2", "scrap_pct"}):
+                    "max_area_m2"}):
                 if key in lit:
                     self.inputs[f"{slug}__{key}"] = lit[key]
 
             # Pre-set defaults cho các field (tránh NameError trong engine)
             for field in ("width", "height", "qty", "calc_pattern",
-                          "weight_per_unit", "unit_price", "scrap_pct",
+                          "weight_per_unit", "unit_price",
                           "total_thick_mm", "glass_thick", "max_area_m2"):
                 if f"{slug}__{field}" not in self.inputs:
                     self.inputs[f"{slug}__{field}"] = (
@@ -3686,21 +3610,11 @@ class BomOrchestrator:
                             f"{slug}__height, "
                             f"{slug}__weight_per_unit{extra_str})"),
             })
-            # 2026-09 (nâng cấp #1): total_qty = unit_qty × qty × (1 + scrap%)
-            # khi Bom Set bật apply_scrap_pct — scrap_pct lưu dạng % nguyên
-            # (vd 3 = 3%, xem AL Material Category.default_scrap_pct), nên
-            # chia 100 tại đây. scrap_pct=0 (mặc định PK/phụ kiện) → hệ số
-            # nhân = 1, KHÔNG đổi kết quả — an toàn cho category chưa cấu
-            # hình hao hụt.
-            if apply_scrap:
-                total_qty_formula = (
-                    f"({slug}__unit_qty * {slug}__qty) * "
-                    f"(1 + {slug}__scrap_pct/100)")
-            else:
-                total_qty_formula = f"{slug}__unit_qty * {slug}__qty"
+            # Hao hụt (nếu cần) nằm trong công thức qty/width/height — engine
+            # không còn cộng hao hụt cứng từ AL Material Category.
             self.bom_formulas.append({
                 "name": f"{slug}__total_qty",
-                "formula": total_qty_formula,
+                "formula": f"{slug}__unit_qty * {slug}__qty",
             })
             self.bom_formulas.append({
                 "name": f"{slug}__line_total",
@@ -3942,8 +3856,9 @@ class BomOrchestrator:
             rule_input = self._resolve_rule_input_for_item(
                 item, getattr(self, "_glass_data", None))
             if rule_input not in (None, ""):
-                resolved_code = getattr(self, "_resolved_rule_items", {}).get(
-                    (item.get("item_rule"), rule_input))
+                resolved_code = _rule_cache_get(
+                    getattr(self, "_resolved_rule_items", {}),
+                    item.get("item_rule"), rule_input)
         if item.get("item_selection_mode") == "Rule" and resolved_code:
             price_code = resolved_code
         elif price_base_item:
@@ -3959,12 +3874,14 @@ class BomOrchestrator:
         input_value = info.get("input_value")
         resolved = None
         if input_value not in (None, ""):
-            resolved = getattr(self, "_resolved_rule_items", {}).get(
-                (rule_code, input_value))
+            resolved = _rule_cache_get(
+                getattr(self, "_resolved_rule_items", {}), rule_code,
+                input_value)
         match_info = {}
         if input_value not in (None, ""):
-            match_info = getattr(self, "_rule_matches", {}).get(
-                (rule_code, input_value)) or {}
+            match_info = _rule_cache_get(
+                getattr(self, "_rule_matches", {}), rule_code,
+                input_value) or {}
         meta = getattr(self, "_rule_meta", {}).get(rule_code) or {}
         config = self._rule_input_config(rule_code)
         # Nhãn dữ liệu đem tra: nhãn của quy tắc có thể là TÊN BIẾN (dữ liệu
@@ -4038,10 +3955,9 @@ class BomOrchestrator:
             }
         parts = rule_parts or {}
         has_declared = bool(parts.get("input_variable"))
-        has_expr = bool(parts.get("expr"))
         reason = parts.get("input_missing") or ""
         return {
-            "rule_input_missing": 0 if (has_declared or has_expr) else 1,
+            "rule_input_missing": 0 if has_declared else 1,
             "rule_source_missing": 1 if reason else 0,
             "rule_missing_reason": reason,
             "rule_input_found": bool(parts.get("input_found")),
@@ -4095,8 +4011,8 @@ class BomOrchestrator:
         bị cắt đuôi thì mất tên quy tắc, ⛔ mất con số/mã — phần người dùng
         cần để đối chiếu giá.
 
-        Chặng 3: đầu vào có thể đến từ BIẾN TỰ KHAI của quy tắc thay vì
-        `rule_input_expr` ⇒ câu vẫn đọc được, ⛔ phơi `items.…`. Biến toàn
+        Đầu vào đến từ BIẾN TỰ KHAI của quy tắc ⇒ câu vẫn đọc được, ⛔ phơi
+        `items.…`. Biến toàn
         cục không có "dòng" để nêu — câu chỉ còn `Chiều cao = 3200`.
 
         §7.6: THIẾU NGUỒN ⛔ được giải thích bằng "không có mã nào khớp" —
@@ -4106,10 +4022,8 @@ class BomOrchestrator:
         """
         if not parts:
             return ""
-        has_legacy = bool(parts.get("expr") and parts.get("ref_field")
-                          and not parts.get("input_variable"))
         has_declared = bool(parts.get("input_variable"))
-        if not (has_legacy or has_declared):
+        if not has_declared:
             return "Dòng này chưa khai báo quy tắc chọn mã."
         # Thiếu nguồn dữ liệu tra ⇒ câu RIÊNG, trước mọi câu "không khớp".
         missing = (parts.get("input_missing") or "").strip()
@@ -4351,13 +4265,6 @@ class BomOrchestrator:
             base_name = self._item_names.get(price_base_item) or price_base_item
             parts.append('Giá tra theo mã đại diện "%s"' % base_name)
 
-        if info.get("multiplier") is not None \
-                and info.get("base_price") is not None:
-            parts.append("giá gốc %s × hệ số %s = %s" % (
-                _format_money_vi(info.get("base_price")),
-                _format_number_vi(info.get("multiplier")),
-                _format_money_vi(price)))
-            return " · ".join(parts)
         # Câu KHỚP: kể đúng nhánh engine đã chạy để ra dòng giá này.
         match_sentence = self._price_match_sentence(info)
         if match_sentence:
@@ -4487,7 +4394,7 @@ class BomOrchestrator:
 
             # "Dòng này có dùng dữ liệu kính không" — dòng nhôm/phụ kiện ⛔
             # không có bước nguồn kính trong hộp giải thích. Rule đọc thông số
-            # của dòng kính (rule_input_expr trỏ `items.<slug>.<field>`) ⇒ có.
+            # của dòng kính (quy tắc ROW lấy dữ liệu từ dòng kính) ⇒ có.
             glass_used = is_glass_row
             if not glass_used and is_rule_row:
                 ref_item = items_by_slug.get(rule_parts.get("ref_slug") or "")
@@ -4573,10 +4480,9 @@ class BomOrchestrator:
                 "calc_pattern": item.get("calc_pattern", "") or "",
                 "calc_pattern_name": pattern_names.get(
                     item.get("calc_pattern", ""), "") or "",
-                "scrap_pct": lit.get("scrap_pct", 0) or 0,
                 # Nguồn giá trị kính của CHÍNH dòng: dòng kính ⇒ mã kính đã
                 # resolve + thông số đọc từ AL Glass Master; dòng khác ⇒
-                # rỗng (API tự suy từ dòng kính mà rule_input_expr trỏ tới).
+                # rỗng (API tự suy từ dòng kính mà quy tắc ROW trỏ tới).
                 "glass_master": (
                     lit.get("item_code", "") if is_glass_row else ""),
                 "glass_master_name": (

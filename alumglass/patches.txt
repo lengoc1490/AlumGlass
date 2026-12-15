@@ -3,6 +3,8 @@ alumglass.patches.v28_9.backfill_pricing_dimension_snapshot
 alumglass.patches.v28_9.create_bao_gia_print_format
 alumglass.patches.v28_9.seed_fvb_from_variable_library
 alumglass.patches.v28_9.normalize_percent_system_vars
+alumglass.patches.v1_0.migrate_profile_offsets_to_system_variables
+alumglass.patches.v1_0.simplify_bom_item_selection
 
 [post_model_sync]
 alumglass.patches.v28_9.backfill_glass_master_item_code
@@ -28,3 +30,10 @@ alumglass.patches.v1_0.grant_config_permissions
 alumglass.patches.v1_0.drop_variable_settings_tables
 alumglass.patches.v1_0.unify_variable_group
 alumglass.patches.v1_0.repair_variable_library_list_sort
+alumglass.patches.v28_16.migrate_formula_field_widgets
+alumglass.patches.v28_16.migrate_variable_select_options
+alumglass.patches.v1_0.clean_product_type_library_defaults
+alumglass.patches.v1_0.drop_supplier_price_list_doctypes
+alumglass.patches.v1_0.cleanup_bom_item_formula_fields
+alumglass.patches.v1_0.cleanup_legacy_scrap_and_cross_row
+alumglass.patches.v28_16.sync_formula_widget_descriptions

@@ -217,7 +217,7 @@ def _setup():
     ])
     st.set_get_all("AL Variable Dimension Mapping", [
         {"variable_name": "GLASS_COLOR", "pricing_dimension": "PD-1",
-         "material_category": "", "price_multiplier": 1, "is_active": 1},
+         "material_category": "", "is_active": 1},
     ])
     st.set_get_all("AL Pricing Dimension", [
         {"name": "PD-1", "custom_fieldname": "custom_glass_color"},

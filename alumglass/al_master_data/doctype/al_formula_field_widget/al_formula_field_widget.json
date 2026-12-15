@@ -1,0 +1,86 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-12-15 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "widget",
+  "widget_label",
+  "widget_type",
+  "description",
+  "enabled",
+  "value"
+ ],
+ "fields": [
+  {
+   "fieldname": "widget",
+   "fieldtype": "Data",
+   "label": "Mã tuỳ chọn",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1,
+   "in_list_view": 0,
+   "columns": 0,
+   "description": "Mã nội bộ của tuỳ chọn — máy tự điền từ danh mục, không sửa tay."
+  },
+  {
+   "fieldname": "widget_label",
+   "fieldtype": "Data",
+   "label": "Tên tuỳ chọn",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "widget_type",
+   "fieldtype": "Select",
+   "label": "Kiểu giá trị",
+   "options": "Boolean\nText",
+   "read_only": 1,
+   "hidden": 1,
+   "description": "Kiểu giá trị: Có/Không chỉ cần tích Bật? để bật; Có giá trị thì nhập thêm ô Giá trị."
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Giải thích",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 4,
+   "description": "Tuỳ chọn này làm gì và nên bật khi nào."
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Bật?",
+   "default": "0",
+   "in_list_view": 1,
+   "columns": 1,
+   "description": "Tích để bật tuỳ chọn này cho ô công thức. Tuỳ chọn dạng Có/Không chỉ cần tích ở đây; tuỳ chọn có giá trị (ví dụ chiều cao) tích rồi nhập thêm ô Giá trị."
+  },
+  {
+   "fieldname": "value",
+   "fieldtype": "Data",
+   "label": "Giá trị",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Giá trị truyền cho tuỳ chọn có tham số, ví dụ: 70px cho chiều cao; 480px cho chiều rộng bảng nổi. Tuỳ chọn dạng Có/Không để trống."
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-15 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "AL Master Data",
+ "name": "AL Formula Field Widget",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1
+}

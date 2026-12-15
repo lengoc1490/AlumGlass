@@ -50,7 +50,7 @@ GLASS_ITEM = {
     "width": "items.kinh_tren.total_thick_mm * 100",
     "height": "1000",
     "qty": "items.kinh_tren.max_area_m2",
-    "show_condition": "", "item_condition_formula": "", "rule_input_expr": "",
+    "show_condition": "",
 }
 
 # Hai dòng Rule CÙNG rule + CÙNG dòng kính, khác TÊN biến (chuẩn / alias cũ)
@@ -60,22 +60,22 @@ RULE_ITEM_NEW_NAME = {
     "item_code": "", "price_base_item": "",
     "default_glass_master": "", "item_selection_mode": "Rule",
     "item_rule": "RULE-NEP",
-    "rule_input_expr": "items.kinh_tren.total_thick_mm",
+    "rule_input_row": "kinh_tren",
     "category": "VL_NHOM", "cost_bucket": "VL_NHOM",
     "calc_pattern": "LENGTH_ONLY",
     "width": "1000", "height": "0", "qty": "1",
-    "show_condition": "", "item_condition_formula": "",
+    "show_condition": "",
 }
 RULE_ITEM_OLD_NAME = {
     "slug": "nep_cu", "line_name": "Nẹp cũ",
     "item_code": "", "price_base_item": "",
     "default_glass_master": "", "item_selection_mode": "Rule",
     "item_rule": "RULE-NEP",
-    "rule_input_expr": "items.kinh_tren.glass_thick",
+    "rule_input_row": "kinh_tren",
     "category": "VL_NHOM", "cost_bucket": "VL_NHOM",
     "calc_pattern": "LENGTH_ONLY",
     "width": "1000", "height": "0", "qty": "1",
-    "show_condition": "", "item_condition_formula": "",
+    "show_condition": "",
 }
 BOM_ITEMS = [GLASS_ITEM, RULE_ITEM_NEW_NAME, RULE_ITEM_OLD_NAME]
 
@@ -135,15 +135,18 @@ def _run_to_b4(rule_name="Nẹp theo độ dày kính"):
     ])
     # VL_KINH PHẢI là category kính → glass_data mới nạp từ GM-01.
     st.set_get_all("AL Material Category", [
-        {"name": "VL_KINH", "default_scrap_pct": 0.03,
-         "requires_glass_master": 1},
-        {"name": "VL_NHOM", "default_scrap_pct": 0.02},
+        {"name": "VL_KINH", "requires_glass_master": 1},
+        {"name": "VL_NHOM"},
     ])
     # Rule THRESHOLD giả lập: input 8 → NEP-8 (cùng mã cho cả 2 tên biến).
     st.set_doc("AL Rule", "RULE-NEP", {
         "rule_name": rule_name,
         "result_type": "ITEM",
         "rule_type": "THRESHOLD",
+        "input_variable": "total_thick_mm",
+        "input_scope": "ROW",
+        "input_label": "Độ dày kính",
+        "input_unit": "mm",
         "threshold_rows": [
             {"from_value": 0, "to_value": 10, "result_item": "NEP-8"}],
         "resolve": lambda value: "NEP-%d" % int(value),
@@ -265,7 +268,7 @@ def test_rule_trace_rule_lines():
     chỉ mất tên quy tắc ở đuôi.
     """
     orch = _run_to_b4()
-    expected = ('độ dày kính của dòng "Kính trên" = 8 mm → "Nẹp 8" (NEP-8) '
+    expected = ('Độ dày kính của dòng "Kính trên" = 8 mm → "Nẹp 8" (NEP-8) '
                 '· theo quy tắc "Nẹp theo độ dày kính".')
     assert _line(orch, "nep_moi")["rule_trace"] == expected, \
         _line(orch, "nep_moi")["rule_trace"]
@@ -314,7 +317,7 @@ def test_price_trace_rule_line():
 
 
 def test_price_trace_multiplier_chain():
-    """multiplier_chain: ghi rõ giá gốc × hệ số = giá (định dạng người đọc)."""
+    """multiplier_chain: không còn nhân hệ số ngầm — chỉ kể giá dòng gốc."""
     orch = BomOrchestrator("QI-TEST")
     orch._price_info = {"NHOM-01": {
         "price_list": "Standard Selling",
@@ -322,13 +325,14 @@ def test_price_trace_multiplier_chain():
         "row_name": "IP-9",
         "dim_fieldnames": {},
         "price": 130000,
-        "base_price": 100000,
-        "multiplier": 1.3,
+        "price_match": "multiplier_chain",
     }}
     trace = orch._build_price_trace(
         {"slug": "vien_nhom", "item_code": "NHOM-01", "unit_price": 0},
         {"item_code": "NHOM-01", "unit_price": 130000})
-    assert "giá gốc 100.000 đ × hệ số 1,3 = 130.000 đ" in trace, trace
+    assert "130.000 đ" in trace, trace
+    assert "hệ số" not in trace, trace
+    assert "multiplier" not in trace, trace
     assert "IP-9" not in trace, trace
 
 
@@ -710,18 +714,19 @@ def test_price_match_composite_marks_matched_dimension():
 
 
 def test_lookup_facts_multiplier_chain():
-    """multiplier_chain: vết ghi đúng nhánh + câu giá gốc × hệ số."""
+    """multiplier_chain: vết ghi đúng nhánh, không còn câu nhân hệ số."""
     orch = BomOrchestrator("QI-TEST")
     orch._record_price_info(
         "NHOM-01", price_list="Standard Selling",
         row={"name": "IP-9", "price_list_rate": 100000},
-        price=130000, base_price=100000, multiplier=1.3,
+        price=100000,
         dim_fieldnames={}, price_match="multiplier_chain",
         match_inputs={"mau_sac": "WHITE"})
 
     trace = orch._build_price_trace(
-        _aluminum_item(), {"item_code": "NHOM-01", "unit_price": 130000})
-    assert "giá gốc 100.000 đ × hệ số 1,3 = 130.000 đ" in trace, trace
+        _aluminum_item(), {"item_code": "NHOM-01", "unit_price": 100000})
+    assert "100.000 đ" in trace, trace
+    assert "hệ số" not in trace, trace
     assert "IP-9" not in trace, trace
 
     facts = orch._build_lookup_facts(_aluminum_item(), "NHOM-01", "", False)
@@ -1131,9 +1136,8 @@ def _run_default_glass_case(with_price=True, with_dimensions=False,
          "calc_pattern_name": "Tính theo chiều dài"},
     ])
     st.set_get_all("AL Material Category", [
-        {"name": "VL_KINH", "default_scrap_pct": 0.03,
-         "requires_glass_master": 1},
-        {"name": "VL_NHOM", "default_scrap_pct": 0.02},
+        {"name": "VL_KINH", "requires_glass_master": 1},
+        {"name": "VL_NHOM"},
     ])
     if with_dimensions:
         # 1 pricing dimension "màu sắc" → Item Price có `custom_color`.
@@ -1149,6 +1153,10 @@ def _run_default_glass_case(with_price=True, with_dimensions=False,
         "rule_name": "Nẹp theo độ dày kính",
         "result_type": "ITEM",
         "rule_type": "THRESHOLD",
+        "input_variable": "total_thick_mm",
+        "input_scope": "ROW",
+        "input_label": "Độ dày kính",
+        "input_unit": "mm",
         "threshold_rows": [
             {"from_value": 0, "to_value": 10, "result_item": "NEP-8"}],
         "resolve": lambda value: "NEP-%d" % int(value),
@@ -1203,7 +1211,7 @@ _GLASS_LINE_NO_DEFAULT = {
     "default_glass_master": "", "item_selection_mode": "Manual",
     "category": "VL_KINH", "cost_bucket": "VL_KINH", "calc_pattern": "AREA",
     "width": "1000", "height": "1000", "qty": "1",
-    "show_condition": "", "item_condition_formula": "", "rule_input_expr": "",
+    "show_condition": "",
 }
 
 
@@ -1259,8 +1267,7 @@ def _setup_glass_group_case(line, saved_map=None, override=""):
     st.set_get_all("AL Variable Dimension Mapping", [])
     st.set_get_all("AL Slug Library", [])
     st.set_get_all("AL Material Category", [
-        {"name": "VL_KINH", "default_scrap_pct": 0.03,
-         "requires_glass_master": 1},
+        {"name": "VL_KINH", "requires_glass_master": 1},
     ])
     return st
 

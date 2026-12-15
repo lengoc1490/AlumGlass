@@ -26,9 +26,9 @@ người sau không "bổ sung cho đủ":
      luôn ra 0.
   2. `row_literal` — literal trần (`unit_price`, `glass_thick`…) KHÔNG tồn tại
      trong namespace B4. Engine chỉ inject dạng `{slug}__<field>`; dạng đúng
-     để tham chiếu là cross-row `items.<slug>.unit_price`. Danh sách
-     `AL Variable Settings.row_literals` chỉ đăng ký TÊN cho gợi ý/validate,
-     nó không tạo ra biến ở runtime B4.
+     để tham chiếu là cross-row `items.<slug>.unit_price`. Các dòng nhóm
+     Row Literals trong `AL Variable Library` chỉ đăng ký TÊN cho gợi ý/
+     validate, chúng không tạo ra biến trần ở runtime B4.
   3. `cost_template_line` — chỉ có ở B6, và `AL Bom Set` cũng không Link tới
      `AL Cost Template`.
 
@@ -66,7 +66,7 @@ RULES = (
 #   - ENGINE_SYNTHETIC_FIELDS: unit_qty, total_qty, line_total
 #   - row literal engine inject: unit_price, weight_per_unit, total_thick_mm,
 #                            glass_thick (tên cũ), glass_type, max_area_m2,
-#                            calc_pattern, scrap_pct
+#                            calc_pattern
 CROSS_ROW_FIELDS = (
     "width",
     "height",
@@ -81,7 +81,6 @@ CROSS_ROW_FIELDS = (
     "glass_type",
     "max_area_m2",
     "calc_pattern",
-    "scrap_pct",
 )
 
 CROSS_ROW = (

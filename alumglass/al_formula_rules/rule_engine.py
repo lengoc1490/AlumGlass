@@ -24,6 +24,9 @@ chặn lúc Lưu DocType; `frappe.msgprint` để cảnh báo khe hở (⛔ thro
 cũ đang chạy được).
 """
 
+import math
+import re
+
 import frappe
 
 from alumglass.al_formula_rules.rule_input import (
@@ -299,14 +302,56 @@ def match_threshold_row(rows, value):
     return None
 
 
+def lookup_key(value):
+    """Khoá so khớp chuẩn hoá cho bảng tra (LOOKUP) — một bản dùng chung.
+
+    Vì sao cần chuẩn hoá: dữ liệu form có thể là số (`10`, `10.0`) hoặc chuỗi
+    (`"10"`), bản ghi loại kính lưu tay có thể thừa khoảng trắng hoặc khác
+    hoa/thường (`" LowE  "` vs `"lowe"`). So `str(a) == str(b)` cũ làm trượt
+    oan ⇒ rule không khớp ⇒ dòng mất mã âm thầm.
+
+    Quy tắc:
+      - số hữu hạn (kể cả chuỗi số như `"10"`, `"10.0"`) ⇒ so theo giá trị số;
+      - chuỗi còn lại ⇒ bỏ khoảng trắng hai đầu, gộp khoảng trắng giữa,
+        không phân biệt hoa/thường;
+      - `None` ⇒ khoá rỗng riêng, ⛔ khớp chuỗi "None".
+    """
+    if value is None:
+        return ("none",)
+    if isinstance(value, bool):
+        return ("text", str(value).lower())
+    if isinstance(value, (int, float)):
+        number = float(value)
+        if math.isfinite(number):
+            return ("num", number)
+        return ("text", str(value))
+    text = re.sub(r"\s+", " ", str(value)).strip()
+    if not text:
+        return ("empty",)
+    try:
+        number = float(text)
+    except (TypeError, ValueError):
+        return ("text", text.casefold())
+    if math.isfinite(number):
+        return ("num", number)
+    return ("text", text.casefold())
+
+
+def lookup_values_equal(left, right):
+    """Hai giá trị có khớp nhau theo cùng quy tắc chuẩn hoá của LOOKUP."""
+    return lookup_key(left) == lookup_key(right)
+
+
 def match_lookup_row(rows, value):
     """Trả DÒNG tra bảng khớp `value` theo `key_field` (None nếu không khớp).
 
-    So khớp dạng chuỗi như `ALRule.resolve()` (dữ liệu form có thể là số
-    hoặc chuỗi). Giữ NGUYÊN thứ tự dòng đã lưu: dòng đầu tiên khớp thắng.
+    So khớp qua `lookup_key` (số ↔ chuỗi số; chuỗi bỏ khoảng trắng thừa,
+    không phân biệt hoa/thường). Giữ NGUYÊN thứ tự dòng đã lưu: dòng đầu tiên
+    khớp thắng.
     """
+    wanted = lookup_key(value)
     for row in rows or []:
-        if str(_get(row, "key_field")) == str(value):
+        if lookup_key(_get(row, "key_field")) == wanted:
             return row
     return None
 

@@ -175,17 +175,23 @@ def test_row_alias_nguoc_lai():
     assert orch._resolve_rule_input_for_item(item) == 8
 
 
-def test_row_thieu_rule_input_row_lui_ve_bieu_thuc_cu():
+def test_row_thieu_rule_input_row_khong_lui_ve_bieu_thuc_cu():
+    """Bỏ hẳn đường lùi `rule_input_expr`: thiếu dòng nguồn ⇒ None + báo thiếu."""
     _register_rule(
         "RULE-NEP", result_type="ITEM", input_variable="glass_thick",
         input_scope="ROW")
-    orch = _orch(glass_data={
-        "kinh_tren": {"glass_thick": 10},
-        "kinh_duoi": {"glass_thick": 6},
-    })
+    orch = _orch(
+        bom_items=[{"slug": "kinh_tren"}, {"slug": "kinh_duoi"}],
+        glass_data={
+            "kinh_tren": {"glass_thick": 10},
+            "kinh_duoi": {"glass_thick": 6},
+        })
     item = dict(ITEM_ROW, rule_input_expr="items.kinh_duoi.glass_thick")
-    assert orch._resolve_rule_input_for_item(item, orch._glass_data) == 6, (
-        "thiếu 'Lấy từ dòng' phải dùng biểu thức cũ, ⛔ đoán dòng")
+    assert orch._resolve_rule_input_for_item(item, orch._glass_data) is None, (
+        "bỏ biểu thức cũ ⇒ ⛔ tự đoán dòng từ expr")
+    parts = orch._describe_rule_input(item, orch._glass_data)
+    assert parts["input_missing"] == "no_source_row", parts
+    assert parts["ref_slug"] == "", parts
 
 
 def test_row_thieu_ca_hai_khong_co_dau_vao():
@@ -223,20 +229,24 @@ def test_global_thieu_ca_hai_khong_co_dau_vao():
         dict(ITEM_ROW, item_rule="RULE-BANLE")) is None
 
 
-def test_rule_chua_khai_bien_giu_nguyen_duong_cu():
-    """ĐỐI CHỨNG ÂM: rule cũ (không khai biến) phải dùng `rule_input_expr`."""
+def test_rule_chua_khai_bien_khong_dung_bieu_thuc_cu():
+    """Rule chưa khai `input_variable` ⇒ ⛔ dùng `rule_input_expr` cũ."""
     _register_rule("RULE-NEP", result_type="ITEM")  # ⛔ input_variable
     orch = _orch(glass_data={"kinh_tren": {"glass_thick": 10}})
     item = dict(ITEM_ROW, rule_input_expr="items.kinh_tren.glass_thick")
-    assert orch._resolve_rule_input_for_item(item, orch._glass_data) == 10
+    assert orch._resolve_rule_input_for_item(item, orch._glass_data) is None
+    parts = orch._describe_rule_input(item, orch._glass_data)
+    assert parts["var_name"] == "", parts
+    flags = eo.BomOrchestrator._rule_source_flags(parts, True)
+    assert flags["rule_input_missing"] == 1, flags
 
 
-def test_rule_khong_doc_duoc_giu_nguyen_duong_cu():
-    """Mã rule sai ⇒ ⛔ chết: rơi về `rule_input_expr` như trước bản vá."""
+def test_rule_khong_doc_duoc_khong_dung_bieu_thuc_cu():
+    """Mã rule sai ⇒ ⛔ chết: không có nguồn, ⛔ rơi về `rule_input_expr`."""
     base._reset_stub()
     orch = _orch(glass_data={"kinh_tren": {"glass_thick": 10}})
     item = dict(ITEM_ROW, rule_input_expr="items.kinh_tren.glass_thick")
-    assert orch._resolve_rule_input_for_item(item, orch._glass_data) == 10
+    assert orch._resolve_rule_input_for_item(item, orch._glass_data) is None
 
 
 def test_rule_tat_van_phan_giai_duoc_dau_vao():
@@ -488,12 +498,19 @@ RULES = [
     {"name": "RULE-ROW", "rule_name": "Nẹp theo dòng", "result_type": "NUMBER",
      "is_active": 1, "input_variable": "glass_thick", "input_scope": "ROW",
      "input_label": "Độ dày kính"},
+    {"name": "RULE-ROW-WIDTH", "rule_name": "Nẹp theo chiều rộng",
+     "result_type": "NUMBER", "is_active": 1, "input_variable": "width",
+     "input_scope": "ROW", "input_label": "Chiều rộng"},
 ]
 
 
 def _load_rules():
     base._reset_stub()
     STUB.set_get_all("AL Rule", RULES)
+    STUB.set_get_all("AL Material Category", [
+        {"name": "VL_KINH", "requires_glass_master": 1},
+        {"name": "VL_NHOM"},
+    ])
 
 
 def test_validate_mot_tham_so_rule_global_khong_canh_bao():
@@ -563,89 +580,119 @@ def _bom_set(items):
     return doc
 
 
-def test_bom_set_canh_bao_thieu_lay_tu_dong():
-    """§7.6 — câu cảnh báo chỉ nút NHÌN THẤY, ⛔ tên field ẩn."""
+def _rule_row_doc(rule_code, row_slug="", source=None, **extra):
+    data = {
+        "slug": "nep", "idx": 2, "line_name": "Nẹp kính",
+        "category": "VL_NHOM",
+        "item_selection_mode": "Rule", "item_rule": rule_code,
+        "rule_input_row": row_slug,
+    }
+    data.update(extra)
+    return data
+
+
+def _warn_doc(items):
+    doc = _bom_set([base.FakeDoc(row) for row in items])
+    doc._warn_rule_input_row()
+    return MSGPRINTS
+
+
+def test_bom_set_canh_bao_rule_chua_khai_tra_theo():
     _load_rules()
     MSGPRINTS.clear()
-    doc = _bom_set([base.FakeDoc({
-        "slug": "nep", "idx": 2, "line_name": "Nẹp kính",
-        "item_selection_mode": "Rule", "item_rule": "RULE-ROW",
-        "rule_input_expr": "", "rule_input_row": ""})])
-    doc._warn_rule_input_row()
-    assert len(MSGPRINTS) == 1, MSGPRINTS
-    message = MSGPRINTS[0]["message"]
+    messages = _warn_doc([_rule_row_doc("RULE-NOVAR")])
+    assert len(messages) == 1, messages
+    message = messages[0]["message"]
     assert "Dòng 2 — Nẹp kính" in message, message
-    # Nút THẬT trên form (ô `rule_input_row` bị ẩn) — ⛔ nhắc tên field.
-    assert "<b>Chọn dòng lấy dữ liệu</b>" in message, message
+    assert "chưa khai tra theo dữ liệu nào" in message, message
+    assert "Tra theo" in message, message
     assert "rule_input_row" not in message, message
-    assert "Lấy từ dòng" not in message, message
+
+
+def test_bom_set_canh_bao_thieu_lay_tu_dong():
+    """ROW chưa chọn dòng nguồn — chỉ ô NHÌN THẤY, ⛔ tên field kỹ thuật."""
+    _load_rules()
+    MSGPRINTS.clear()
+    messages = _warn_doc([_rule_row_doc("RULE-ROW", source=None,
+                                        row_slug="")])
+    assert len(messages) == 1, messages
+    message = messages[0]["message"]
+    assert "Dòng 2 — Nẹp kính" in message, message
+    assert "<b>Lấy dữ liệu từ dòng</b>" in message, message
+    assert "rule_input_row" not in message, message
     assert "Độ dày kính" in message, message
     assert "thành tiền chưa đúng" in message, message
 
 
-def test_bom_set_canh_bao_bieu_thuc_nang_cao_bi_bo_qua():
-    """§7.6 — đã chọn dòng ⇒ biểu thức cũ KHÔNG còn được dùng: nói rõ."""
+def test_bom_set_canh_bao_dong_nguon_khong_con_trong_bo():
     _load_rules()
     MSGPRINTS.clear()
-    doc = _bom_set([base.FakeDoc({
-        "slug": "nep", "idx": 2, "line_name": "Nẹp kính",
-        "item_selection_mode": "Rule", "item_rule": "RULE-ROW",
-        "rule_input_expr": "items.kinh_tren.glass_thick",
-        "rule_input_row": "kinh_tren"})])
-    doc._warn_rule_input_row()
-    assert len(MSGPRINTS) == 1, MSGPRINTS
-    message = MSGPRINTS[0]["message"]
-    assert "biểu thức nâng cao" in message, message
-    assert "bị bỏ qua" in message, message
-    assert "rule_input_expr" not in message, message
+    messages = _warn_doc([_rule_row_doc("RULE-ROW", "kinh_da_xoa")])
+    assert len(messages) == 1, messages
+    assert "không còn trong bộ này" in messages[0]["message"], messages
 
 
-def test_bom_set_rule_global_co_bieu_thuc_cu_canh_bao_bi_bo_qua():
-    """§7.6 — GLOBAL tự lấy thông số lượt tính ⇒ biểu thức cũ bị bỏ qua."""
+def test_bom_set_canh_bao_bien_khong_doc_duoc():
     _load_rules()
     MSGPRINTS.clear()
-    doc = _bom_set([base.FakeDoc({
-        "slug": "ban_le", "idx": 3, "line_name": "Bản lề",
-        "item_selection_mode": "Rule", "item_rule": "RULE-G",
-        "rule_input_expr": "items.kinh_tren.glass_thick",
-        "rule_input_row": ""})])
-    doc._warn_rule_input_row()
-    assert len(MSGPRINTS) == 1, MSGPRINTS
-    assert "biểu thức nâng cao" in MSGPRINTS[0]["message"], MSGPRINTS
+    messages = _warn_doc([
+        _rule_row_doc("RULE-ROW-WIDTH", "khung_tren"),
+        {"slug": "khung_tren", "idx": 1, "line_name": "Khung trên",
+         "category": "VL_NHOM"},
+    ])
+    assert len(messages) == 1, messages
+    message = messages[0]["message"]
+    assert "không đọc được ở bước chọn mã" in message, message
+    assert "width" not in message, message
 
 
-def test_bom_set_da_chon_dong_thi_khong_canh_bao():
+def test_bom_set_canh_bao_nguon_khong_phai_dong_kinh():
+    """Biến kính mà dòng nguồn không phải dòng kính ⇒ cảnh báo rõ."""
     _load_rules()
     MSGPRINTS.clear()
-    doc = _bom_set([base.FakeDoc({
-        "slug": "nep", "idx": 2, "line_name": "Nẹp kính",
-        "item_selection_mode": "Rule", "item_rule": "RULE-ROW",
-        "rule_input_expr": "", "rule_input_row": "kinh_tren"})])
-    doc._warn_rule_input_row()
-    assert MSGPRINTS == [], MSGPRINTS
+    messages = _warn_doc([
+        _rule_row_doc("RULE-ROW", "khung_tren"),
+        {"slug": "khung_tren", "idx": 1, "line_name": "Khung trên",
+         "category": "VL_NHOM"},
+    ])
+    assert len(messages) == 1, messages
+    message = messages[0]["message"]
+    assert "Khung trên" in message, message
+    assert "không phải dòng kính" in message, message
+    assert "Lấy dữ liệu từ dòng" in message, message
 
 
-def test_bom_set_con_bieu_thuc_cu_thi_khong_canh_bao():
+def test_bom_set_da_chon_dong_hop_le_thi_khong_canh_bao():
     _load_rules()
     MSGPRINTS.clear()
-    doc = _bom_set([base.FakeDoc({
-        "slug": "nep", "idx": 2, "line_name": "Nẹp kính",
-        "item_selection_mode": "Rule", "item_rule": "RULE-ROW",
-        "rule_input_expr": "items.kinh_tren.glass_thick",
-        "rule_input_row": ""})])
-    doc._warn_rule_input_row()
-    assert MSGPRINTS == [], MSGPRINTS
+    messages = _warn_doc([
+        _rule_row_doc("RULE-ROW", "kinh_tren"),
+        {"slug": "kinh_tren", "idx": 1, "line_name": "Kính trên",
+         "category": "VL_KINH"},
+    ])
+    assert messages == [], messages
 
 
 def test_bom_set_rule_global_thi_khong_canh_bao():
     _load_rules()
     MSGPRINTS.clear()
-    doc = _bom_set([base.FakeDoc({
-        "slug": "ban_le", "idx": 3, "line_name": "Bản lề",
-        "item_selection_mode": "Rule", "item_rule": "RULE-G",
-        "rule_input_expr": "", "rule_input_row": ""})])
-    doc._warn_rule_input_row()
-    assert MSGPRINTS == [], MSGPRINTS
+    messages = _warn_doc([
+        _rule_row_doc("RULE-G", row_slug="",
+                      item_rule="RULE-G"),
+    ])
+    assert messages == [], messages
+
+
+def test_bom_set_rule_global_co_chon_dong_canh_bao_du():
+    _load_rules()
+    MSGPRINTS.clear()
+    messages = _warn_doc([
+        _rule_row_doc("RULE-G", row_slug="kinh_tren"),
+        {"slug": "kinh_tren", "idx": 1, "line_name": "Kính trên",
+         "category": "VL_KINH"},
+    ])
+    assert len(messages) == 1, messages
+    assert "không cần chọn dòng lấy dữ liệu" in messages[0]["message"], messages
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -1105,7 +1152,7 @@ ROW_RESOLVABLE_EXPECTED = frozenset({
     "total_thick_mm", "glass_thick", "glass_type", "max_area_m2",
     "glass_name", "glass_type_name",
     "weight_per_unit", "unit_price", "calc_pattern", "item_code",
-    "scrap_pct", "has_weight", "color", "supplier_location",
+    "has_weight", "color", "supplier_location",
     "install_position", "cut_angle", "note",
 })
 
@@ -1121,6 +1168,8 @@ def test_row_resolvable_variables_dung_hop_engine_doc():
         assert not rule_input.is_row_variable_resolvable(name), name
     assert rule_input.is_row_variable_resolvable(" glass_type "), (
         "phải bỏ khoảng trắng trước khi so")
+    assert not rule_input.is_row_variable_resolvable("scrap_pct"), (
+        "scrap_pct đã bị gỡ khỏi biến theo dòng engine nạp ở bước chọn mã")
     assert not rule_input.is_row_variable_resolvable(""), "chuỗi rỗng"
 
 
@@ -1410,23 +1459,20 @@ def test_missing_khong_nhan_nao_lo_ky_thuat():
         assert "(chưa có nguồn)" in raw, raw
 
 
-def test_missing_co_expr_lui_duoc_thi_giu_hanh_vi_cu():
-    """ĐỐI CHỨNG ÂM: có `rule_input_expr` lùi được ⇒ ⛔ gắn missing."""
+def test_missing_khong_con_duong_lui_bieu_thuc_cu():
+    """Bỏ đường lùi: dòng chỉ còn biểu thức cũ (đã gỡ) ⇒ vẫn là thiếu nguồn."""
     _register_rule(
         "RULE-NEP", result_type="ITEM", input_variable="glass_thick",
         input_scope="ROW", input_label="Độ dày kính", rule_name="Chọn nẹp")
     orch = _orch(
-        glass_data={"kinh_tren": {"glass_thick": 10}},
-        resolved={("RULE-NEP", 10): "NEP-10"},
-        rule_names={"RULE-NEP": "Chọn nẹp"},
-        item_names={"NEP-10": "Nẹp 10"})
+        bom_items=[{"slug": "kinh_tren", "line_name": "Kính trên"}],
+        glass_data={"kinh_tren": {"glass_thick": 10}})
     parts = orch._rule_trace_parts(dict(
         ITEM_ROW, rule_input_expr="items.kinh_tren.glass_thick"))
-    assert parts["input_missing"] == "", parts
-    assert parts["input_found"] is True, parts
+    assert parts["input_missing"] == "no_source_row", parts
+    assert parts["input_found"] is False, parts
     text = orch._rule_trace_text(parts)
-    assert "không có mã nào khớp" not in text, text
-    assert '"Nẹp 10" (NEP-10)' in text, text
+    assert "chưa chọn dòng lấy" in text, text
 
 
 def test_co_gia_tri_nhung_bang_quy_tac_khong_phu_van_la_khong_khop():

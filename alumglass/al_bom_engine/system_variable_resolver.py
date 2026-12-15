@@ -8,12 +8,11 @@ is_system=1, `source_doctype`/`source_field`, và override qua child table
     thật (self.inputs). Hardcode `source_records = {"AL Profile System": ...,
     "AL Product Type": ...}` — chỉ 2 doctype cố định.
   - `api/__init__.py::_resolve_doc_values()` — dùng khi hiện GIÁ TRỊ LIVE
-    cho autocomplete/preview trong Formula Builder. Hardcode
-    `if doctype == "AL Bom Set": ... for f in ["offset_frame", ...]:
-    vals[f.upper()] = ...` — mapping field→tên biến SAI (vd
-    `"offset_crossbar".upper()` = `OFFSET_CROSSBAR`, nhưng biến THẬT seed
-    trong `AL Variable Library` và dùng trong công thức là `OFFSET_DO_NGANG`
-    — autocomplete từng hiện 1 biến không khớp tên thật trong công thức).
+    cho autocomplete/preview trong Formula Builder. Trước đây hardcode
+    mapping field→tên biến (vd `offset_crossbar` → `OFFSET_CROSSBAR`, trong
+    khi biến THẬT seed trong `AL Variable Library` là `OFFSET_DO_NGANG`) —
+    nay 4 ô offset cứng đã được chuyển vào bảng con
+    `AL Profile System.system_variables` và không còn mapping cứng nào.
 
 ★ MODULE NÀY LÀ NGUỒN DUY NHẤT — cả 2 nơi trên gọi lại, không tự viết nữa.
 Auto-discover doctype nào cần resolve bằng cách dò field Link trên chính

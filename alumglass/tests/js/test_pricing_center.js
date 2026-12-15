@@ -1,0 +1,562 @@
+// Test Node thuần cho logic trang "Tính giá nhanh" (pricing-center).
+//
+// Phần vẽ DOM không test ở đây (cần trình duyệt); các hàm thuần quyết định
+// tiền/trạng thái/chặn tạo báo giá được phủ kỹ vì sai ở đó là lệch tiền.
+//
+// Chạy:
+//   cd ~/myfrappe/apps/alumglass
+//   node alumglass/tests/js/test_pricing_center.js
+"use strict";
+
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+global.frappe = {
+	pages: {},
+	provide: function (namespace) {
+		const parts = String(namespace).split(".");
+		if (parts[0] === "frappe") parts.shift();
+		let obj = global.frappe;
+		parts.forEach(function (part) {
+			if (!obj[part]) obj[part] = {};
+			obj = obj[part];
+		});
+	},
+};
+global.__ = function (message, args) {
+	let out = String(message);
+	if (args && args.length !== undefined) {
+		out = out.replace(/\{(\d+)\}/g, function (m, i) {
+			return args[Number(i)] === undefined ? m : String(args[Number(i)]);
+		});
+	}
+	return out;
+};
+// Hàm thuần extract_preview_totals nằm ở lõi dialog dùng chung — nạp bản thu gọn
+// (chỉ cần đúng hàm này; phần DOM của lõi không chạy trong test này).
+global.alumglass = {
+	quotation: {
+		extract_preview_totals: function (result) {
+			const r = result || {};
+			const num = function (v) {
+				if (v === undefined || v === null || String(v).trim() === "") return null;
+				const n = Number(v);
+				return isFinite(n) ? n : null;
+			};
+			const ct = r.cost_template || {};
+			let gia_ban = num(r.gia_ban);
+			if (gia_ban === null) gia_ban = num(ct.GIA_BAN);
+			let gia_vat = num(r.gia_vat);
+			if (gia_vat === null) gia_vat = num(ct.GIA_VAT);
+			let weight = num(r.total_weight);
+			if (weight === null) {
+				weight = 0;
+				(r.lines || []).forEach(function (ln) {
+					const w = num(ln && ln.weight_per_unit);
+					const hasW = ln && (ln.has_weight === undefined ? (w || 0) > 0 : !!ln.has_weight);
+					if (!hasW || w === null || w <= 0) return;
+					const qty = num(ln.total_qty) !== null ? num(ln.total_qty) : (num(ln.qty) || 0);
+					weight += qty * w;
+				});
+				weight = Math.round(weight * 100) / 100;
+			}
+			return {
+				gia_ban: gia_ban === null ? 0 : gia_ban,
+				gia_vat: gia_vat === null ? (gia_ban === null ? 0 : gia_ban) : gia_vat,
+				weight_kg: weight || 0,
+			};
+		},
+	},
+};
+
+global.frappe.pages["pricing-center"] = {};
+
+const PAGE_JS = path.join(
+	__dirname, "..", "..", "al_selling", "page", "pricing_center", "pricing_center.js"
+);
+vm.runInThisContext(fs.readFileSync(PAGE_JS, "utf8"), { filename: PAGE_JS });
+const logic = global.frappe.pricing_center.logic;
+
+let passed = 0;
+const failed = [];
+function test(name, fn) {
+	try {
+		fn();
+		passed += 1;
+		console.log("ok - " + name);
+	} catch (err) {
+		failed.push(name);
+		console.log("FAIL - " + name + ": " + (err && err.message ? err.message : err));
+	}
+}
+
+const SAMPLE_RESULT = {
+	lines: [
+		{ qty: 2, total_qty: 2, has_weight: 1, weight_per_unit: 1.5, unit_price: 100, line_total: 200 },
+	],
+	gia_ban: 1000000,
+	gia_vat: 1100000,
+};
+
+test("row_from_apply: tính khối lượng theo tỉ lệ số lượng + thành tiền chưa VAT", function () {
+	const row = logic.row_from_apply({
+		item_name: "Cửa nhôm", product_code: "SP-01", al_bom: "BOM-1", qty: 2,
+		price_before_vat: 500000,
+		totals: { gia_ban: 500000, weight_kg: 12.5 },
+		result: SAMPLE_RESULT,
+		result_json: JSON.stringify(SAMPLE_RESULT),
+		params_text: "Rộng: 1200 mm",
+	}, { qty: 4 });
+	assert.strictEqual(row.calc_status, "priced");
+	assert.strictEqual(row.unit_price, 500000);
+	assert.strictEqual(row.amount, 2000000);
+	assert.strictEqual(row.weight_kg, 25);
+	assert.strictEqual(row.note, "");
+});
+
+test("row_from_apply: thiếu kết quả tính giá ⇒ Cần kiểm tra kèm lối xử lý", function () {
+	const row = logic.row_from_apply({ item_name: "X", qty: 1, price_before_vat: 100 });
+	assert.strictEqual(row.calc_status, "error");
+	assert(row.note.indexOf("Chọn tham số & tính giá") !== -1, "phải chỉ lối xử lý");
+});
+
+test("row_from_apply: kết quả có nhưng giá 0 ⇒ Cần kiểm tra, không đánh dấu đã tính giá", function () {
+	const row = logic.row_from_apply({
+		item_name: "X", qty: 1, price_before_vat: 0, totals: { gia_ban: 0 }, result: SAMPLE_RESULT,
+	});
+	assert.strictEqual(row.calc_status, "error");
+	assert(row.note.indexOf("bảng giá") !== -1, "phải nhắc kiểm tra bảng giá/mẫu tính giá");
+});
+
+test("row_from_apply: kết quả có lỗi/cảnh báo ⇒ Cần kiểm tra kèm lý do, ⛔ giữ giá cũ", function () {
+	// R7: kết quả có lỗi/cảnh báo thì KHÔNG được đánh dấu "Đã tính giá".
+	const result = Object.assign({}, SAMPLE_RESULT, { errors: [{ message: "Vượt khổ kính" }] });
+	const row = logic.row_from_apply({ qty: 1, price_before_vat: 1000, result });
+	assert.strictEqual(row.calc_status, "error");
+	assert(row.note.indexOf("Vượt khổ kính") !== -1, "phải nêu lý do lỗi");
+	assert.strictEqual(row.unit_price, 0);
+	assert.strictEqual(row.amount, 0);
+	assert.strictEqual(row.price_before_vat, 0);
+});
+
+test("row_with_result: cập nhật giá/khối lượng khi tính lại thành công", function () {
+	const row = { id: "r1", qty: 3, calc_status: "error", note: "cũ" };
+	const next = logic.row_with_result(row, SAMPLE_RESULT, {});
+	assert.strictEqual(next.calc_status, "priced");
+	assert.strictEqual(next.unit_price, 1000000);
+	assert.strictEqual(next.amount, 3000000);
+	assert.strictEqual(next.weight_kg, 3);
+	assert.strictEqual(next.note, "");
+});
+
+test("row_with_result: BOM lớn chạy nền ⇒ Cần kiểm tra + lối xử lý", function () {
+	const next = logic.row_with_result({ id: "r1", qty: 1 }, { async: true, job_id: "J1" }, {});
+	assert.strictEqual(next.calc_status, "error");
+	assert(next.note.indexOf("Chọn tham số & tính giá") !== -1);
+});
+
+test("compute_totals: chỉ cộng dòng đã tính giá + VAT trên tổng tiền hàng", function () {
+	// R7: dòng Cần kiểm tra không được cộng vào tổng (kể cả SL/khối lượng).
+	const t = logic.compute_totals([
+		{ qty: 2, weight_kg: 10, amount: 2000000, calc_status: "priced" },
+		{ qty: 1, weight_kg: 3.5, amount: 500000, calc_status: "priced" },
+		{ qty: 1, weight_kg: 99, amount: 999999, calc_status: "error" },
+	], 10);
+	assert.strictEqual(t.total_qty, 3);
+	assert.strictEqual(t.total_weight, 13.5);
+	assert.strictEqual(t.total_amount, 2500000);
+	assert.strictEqual(t.vat_amount, 250000);
+	assert.strictEqual(t.grand_total, 2750000);
+	assert.strictEqual(t.priced_count, 2);
+	assert.strictEqual(t.unpriced_count, 1);
+});
+
+test("row_with_result: lỗi khi tính lại ⇒ xoá giá cũ, Cần kiểm tra kèm lý do", function () {
+	// R7: dòng đang priced tính lại bị lỗi thì ⛔ giữ giá cũ.
+	const row = {
+		id: "r1", qty: 2, unit_price: 500000, amount: 1000000,
+		price_before_vat: 500000, calc_status: "priced", weight_kg: 5,
+	};
+	const next = logic.row_with_result(row, { errors: [{ message: "Thiếu quy cách kính" }] }, {});
+	assert.strictEqual(next.calc_status, "error");
+	assert.strictEqual(next.unit_price, 0);
+	assert.strictEqual(next.amount, 0);
+	assert.strictEqual(next.price_before_vat, 0);
+	assert.strictEqual(next.weight_kg, 0);
+	assert(next.note.indexOf("Thiếu quy cách kính") !== -1);
+	// và tổng tiền không còn dính dòng đó
+	const t = logic.compute_totals([next], 10);
+	assert.strictEqual(t.total_amount, 0);
+	assert.strictEqual(t.unpriced_count, 1);
+});
+
+test("quick_param_label: không lặp đơn vị (mm)", function () {
+	// Y4: nhãn đã có đơn vị thì giữ nguyên.
+	assert.strictEqual(logic.quick_param_label("Chiều rộng (mm)"), "Chiều rộng (mm)");
+	assert.strictEqual(logic.quick_param_label("Chiều cao lắp đặt (m)"), "Chiều cao lắp đặt (m)");
+	assert.strictEqual(logic.quick_param_label("Số cánh"), "Số cánh");
+	// nhãn kích thước chưa có đơn vị ⇒ bổ sung (mm)
+	assert.strictEqual(logic.quick_param_label("Chiều rộng"), "Chiều rộng (mm)");
+});
+
+test("draft_time_text: giờ phút + ngày tháng năm, rỗng khi thiếu/hỏng", function () {
+	const text = logic.draft_time_text("2026-12-15T08:05:00");
+	assert(text.indexOf("08:05") !== -1 && text.indexOf("15/12/2026") !== -1);
+	assert.strictEqual(logic.draft_time_text(""), "");
+	assert.strictEqual(logic.draft_time_text("không phải ngày"), "");
+});
+
+test("validate_before_create: thiếu ngày báo giá ⇒ chặn, không im lặng", function () {
+	// R5: trường bắt buộc không được để trống âm thầm.
+	const msg = logic.validate_before_create({
+		customer: "KH-1", rows: [{ calc_status: "priced" }], quote_date: "",
+	});
+	assert.strictEqual(msg, "Chọn ngày báo giá trước khi tạo báo giá.");
+});
+
+test("compute_totals: VAT ngoài 0–100 báo lỗi, không âm thầm kẹp", function () {
+	const rows = [{ amount: 1000, calc_status: "priced" }];
+	assert.strictEqual(logic.compute_totals(rows, "").vat_amount, 0);
+	const neg = logic.compute_totals(rows, -5);
+	assert.strictEqual(neg.vat_valid, false);
+	assert.strictEqual(neg.vat_rate, -5);
+	assert.strictEqual(neg.vat_amount, 0);
+	const over = logic.compute_totals(rows, 200);
+	assert.strictEqual(over.vat_valid, false);
+	assert.strictEqual(over.vat_rate, 200);
+	assert.strictEqual(over.vat_amount, 0);
+	assert.strictEqual(over.grand_total, 1000);
+	assert.strictEqual(logic.vat_error(200), "Thuế VAT phải nằm trong khoảng 0 đến 100%. Sửa lại ô VAT rồi thử lại.");
+	assert(logic.vat_error(10) === "");
+	const state = {
+		customer: "KH-1", rows: [{ calc_status: "priced" }],
+		quote_date: "2026-12-15", vat_rate: 150,
+	};
+	assert.strictEqual(logic.validate_before_create(state), logic.vat_error(150));
+});
+
+test("validate_before_create: thiếu khách hàng ⇒ đúng câu mockup", function () {
+	const msg = logic.validate_before_create({
+		customer: "", rows: [{ calc_status: "priced" }],
+	});
+	assert.strictEqual(msg, "Chọn khách hàng trước khi tạo báo giá.");
+});
+
+test("validate_before_create: còn dòng cần kiểm tra ⇒ thống nhất cụm với badge", function () {
+	const msg = logic.validate_before_create({
+		customer: "KH-1",
+		rows: [{ calc_status: "priced" }, { calc_status: "error" }],
+	});
+	assert.strictEqual(msg,
+		"Còn dòng cần kiểm tra — bấm «Sửa» ở dòng đó hoặc xoá dòng khỏi bảng trước khi tạo báo giá.");
+	const msg2 = logic.validate_before_create({
+		customer: "KH-1",
+		rows: [{ calc_status: "priced" }, { calc_status: "unpriced" }],
+	});
+	assert.strictEqual(msg2,
+		"Còn dòng chưa tính giá — bấm «Sửa» ở dòng đó hoặc xoá dòng khỏi bảng trước khi tạo báo giá.");
+});
+
+test("validate_before_create: bảng rỗng bị chặn kèm lối xử lý", function () {
+	const msg = logic.validate_before_create({ customer: "KH-1", rows: [] });
+	assert(msg && msg.indexOf("Chưa có dòng") !== -1, "thiếu câu nhắc thêm dòng");
+	assert(msg.indexOf("«+ Thêm dòng vào bảng»") !== -1, msg);
+});
+
+test("validate_before_create: ngày hiệu lực trước ngày báo giá bị chặn", function () {
+	const msg = logic.validate_before_create({
+		customer: "KH-1", rows: [{ calc_status: "priced" }],
+		quote_date: "2026-12-15", valid_till: "2026-12-01",
+	});
+	assert(msg && msg.indexOf("Ngày hiệu lực") !== -1);
+});
+
+test("validate_before_create: hợp lệ ⇒ rỗng", function () {
+	const msg = logic.validate_before_create({
+		customer: "KH-1", rows: [{ calc_status: "priced" }],
+		quote_date: "2026-12-15", valid_till: "2026-12-30",
+	});
+	assert.strictEqual(msg, "");
+});
+
+test("build_create_payload: gửi đúng cấu trúc dòng cho API tạo báo giá", function () {
+	const payload = logic.build_create_payload({
+		customer: " KH-1 ", quote_date: "2026-12-15", valid_till: "2026-12-30",
+		note: "Ghi chú", vat_rate: 8,
+		rows: [{
+			item_code: "SP-1", product_name: "Cửa", product_code: "SP-1",
+			params_text: "Rộng: 1200", qty: 2, unit_price: 100, price_before_vat: 100,
+			weight_kg: 3, amount: 200, calc_status: "priced",
+			al_bom: "BOM-1", al_bom_version: "V1", al_bom_vars: '{"W_mm":1200}',
+			al_bom_result: "{}", result: SAMPLE_RESULT,
+		}],
+	});
+	assert.strictEqual(payload.customer, "KH-1");
+	assert.strictEqual(payload.vat_rate, 8);
+	assert.strictEqual(payload.rows.length, 1);
+	assert.strictEqual(payload.rows[0].price_before_vat, 100);
+	assert.strictEqual(payload.rows[0].al_bom_vars, '{"W_mm":1200}');
+	assert.strictEqual(payload.rows[0].result, SAMPLE_RESULT);
+});
+
+test("serialize/normalize draft: nháp hỏng trả null, nháp thiếu trường an toàn", function () {
+	assert.strictEqual(logic.normalize_draft("{not json"), null);
+	assert.strictEqual(logic.normalize_draft("null"), null);
+	const d = logic.normalize_draft(JSON.stringify({ bom: "BOM-1" }));
+	assert.strictEqual(d.bom, "BOM-1");
+	assert.strictEqual(d.qty, 1);
+	assert.strictEqual(d.vat_rate, 10);
+	assert.deepStrictEqual(d.rows, []);
+	const roundtrip = logic.normalize_draft(logic.serialize_draft({
+		bom: "BOM-2", qty: 3, rows: [{ id: "r1" }], customer: "KH-2", vat_rate: 8,
+	}));
+	assert.strictEqual(roundtrip.bom, "BOM-2");
+	assert.strictEqual(roundtrip.qty, 3);
+	assert.strictEqual(roundtrip.rows.length, 1);
+	assert.strictEqual(roundtrip.customer, "KH-2");
+	assert.strictEqual(roundtrip.vat_rate, 8);
+});
+
+test("server_error_message: lấy câu tiếng Việt, che traceback/mã kỹ thuật", function () {
+	const err = {
+		_server_messages: JSON.stringify([JSON.stringify({
+			message: "Chọn khách hàng trước khi tạo báo giá.",
+		})]),
+	};
+	assert.strictEqual(logic.server_error_message(err, "fb"), "Chọn khách hàng trước khi tạo báo giá.");
+	assert.strictEqual(
+		logic.server_error_message({ message: "Traceback (most recent call last): frappe.get_doc" }, "fb"),
+		"fb"
+	);
+	assert.strictEqual(logic.server_error_message(null, "fb"), "fb");
+});
+
+test("safe_image_url: chặn đường dẫn rỗng, thêm tiền tố gốc cho ảnh tương đối", function () {
+	assert.strictEqual(logic.safe_image_url(""), "");
+	assert.strictEqual(logic.safe_image_url("/files/a.png"), "/files/a.png");
+	assert.strictEqual(logic.safe_image_url("https://cdn/a.png"), "https://cdn/a.png");
+	assert.strictEqual(logic.safe_image_url("files/a.png"), "/files/a.png");
+});
+
+// ── A: tham số nhanh đổi sau khi áp dụng ────────────────────────────────
+test("A: đổi tham số nhanh sau khi áp dụng ⇒ kết quả cũ, chặn thêm dòng; đổi lại thì khớp", function () {
+	const applied = {
+		item_name: "Cửa nhôm", qty: 1, price_before_vat: 500000,
+		totals: { gia_ban: 500000, weight_kg: 10 }, result: SAMPLE_RESULT,
+		vars: { W_mm: 1200, H_mm: 1000, aluminum_color: "WHITE" },
+	};
+	const sameSnap = logic.quick_snapshot({
+		size_vars: { W_mm: 1200, H_mm: 1000 }, qty: 1, color: "WHITE",
+	});
+	logic.attach_quick_snapshot(applied, sameSnap);
+	assert.strictEqual(logic.applied_is_stale(applied, sameSnap), false);
+	assert.strictEqual(logic.add_row_block_reason(applied, sameSnap), "");
+	// chuỗi số/số lượng khác kiểu nhưng cùng giá trị vẫn coi là khớp
+	const sameTextSnap = logic.quick_snapshot({
+		size_vars: { W_mm: "1200", H_mm: "1000" }, qty: "1", color: "WHITE",
+	});
+	assert.strictEqual(logic.applied_is_stale(applied, sameTextSnap), false);
+
+	const changed = logic.quick_snapshot({
+		size_vars: { W_mm: 1500, H_mm: 1000 }, qty: 1, color: "WHITE",
+	});
+	assert.strictEqual(logic.applied_is_stale(applied, changed), true);
+	const reason = logic.add_row_block_reason(applied, changed);
+	assert(reason.indexOf("Tham số đã đổi") !== -1, reason);
+	assert(reason.indexOf("Tính lại theo tham số mới") !== -1, reason);
+	assert(reason.indexOf("Chọn tham số & tính giá") !== -1, reason);
+	// đổi lại ĐÚNG giá trị cũ ⇒ khớp lại (nhất quán với snapshot, không cờ dính)
+	assert.strictEqual(logic.applied_is_stale(applied, sameSnap), false);
+	assert.strictEqual(logic.add_row_block_reason(applied, sameSnap), "");
+});
+
+test("A: tính lại theo tham số mới cập nhật giá và mở lại nút thêm dòng", function () {
+	const initial = {
+		qty: 1, price_before_vat: 500000,
+		totals: { gia_ban: 500000, weight_kg: 10 }, result: SAMPLE_RESULT,
+		vars: { W_mm: 1200, H_mm: 1000 },
+	};
+	logic.attach_quick_snapshot(initial, logic.quick_snapshot({
+		size_vars: { W_mm: 1200, H_mm: 1000 }, qty: 1, color: "",
+	}));
+	const newSnap = logic.quick_snapshot({
+		size_vars: { W_mm: 1500, H_mm: 1000 }, qty: 2, color: "",
+	});
+	assert.strictEqual(logic.applied_is_stale(initial, newSnap), true);
+	const newResult = { lines: [{ qty: 1, total_qty: 1 }], gia_ban: 650000, gia_vat: 715000 };
+	const next = logic.applied_from_preview(initial, newResult, newSnap, {
+		vars: { W_mm: 1500, H_mm: 1000, glass_master_map: { kinh_tren: "GM-1" } },
+		qty: 2,
+		params_text: "Chiều rộng: 1500 · Chiều cao: 1000",
+	});
+	assert.strictEqual(next._quick_key, logic.quick_snapshot_key(newSnap));
+	assert.strictEqual(logic.applied_is_stale(next, newSnap), false);
+	assert.strictEqual(logic.add_row_block_reason(next, newSnap), "");
+	const row = logic.row_from_apply(next, { qty: 2 });
+	assert.strictEqual(row.calc_status, "priced");
+	assert.strictEqual(row.unit_price, 650000);
+	assert.strictEqual(row.amount, 1300000);
+});
+
+// ── B: mở lại hộp thoại giữ lựa chọn kính theo vị trí ──────────────────
+test("B: mở lại hộp thoại giữ kính theo vị trí/biến phụ, chỉ ghi đè tham số nhanh", function () {
+	const applied = {
+		vars: {
+			W_mm: 1200, H_mm: 1000,
+			glass_master_map: { kinh_tren: "GM-1", kinh_duoi: "GM-2" },
+			extra_vars: { phu_kien: "ABC" },
+			_profile_system: "PS-1",
+			aluminum_color: "WHITE",
+		},
+	};
+	const vars = logic.build_quick_dialog_vars(applied, {
+		size_vars: { W_mm: 1500 }, color: "DARK",
+	});
+	assert.strictEqual(vars.W_mm, 1500);
+	assert.strictEqual(vars.H_mm, 1000);
+	assert.strictEqual(vars.aluminum_color, "DARK");
+	assert.deepStrictEqual(vars.glass_master_map, { kinh_tren: "GM-1", kinh_duoi: "GM-2" });
+	assert.deepStrictEqual(vars.extra_vars, { phu_kien: "ABC" });
+	assert.strictEqual(vars._profile_system, "PS-1");
+	// Chưa áp dụng gì ⇒ chỉ có tham số nhanh + extra_vars rỗng.
+	const blank = logic.build_quick_dialog_vars(null, { size_vars: { W_mm: 1200 }, color: "" });
+	assert.strictEqual(blank.W_mm, 1200);
+	assert.deepStrictEqual(blank.extra_vars, {});
+});
+
+// ── C: xoá trắng tham số nhanh sau khi áp dụng ──────────────────────────
+test("C: xoá trắng rộng/màu sau khi áp dụng ⇒ gộp XOÁ khoá cũ, không báo khớp, chặn thêm dòng", function () {
+	const applied = {
+		item_name: "Cửa nhôm", qty: 1, price_before_vat: 500000,
+		totals: { gia_ban: 500000, weight_kg: 10 }, result: SAMPLE_RESULT,
+		vars: { W_mm: 1200, H_mm: 1000, aluminum_color: "WHITE" },
+	};
+	const sameSnap = logic.quick_snapshot({
+		size_vars: { W_mm: 1200, H_mm: 1000 }, qty: 1, color: "WHITE",
+	});
+	logic.attach_quick_snapshot(applied, sameSnap);
+	// Xoá trắng chiều rộng và màu, giữ chiều cao.
+	const clearedSnap = logic.quick_snapshot({
+		size_vars: { W_mm: "", H_mm: 1000 }, qty: 1, color: "",
+	});
+	const merged = logic.build_quick_dialog_vars(applied, {
+		size_vars: { W_mm: "", H_mm: 1000 }, color: "",
+	});
+	assert(!("W_mm" in merged), "phải xoá W_mm cũ khỏi vars");
+	assert(!("aluminum_color" in merged), "phải xoá aluminum_color cũ khỏi vars");
+	assert.strictEqual(merged.H_mm, 1000);
+	// Kết quả cũ không còn khớp tham số hiện tại ⇒ chặn thêm dòng.
+	assert.strictEqual(logic.applied_matches_current(applied, clearedSnap), false);
+	const blockReason = logic.add_row_block_reason(applied, clearedSnap);
+	assert(blockReason.indexOf("Tính lại theo tham số mới") !== -1, blockReason);
+	// Máy chủ báo thiếu tham số bắt buộc: kết quả mới là "Cần kiểm tra",
+	// ⛔ trả lại giá cũ, ⛔ báo "khớp".
+	const errorResult = {
+		lines: [], gia_ban: 0, gia_vat: 0,
+		errors: [{ message: "Thiếu tham số bắt buộc: Chiều rộng" }],
+	};
+	const next = logic.applied_from_preview(applied, errorResult, clearedSnap, {
+		vars: merged, qty: 1, params_text: "Chiều cao: 1000",
+	});
+	assert(!("W_mm" in next.vars), "vars sau tính lại không được giữ W_mm cũ");
+	assert(!("aluminum_color" in next.vars), "vars sau tính lại không được giữ màu cũ");
+	assert.strictEqual(logic.applied_has_issues(next), true);
+	assert.strictEqual(logic.applied_matches_current(next, clearedSnap), false,
+		"thiếu tham số thì ⛔ báo Khớp tham số hiện tại");
+	const nextReason = logic.add_row_block_reason(next, clearedSnap);
+	assert(nextReason.length > 0, "phải chặn thêm dòng khi kết quả cần kiểm tra");
+	const row = logic.row_from_apply(next, { qty: 1 });
+	assert.strictEqual(row.calc_status, "error");
+	assert.strictEqual(row.unit_price, 0);
+	assert.strictEqual(row.amount, 0);
+	assert(row.note.indexOf("Thiếu tham số bắt buộc") !== -1, row.note);
+});
+
+test("C: xoá trắng rồi nhập giá trị mới ⇒ tính lại theo giá trị mới, mở lại thêm dòng", function () {
+	const applied = {
+		qty: 1, price_before_vat: 500000,
+		totals: { gia_ban: 500000, weight_kg: 10 }, result: SAMPLE_RESULT,
+		vars: { W_mm: 1200, H_mm: 1000, aluminum_color: "WHITE" },
+	};
+	logic.attach_quick_snapshot(applied, logic.quick_snapshot({
+		size_vars: { W_mm: 1200, H_mm: 1000 }, qty: 1, color: "WHITE",
+	}));
+	const newSnap = logic.quick_snapshot({
+		size_vars: { W_mm: 1500, H_mm: 1000 }, qty: 1, color: "DARK",
+	});
+	const merged = logic.build_quick_dialog_vars(applied, {
+		size_vars: { W_mm: 1500, H_mm: 1000 }, color: "DARK",
+	});
+	assert.strictEqual(merged.W_mm, 1500);
+	assert.strictEqual(merged.H_mm, 1000);
+	assert.strictEqual(merged.aluminum_color, "DARK");
+	const newResult = { lines: [{ qty: 1, total_qty: 1 }], gia_ban: 650000, gia_vat: 715000 };
+	const next = logic.applied_from_preview(applied, newResult, newSnap, {
+		vars: merged, qty: 1, params_text: "Chiều rộng: 1500 · Chiều cao: 1000",
+	});
+	assert.strictEqual(logic.applied_has_issues(next), false);
+	assert.strictEqual(logic.applied_is_stale(next, newSnap), false);
+	assert.strictEqual(logic.applied_matches_current(next, newSnap), true);
+	assert.strictEqual(logic.add_row_block_reason(next, newSnap), "");
+	const row = logic.row_from_apply(next, { qty: 1 });
+	assert.strictEqual(row.calc_status, "priced");
+	assert.strictEqual(row.unit_price, 650000);
+});
+
+test("C: snapshot_from_state đọc control đang rỗng, ⛔ fallback về quickValues cũ", function () {
+	const emptyState = {
+		quickValues: { W_mm: 1200, H_mm: 1000 },
+		quickControls: {
+			W_mm: { get_value: function () { return ""; } },
+			H_mm: { get_value: function () { return "1000"; } },
+		},
+		qty: 1,
+		color: "",
+	};
+	const snap = logic.snapshot_from_state(emptyState, ["W_mm", "H_mm"]);
+	assert(!("W_mm" in snap.size), "ô rộng đang rỗng thì snapshot ⛔ được chứa W_mm cũ");
+	assert.strictEqual(snap.size.H_mm, "1000");
+	// Control chưa dựng thì vẫn rơi về quickValues.
+	const noCtrlState = {
+		quickValues: { W_mm: 1200 }, quickControls: {}, qty: 1, color: "",
+	};
+	assert.strictEqual(logic.snapshot_from_state(noCtrlState, ["W_mm"]).size.W_mm, "1200");
+});
+
+// ── E: nhãn màu đọc được ────────────────────────────────────────────────
+test("E: màu nhôm hiện tên đọc được kèm mã, thiếu tên thì rơi về mã", function () {
+	const names = { WHITE: "Trắng", DARK: "Đen" };
+	assert.strictEqual(logic.color_display_label("WHITE", names), "Trắng (WHITE)");
+	assert.strictEqual(logic.color_display_label("GRAY", names), "GRAY");
+	assert.strictEqual(logic.color_display_label("", names), "");
+	assert.strictEqual(logic.color_display_label("Trắng", { "Trắng": "Trắng" }), "Trắng");
+});
+
+// ── D: tiêu đề khu vực Nhập / xuất Excel ────────────────────────────────
+if (!global.frappe.utils) global.frappe.utils = {};
+if (!global.frappe.utils.escape_html) {
+	global.frappe.utils.escape_html = function (text) {
+		return String(text === null || text === undefined ? "" : text)
+			.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+			.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+	};
+}
+global.alumglass.excel_io = global.alumglass.excel_io || {};
+const EXCEL_JS = path.join(__dirname, "..", "..", "public", "js", "excel_io.js");
+vm.runInThisContext(fs.readFileSync(EXCEL_JS, "utf8"), { filename: EXCEL_JS });
+test("D: excel_io.build_toolbar_html hiện tiêu đề Nhập / xuất Excel", function () {
+	const html = global.alumglass.excel_io.build_toolbar_html({});
+	assert(html.indexOf("Nhập / xuất Excel") !== -1, html);
+	const html2 = global.alumglass.excel_io.build_toolbar_html({ title: "Biến mở rộng" });
+	assert(html2.indexOf("Nhập / xuất Excel") !== -1, html2);
+	assert(html2.indexOf("Biến mở rộng") !== -1, html2);
+});
+
+console.log("");
+console.log("TOTAL: " + (passed + failed.length) + "  PASS: " + passed + "  FAIL: " + failed.length);
+if (failed.length) {
+	console.log("FAILED: " + failed.join(" | "));
+	process.exit(1);
+}

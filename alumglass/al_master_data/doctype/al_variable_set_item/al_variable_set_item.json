@@ -22,17 +22,17 @@
    "fieldname": "variable",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Variable",
+   "label": "Biến",
    "options": "AL Variable Library",
    "reqd": 1
   },
   {
-   "description": "Tự động từ Variable Library",
+   "description": "Tự động lấy từ Thư viện biến.",
    "fetch_from": "variable.var_label",
    "fieldname": "var_label",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Label",
+   "label": "Tên biến",
    "read_only": 1
   },
   {
@@ -40,45 +40,45 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Tự động từ Variable Library",
+   "description": "Tự động lấy từ Thư viện biến.",
    "fetch_from": "variable.var_type",
    "fieldname": "var_type",
    "fieldtype": "Data",
-   "label": "Type",
+   "label": "Kiểu dữ liệu",
    "read_only": 1
   },
   {
    "fieldname": "link_doctype",
    "fieldtype": "Data",
-   "label": "Link Doctype",
+   "label": "Bảng dữ liệu liên kết",
    "read_only": 1,
    "fetch_from": "variable.link_doctype",
-   "description": "Tự động từ Variable Library — quyết định ô giá trị hiển thị kiểu chọn bản ghi"
+   "description": "Tự động lấy từ Thư viện biến — quyết định ô giá trị hiển thị kiểu chọn bản ghi."
   },
   {
    "fieldname": "select_options",
    "fieldtype": "Small Text",
-   "label": "Select Options",
+   "label": "Danh sách lựa chọn",
    "read_only": 1,
    "fetch_from": "variable.select_options",
-   "description": "Tự động từ Variable Library — quyết định danh sách chọn của ô giá trị"
+   "description": "Tự động lấy từ Thư viện biến — quyết định danh sách chọn của ô giá trị."
   },
   {
-   "description": "Ghi đè default từ Variable Library nếu cần",
+   "description": "Ghi đè giá trị mặc định từ Thư viện biến nếu cần.",
    "fieldname": "default_value",
    "fieldtype": "Data",
-   "label": "Default Value (override)"
+   "label": "Giá trị mặc định (ghi đè)"
   },
   {
    "fieldname": "sort_order",
    "fieldtype": "Int",
-   "label": "Sort Order"
+   "label": "Thứ tự"
   },
   {
    "default": "0",
    "fieldname": "is_required",
    "fieldtype": "Check",
-   "label": "Required?"
+   "label": "Bắt buộc?"
   }
  ],
  "grid_page_length": 50,

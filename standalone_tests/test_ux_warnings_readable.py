@@ -178,13 +178,12 @@ def test_canh_bao_nhan_trung_ten_bien_khong_lo_ten_bien():
 
 
 def test_canh_bao_global_nhan_rong_khong_lo_ten_bien():
-    """Nhánh GLOBAL (biểu thức nâng cao bị bỏ qua) cũng ⛔ phơi tên biến."""
+    """Nhánh GLOBAL chọn thừa dòng nguồn cũng ⛔ phơi tên biến."""
     message = _run_row_warning(
-        _rule_row(label="", scope="GLOBAL"),
-        expr="items.nep_doc.glass_thick")
+        _rule_row(label="", scope="GLOBAL"), row_slug="nep_doc")
     assert "dữ liệu quy tắc đọc" in message, message
     assert VAR not in message, message
-    assert "biểu thức" in message and "bị bỏ qua" in message, message
+    assert "không cần chọn dòng lấy dữ liệu" in message, message
 
 
 def test_canh_bao_giu_nhan_that_khi_co():

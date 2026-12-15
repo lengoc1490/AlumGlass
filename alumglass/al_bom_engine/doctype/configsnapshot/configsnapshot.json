@@ -22,29 +22,29 @@
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin cơ bản"
   },
   {
    "fieldname": "snapshot_id",
    "fieldtype": "Data",
-   "label": "Snapshot ID",
+   "label": "Mã bản chụp",
    "unique": 1,
    "in_list_view": 1
   },
   {
    "fieldname": "fb_snapshot_id",
    "fieldtype": "Data",
-   "label": "FB Snapshot ID"
+   "label": "Mã bản chụp công thức"
   },
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "References"
+   "label": "Tham chiếu"
   },
   {
    "fieldname": "bom_version",
    "fieldtype": "Link",
-   "label": "BOM Version",
+   "label": "Phiên bản BOM",
    "in_list_view": 1,
    "options": "AL BOM Version"
   },
@@ -55,32 +55,32 @@
   {
    "fieldname": "rule_version_ids",
    "fieldtype": "JSON",
-   "label": "Rule Version IDs"
+   "label": "Mã phiên bản quy tắc"
   },
   {
    "fieldname": "quotation_item_name",
    "fieldtype": "Data",
-   "label": "Quotation Item Name"
+   "label": "Dòng báo giá"
   },
   {
    "fieldname": "calculation_timestamp",
    "fieldtype": "Datetime",
-   "label": "Calculation Timestamp"
+   "label": "Thời điểm tính"
   },
   {
    "fieldname": "section_2",
    "fieldtype": "Section Break",
-   "label": "Results"
+   "label": "Kết quả"
   },
   {
    "fieldname": "inputs_json",
    "fieldtype": "JSON",
-   "label": "Inputs (JSON)"
+   "label": "Đầu vào"
   },
   {
    "fieldname": "result_json",
    "fieldtype": "JSON",
-   "label": "Result (JSON)"
+   "label": "Kết quả"
   }
  ],
  "grid_page_length": 50,

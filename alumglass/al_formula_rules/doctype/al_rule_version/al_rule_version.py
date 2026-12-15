@@ -9,8 +9,11 @@
 
     Đã xác minh: **không có mã nào tạo bản ghi `AL Rule Version`** — không
     `validate`/`on_update` của `AL Rule`, không hook, không scheduler, không
-    API nào ghi version. Vì vậy `AL Rule.current_version` sẽ luôn trống.
-    Đây là chỗ GIỮ CHỖ cho versioning thật ở chặng sau.
+    API nào ghi version. Vì vậy field `current_version` trên `AL Rule` (đã bỏ
+    2026-12-15) không bao giờ có giá trị. DocType này vẫn được GIỮ vì patch
+    migrate lịch sử (`v1_0.migrate_rules_to_al_rule`) và workflow
+    "AL Rule Version Workflow" còn tham chiếu tới nó — là chỗ GIỮ CHỖ cho
+    versioning thật ở chặng sau.
 
     ⛔ Được tuyên bố là "đã có version" cho tới khi mã tạo bản ghi tồn tại.
 """

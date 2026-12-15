@@ -148,11 +148,8 @@
         glass_thick: "total_thick_mm",
         total_thick_mm: "glass_thick",
     };
-    // Cột mà ENGINE thật sự đọc được cho `rule_input_expr`
-    // (`bom_orchestrator._resolve_rule_input_for_item` chỉ đọc
-    // `glass_data[slug]` — độ dày/loại kính; `row_literals` KHÔNG có
-    // width/height/qty). Mời người dùng chọn "Rộng" ⇒ engine đọc ra 0 ÂM THẦM
-    // ⇒ dòng không ra mã — đúng loại lỗi im lặng phải chặn từ giao diện.
+    // Cột dữ liệu kính engine đọc được ở bước chọn mã (độ dày/loại kính của
+    // dòng kính). Mời "Rộng"/"Cao" cho biến kính ⇒ engine đọc ra 0 ÂM THẦM.
     var RULE_INPUT_ALLOWED_FIELDS = ["total_thick_mm", "glass_thick", "glass_type"];
     var GROUP_ITEM = "Dòng trong BOM";
     var GROUP_VARIABLE = "Biến của chứng từ";
@@ -1553,10 +1550,8 @@
     }
 
     /**
-     * Option cho ô `rule_input_expr` — CHỈ thứ engine đọc được:
-     *   dòng kính × {độ dày kính (`total_thick_mm`), loại kính (`glass_type`)}
-     * KHÔNG width/height/qty, KHÔNG biến, KHÔNG dòng không phải kính
-     * (xem `bom_orchestrator._resolve_rule_input_for_item`).
+     * Option nguồn dữ liệu dạng `items.<dòng>.<cột>` (giữ cho tương thích
+     * công cụ nội bộ) — chỉ dòng kính × {độ dày kính, loại kính}.
      */
     function buildRuleInputOptions(items) {
         var out = [];
@@ -1755,7 +1750,7 @@
     }
 
     /**
-     * Cột `rule_input_expr` mà ENGINE đọc được cho dòng kính
+     * Cột dữ liệu kính mà ENGINE đọc được cho dòng kính
      * (`glass_data[slug]` — xem `bom_orchestrator` dựng `glass_data`).
      * Rộng hơn allowlist của ô chọn (3 cột) vì dữ liệu cũ có thể dùng
      * `max_area_m2`/`glass_name`/`glass_type_name` — vẫn chạy đúng.
@@ -1772,9 +1767,9 @@
     }
 
     /**
-     * Kiểm 1 giá trị `rule_input_expr` có phải NGUỒN DỮ LIỆU engine đọc được
-     * hay không. Trả `{ok, message}` — message là câu người-đọc-được nêu việc
-     * cần làm (dùng cho ô nhập tay của hộp chọn).
+     * Kiểm 1 giá trị `items.<dòng>.<cột>` có phải nguồn dữ liệu engine đọc
+     * được hay không. Trả `{ok, message}` — message là câu người-đọc-được nêu
+     * việc cần làm.
      */
     function validateRuleInput(expr, items) {
         var text = trim(expr);
@@ -3329,118 +3324,6 @@
         if (!isBlank(state.input)) run(state.input);
     }
 
-    // ── 10. Hộp thoại "Chọn dữ liệu tra" ─────────────────────────────
-    /**
-     * Chọn `items.<slug>.<field>` từ danh sách có nhãn người đọc, ghi vào
-     * field cấu hình của dòng (mặc định `rule_input_expr`).
-     */
-    function openInputPicker(opts) {
-        opts = opts || {};
-        var frm = opts.frm;
-        var table = opts.child_table;
-        var cdn = opts.cdn;
-        var fieldname = opts.fieldname || "rule_input_expr";
-        if (!frm || !table || !cdn) return;
-        if (!_hasFrappe() || !frappe.ui || !frappe.ui.Dialog) return;
-
-        var items = _itemsOf(frm, table);
-        // CHỈ dòng kính × độ dày/loại kính — engine không đọc width/height/qty
-        // (chọn "Rộng" sẽ ra 0 âm thầm, dòng không có mã).
-        var options = buildRuleInputOptions(items);
-        var state = { value: "", manual: "" };
-        var row = _gridRow(frm, table, cdn);
-        var current = row && row.doc ? String(row.doc[fieldname] || "") : "";
-        // Alias `glass_thick` ↔ `total_thick_mm`: công thức cũ (tên cũ) phải
-        // khớp option tên chuẩn, ⛔ rơi xuống ô "Nhập tay" kỹ thuật.
-        var currentOption = findEquivalentOption(options, current);
-        if (currentOption) state.value = currentOption.value;
-        else if (current) { state.value = "__manual__"; state.manual = current; }
-
-        var NO_GLASS_MESSAGE = translate(
-            "Bộ này chưa có dòng kính để lấy dữ liệu — chọn kính ở dòng kính trước.");
-
-        var dlg = new frappe.ui.Dialog({
-            title: translate("Chọn dữ liệu đem tra"),
-            size: "large",
-            fields: [{ fieldtype: "HTML", fieldname: "picker_body" }],
-            primary_action_label: translate("Dùng dữ liệu này"),
-            primary_action: function () {
-                // Đọc lại DOM: người dùng có thể đổi ô chọn rồi bấm ngay, chưa
-                // kịp phát `change` (state khi đó còn giá trị cũ).
-                var $value = $w.find("select[data-role='value']");
-                if ($value.length) state.value = String($value.val() || "");
-                var $manual = $w.find("input[data-role='manual']");
-                if ($manual.length) state.manual = String($manual.val() || "");
-                if (!options.length) {
-                    frappe.show_alert({ message: NO_GLASS_MESSAGE, indicator: "orange" }, 4);
-                    return;
-                }
-                var value = state.value === "__manual__"
-                    ? trim(state.manual) : trim(state.value);
-                var check = validateRuleInput(value, items);
-                if (!check.ok) {
-                    frappe.show_alert({ message: check.message, indicator: "orange" }, 4);
-                    return;
-                }
-                insertFormula({
-                    frm: frm,
-                    child_table: table,
-                    cdn: cdn,
-                    fieldname: fieldname,
-                    value: value,
-                    toast: translate("Đã chọn dữ liệu tra"),
-                });
-                if (typeof opts.on_applied === "function") opts.on_applied(value);
-                dlg.hide();
-            },
-        });
-        dlg.show();
-        var $w = dlg.fields_dict.picker_body.$wrapper;
-
-        function html() {
-            var out = '<div style="font-size:13px;color:#475569;margin-bottom:8px;">'
-                + escapeHtml(translate("Chọn nguồn dữ liệu mà quy tắc sẽ đọc — quy tắc chỉ đọc được độ dày kính hoặc loại kính của DÒNG KÍNH."))
-                + "</div>";
-            if (!options.length) {
-                out += '<div style="font-size:12px;color:#b45309;padding:6px 8px;'
-                    + 'border:1px dashed #fcd34d;border-radius:6px;margin-bottom:8px;">'
-                    + escapeHtml(NO_GLASS_MESSAGE) + "</div>";
-                return out;
-            }
-            out += '<div class="form-group"><select class="form-control input-sm" data-role="value">'
-                + _optgroupsHtml(options, state.value, translate("— Chọn dữ liệu —"))
-                + '<option value="__manual__"' + (state.value === "__manual__" ? " selected" : "")
-                + ">" + escapeHtml(translate("Nhập tay (nguồn dữ liệu)")) + "</option></select></div>";
-            if (state.value === "__manual__") {
-                out += '<div class="form-group"><input type="text" class="form-control input-sm" '
-                    + 'data-role="manual" value="' + escapeHtml(state.manual) + '" '
-                    + 'placeholder="' + escapeHtml(translate("Nguồn dữ liệu: items.<dòng>.<cột> — ví dụ items.kinh_tren.glass_thick")) + '"></div>'
-                    + '<div style="font-size:11px;color:#64748b;">'
-                    + escapeHtml(translate("Chỉ nhận độ dày kính (total_thick_mm / glass_thick) hoặc loại kính (glass_type) của dòng kính."))
-                    + "</div>";
-            }
-            return out;
-        }
-
-        function bind() {
-            $w.off(".alrule");
-            $w.on("change.alrule", "select[data-role='value']", function () {
-                state.value = String($(this).val() || "");
-                rerender();
-            });
-            $w.on("input.alrule", "input[data-role='manual']", function () {
-                state.manual = String($(this).val() || "");
-            });
-        }
-
-        function rerender() {
-            $w.html(html());
-            bind();
-        }
-
-        rerender();
-    }
-
     // ── 10b. Hộp thoại "Chọn dòng lấy dữ liệu" (chặng 3) ──────────────
     /**
      * Quy tắc khai biến THEO DÒNG ⇒ dòng BOM chỉ chọn DÒNG NGUỒN (ghi slug
@@ -3720,7 +3603,6 @@
         rowFieldWrapper: rowFieldWrapper,
         openInsert: openInsert,
         openRulePreview: openRulePreview,
-        openInputPicker: openInputPicker,
         openRuleRowPicker: openRuleRowPicker,
     };
 

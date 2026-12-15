@@ -18,25 +18,25 @@
   {
    "fieldname": "change_type",
    "fieldtype": "Select",
-   "label": "Change Type",
+   "label": "Loại thay đổi",
    "in_list_view": 1,
    "options": "Added\nModified\nRemoved"
   },
   {
    "fieldname": "field_name",
    "fieldtype": "Data",
-   "label": "Field Name",
+   "label": "Ô thay đổi",
    "in_list_view": 1
   },
   {
    "fieldname": "old_value",
    "fieldtype": "Small Text",
-   "label": "Old Value"
+   "label": "Giá trị cũ"
   },
   {
    "fieldname": "new_value",
    "fieldtype": "Small Text",
-   "label": "New Value"
+   "label": "Giá trị mới"
   },
   {
    "fieldname": "column_0",
@@ -45,18 +45,18 @@
   {
    "fieldname": "changed_by",
    "fieldtype": "Link",
-   "label": "Changed By",
+   "label": "Người thay đổi",
    "options": "User"
   },
   {
    "fieldname": "changed_on",
    "fieldtype": "Datetime",
-   "label": "Changed On"
+   "label": "Thời điểm thay đổi"
   },
   {
    "fieldname": "reason",
    "fieldtype": "Small Text",
-   "label": "Reason"
+   "label": "Lý do"
   }
  ],
  "grid_page_length": 50,

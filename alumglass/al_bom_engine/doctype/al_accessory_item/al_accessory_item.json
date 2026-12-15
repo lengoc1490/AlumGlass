@@ -26,7 +26,7 @@
    "fieldname": "slug",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Slug",
+   "label": "Mã dòng",
    "options": "AL Slug Library",
    "reqd": 1
   },
@@ -34,56 +34,56 @@
    "fieldname": "item_code",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Item Code",
+   "label": "Mã hàng",
    "options": "Item",
    "reqd": 1
   },
   {
-   "description": "S\u1ed1 l\u01b0\u1ee3ng c\u1ed1 \u0111\u1ecbnh. B\u1ecf qua n\u1ebfu c\u00f3 qty_formula",
+   "description": "Số lượng cố định. Bỏ qua nếu có công thức số lượng.",
    "fieldname": "qty",
    "fieldtype": "Float",
    "in_list_view": 1,
-   "label": "Qty (fixed)"
+   "label": "Số lượng cố định"
   },
   {
-   "description": "C\u00f4ng th\u1ee9c t\u00ednh s\u1ed1 l\u01b0\u1ee3ng. VD: roundup(H_mm/700,0)*n_panel. D\u00f9ng bi\u1ebfn t\u1eeb Variable Set.",
+   "description": "Công thức tính số lượng, ví dụ roundup(H_mm/700,0)*n_panel. Dùng biến trong Bộ biến.",
    "fieldname": "qty_formula",
    "fieldtype": "Small Text",
-   "label": "Qty Formula"
+   "label": "Công thức số lượng"
   },
   {
    "fieldname": "qty_formula_helper_html",
    "fieldtype": "HTML"
   },
   {
-   "description": "V6 P10: b\u1ecf tr\u1ed1ng = m\u1eb7c \u0111\u1ecbnh COUNT (h\u00e0nh vi c\u0169, kh\u00f4ng hardcode \u00e9p bu\u1ed9c n\u1eefa).",
+   "description": "Để trống = hệ thống dùng cách tính đếm mặc định.",
    "fieldname": "calc_pattern",
    "fieldtype": "Link",
-   "label": "Calc Pattern",
+   "label": "Phương pháp tính số lượng",
    "options": "AL Quantity Calc Method"
   },
   {
-   "description": "V6 P10: b\u1ecf tr\u1ed1ng = m\u1eb7c \u0111\u1ecbnh VL_PK (h\u00e0nh vi c\u0169, kh\u00f4ng hardcode \u00e9p bu\u1ed9c n\u1eefa).",
+   "description": "Để trống = dùng nhóm chi phí mặc định của phụ kiện.",
    "fieldname": "cost_bucket",
    "fieldtype": "Link",
-   "label": "Cost Bucket",
+   "label": "Nhóm chi phí",
    "options": "AL Cost Bucket"
   },
   {
    "fieldname": "unit_price",
    "fieldtype": "Currency",
-   "label": "Unit Price"
+   "label": "Đơn giá"
   },
   {
    "fieldname": "section_color",
    "fieldtype": "Section Break",
-   "label": "Color & Metadata"
+   "label": "Màu & thông tin thêm"
   },
   {
-   "description": "Mau dai dien MAC DINH (tuy chon). De trong = phu kien nay LUON dung 1 mau co dinh, khong hien selector chon mau. Neu chon -> tham gia nhom 'Mau sac theo vi tri'.",
+   "description": "Màu đại diện mặc định (tuỳ chọn). Để trống = phụ kiện này luôn dùng một màu cố định và không hiện ô chọn màu. Chọn một màu đại diện (màu có tích “Màu đại diện” trong Chuẩn màu) = phụ kiện tham gia nhóm “Màu sắc theo vị trí”.",
    "fieldname": "default_color",
    "fieldtype": "Link",
-   "label": "Default Color",
+   "label": "Màu đại diện mặc định",
    "options": "AL Color Standard"
   },
   {
@@ -94,19 +94,19 @@
    "default": "NM",
    "fieldname": "supplier_location",
    "fieldtype": "Select",
-   "label": "Noi cap vat tu",
+   "label": "Nơi cấp vật tư",
    "options": "\nCT\nNM",
-   "description": "Nơi cấp phụ kiện: CT - Công trình; NM - Nhà máy"
+   "description": "Nơi cấp phụ kiện: CT — Công trình; NM — Nhà máy."
   },
   {
    "fieldname": "install_position",
    "fieldtype": "Data",
-   "label": "Vi tri lap dat"
+   "label": "Vị trí lắp đặt"
   },
   {
    "fieldname": "note",
    "fieldtype": "Small Text",
-   "label": "Ghi chu"
+   "label": "Ghi chú"
   }
  ],
  "grid_page_length": 50,

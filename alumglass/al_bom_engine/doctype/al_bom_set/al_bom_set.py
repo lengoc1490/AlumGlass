@@ -3,12 +3,37 @@ from frappe.model.document import Document
 
 from alumglass.al_bom_engine.doctype.al_bom_item.al_bom_item import (
     backfill_input_vars, assert_item_rules_hop_le, FORMULA_FIELDS,
-    CONDITION_FORMULA_FIELDS, ENGINE_SYNTHETIC_FIELDS)
+    ENGINE_SYNTHETIC_FIELDS)
 from alumglass.al_bom_engine.formula_validate import (
     build_known_names, check_formula_fields, load_rule_meta, lookup_rule_codes,
-    row_reference_label, validate_lookup_rule_codes, validate_rule_input_expr)
+    row_reference_label, validate_lookup_rule_codes)
 from alumglass.al_formula_rules import rule_engine
 from alumglass.al_formula_rules import rule_input
+
+#: Nhãn tiếng Việt dự phòng của các ô công thức trên dòng BOM (khi không đọc
+#: được metadata) — để câu cảnh báo không phơi tên ô kỹ thuật.
+_FORMULA_FIELD_LABELS = {
+    "width": "Công thức rộng",
+    "height": "Công thức cao",
+    "qty": "Công thức số lượng",
+    "show_condition": "Điều kiện hiện dòng",
+}
+
+
+def _formula_field_label(fieldname):
+    """Nhãn người đọc của ô công thức trên dòng BOM (fallback tiếng Việt)."""
+    try:
+        meta = frappe.get_meta("AL Bom Item")
+        for df in (getattr(meta, "fields", None) or []):
+            name = df.get("fieldname") if isinstance(df, dict) else getattr(df, "fieldname", None)
+            if name != fieldname:
+                continue
+            label = df.get("label") if isinstance(df, dict) else getattr(df, "label", None)
+            if label and str(label).strip():
+                return str(label).strip()
+    except Exception:
+        pass
+    return _FORMULA_FIELD_LABELS.get(fieldname, "ô công thức")
 
 
 def _rule_input_known_fields():
@@ -42,7 +67,7 @@ def _cross_row_known_fields():
       1. `FORMULA_FIELDS` — field công thức tham gia DAG cross-row.
       2. Row literal đang bật trong `AL Variable Library` (group_label Row Literals)
          (`weight_per_unit`, `unit_price`, `glass_thick`, `glass_type`,
-         `scrap_pct`, `calc_pattern`...) — đọc từ DỮ LIỆU qua
+         `calc_pattern`...) — đọc từ DỮ LIỆU qua
          `_rule_input_known_fields`, ⛔ KHÔNG hardcode tên ở đây. Rỗng
          (site chưa migrate / thiếu helper) ⇒ bỏ qua nguồn này.
       3. `ENGINE_SYNTHETIC_FIELDS` — `unit_qty`/`total_qty`/`line_total` do
@@ -81,15 +106,14 @@ class ALBomSet(Document):
         # chỗ duy nhất người dùng thật sự bấm Lưu.
         assert_item_rules_hop_le(self.items)
         self._validate_child_formulas()
-        # Cảnh báo (không chặn) tham chiếu chéo dòng trong rule_input_expr —
-        # vùng "gõ được nhưng chưa từng được kiểm" (xem docstring hàm).
-        self._warn_rule_input_expr()
         # Cảnh báo (không chặn) mã quy tắc literal trong CÔNG THỨC qty —
         # `lookup_rule('MÃ', …)` gõ sai/rule tắt/rule sai loại trước đây chỉ
         # cho ra 0 âm thầm lúc tính giá.
         self._warn_lookup_rule_codes()
-        # Chặng 3: quy tắc tra theo dữ liệu TỪNG DÒNG mà dòng chưa chọn
-        # "Lấy từ dòng" (và cũng không có biểu thức cũ) ⇒ dòng mất mã.
+        # Quy tắc tra theo dữ liệu TỪNG DÒNG: cảnh báo khi dòng chưa chọn
+        # dòng nguồn / dòng nguồn không đọc được biến / quy tắc chưa khai
+        # "Tra theo" ⇒ dòng mất mã. Không chặn lưu vì dữ liệu cũ có thể đang
+        # ở trạng thái này (engine đã có cảnh báo riêng lúc tính giá).
         self._warn_rule_input_row()
         # Đ4: biến THEO DÒNG dùng trần trong công thức — validator cho qua
         # nhưng runtime B4 không có tên trần ⇒ 0 âm thầm. Cảnh báo, ⛔ chặn.
@@ -107,8 +131,8 @@ class ALBomSet(Document):
                 seen.append(item.slug)
         # Accessory items validated in AL Accessory Set, not here
 
-    # ── V6 P10: validate công thức width/height/qty/show_condition/
-    #    item_condition_formula của toàn bộ dòng — chặn NGAY khi save Bom Set
+    # ── V6 P10: validate công thức width/height/qty/show_condition của toàn
+    #    bộ dòng — chặn NGAY khi save Bom Set
     #    thay vì để lộ lỗi lúc chạy BOM thật cho khách hàng. Doctype này
     #    CHƯA có lớp chặn client nào validate cú pháp/biến (chỉ có
     #    autocomplete gõ dễ hơn) → server PHẢI throw cứng (xem
@@ -133,9 +157,6 @@ class ALBomSet(Document):
         for item in self.items:
             errs = check_formula_fields(
                 item, FORMULA_FIELDS, known_names, allow_cross_row=True)
-            if item.item_selection_mode == "Formula":
-                errs += check_formula_fields(
-                    item, CONDITION_FORMULA_FIELDS, known_names, allow_cross_row=True)
             if errs:
                 all_errors.append(row_reference_label(item) + ": " + "; ".join(errs))
         if all_errors:
@@ -163,63 +184,27 @@ class ALBomSet(Document):
             return
 
         warnings = []
-        fields = tuple(FORMULA_FIELDS) + tuple(CONDITION_FORMULA_FIELDS)
+        fields = tuple(FORMULA_FIELDS)
         for item in self.items or []:
             for fieldname in fields:
                 formula = item.get(fieldname) or ""
                 for name in rule_input.find_bare_row_variables(formula, labels):
                     warnings.append(
-                        "Dòng '%s', ô '%s': biến theo dòng '%s' đang dùng "
-                        "trần. Dữ liệu theo dòng chỉ đọc được ở dạng "
-                        "items.<dòng>.<cột> — dùng trần sẽ ra 0."
-                        % (item.slug or item.idx, fieldname, labels[name]))
+                        "%s, ô «%s»: biến theo dòng «%s» đang dùng trần. "
+                        "Dữ liệu theo dòng chỉ đọc được khi gọi qua đúng dòng "
+                        "trong bộ — dùng trần sẽ ra 0."
+                        % (row_reference_label(item),
+                           _formula_field_label(fieldname), labels[name]))
         if warnings:
             frappe.msgprint(
                 "Công thức dùng biến theo dòng không đúng dạng:\n"
                 + "\n".join(warnings),
                 title="Cảnh báo công thức", indicator="orange")
 
-    def _warn_rule_input_expr(self):
-        """Cảnh báo (KHÔNG throw) `items.<slug>.<field>` trong rule_input_expr.
-
-        `rule_input_expr` KHÔNG đi qua FormulaValidator (không phải biểu thức
-        toán học) — engine chỉ parse bằng regex rồi tra row_literals/
-        glass_data của dòng đích. Trước đây gõ sai slug/field vẫn save được và
-        engine trả 0 ÂM THẦM. Nay hiện cảnh báo cam để người cấu hình sửa,
-        nhưng vẫn KHÔNG chặn — nhiều Bom Set đang chạy có thể đang ở trạng
-        thái này, chặn cứng sẽ khoá dữ liệu cũ (spec: warn, not throw).
-        Danh sách field hợp lệ lấy từ row literal trong `AL Variable Library`
-        (xem `_rule_input_known_fields`) — KHÔNG hardcode ở đây.
-        """
-        if not self.items:
-            return
-        slugs = {i.slug for i in self.items if i.slug}
-        # Danh sách field đọc từ AL Variable Library (xem _rule_input_known_fields).
-        # Rỗng ⇒ None = chỉ kiểm slug, không cảnh báo field (tránh cảnh báo oan).
-        known_fields = _rule_input_known_fields() or None
-        warnings = []
-        for item in self.items:
-            # Engine CHỈ đọc rule_input_expr khi dòng chọn mã theo Rule
-            # (item_selection_mode == "Rule") — các dòng khác cảnh báo là nhiễu.
-            if item.item_selection_mode != "Rule":
-                continue
-            errs = validate_rule_input_expr(
-                getattr(item, "rule_input_expr", ""), slugs, known_fields)
-            if errs:
-                warnings.append(
-                    f"Dòng '{item.slug or item.idx}': " + "; ".join(errs))
-        if warnings:
-            frappe.msgprint(
-                "Tham chiếu trong Rule Input có thể cho kết quả 0:\n"
-                + "\n".join(warnings),
-                title="AL Bom Set — Cảnh báo Rule Input",
-                indicator="orange",
-            )
-
     def _warn_lookup_rule_codes(self):
         """Cảnh báo (KHÔNG throw) mã quy tắc literal trong công thức `qty`.
 
-        Cùng mức với `_warn_rule_input_expr`: gõ mã bằng trí nhớ
+        Gõ mã bằng trí nhớ
         (`lookup_rule('MÃ', …)`) mà mã sai / quy tắc đang tắt / quy tắc trả
         mã vật tư dùng trong công thức số ⇒ lúc tính giá chỉ ra 0 ÂM THẦM.
         Một `frappe.msgprint` cho cả lần lưu (đọc metadata 1 query).
@@ -249,17 +234,20 @@ class ALBomSet(Document):
             )
 
     def _warn_rule_input_row(self):
-        """Cảnh báo (KHÔNG throw) dòng chọn mã thiếu nguồn dữ liệu tra.
+        """Cảnh báo (KHÔNG throw) cấu hình nguồn dữ liệu của dòng Rule.
 
-        Chặng 3 (§7.1 + §7.6): quy tắc khai biến theo DÒNG
-        (`input_scope = ROW`) thì mỗi dòng BOM phải chỉ **dòng lấy dữ liệu**
-        (`rule_input_row`). Ô đó ẨN trên form — câu cảnh báo phải chỉ nút
-        NHÌN THẤY được (**Chọn dòng lấy dữ liệu**), ⛔ nhắc tên field kỹ thuật.
-        Thiếu nguồn (và cũng không còn biểu thức cũ) ⇒ engine không có đầu
-        vào, dòng hàng mất mã ÂM THẦM.
+        Mô hình mới chỉ có một cách khai: quy tắc khai `input_variable` +
+        `input_scope` (ROW/GLOBAL); dòng BOM chọn `rule_input_row` khi ROW.
+        Các tình huống mất mã âm thầm nếu để nguyên:
+          - quy tắc chưa khai "Tra theo" dữ liệu nào;
+          - ROW nhưng chưa chọn dòng nguồn, hoặc dòng nguồn không còn trong
+            bộ, hoặc dòng nguồn không mang biến đó (độ dày/loại kính cần dòng
+            kính);
+          - GLOBAL mà vẫn chọn dòng nguồn (ô thừa, dễ gây hiểu nhầm).
 
-        Cùng mức với `_warn_rule_input_expr`: chỉ `frappe.msgprint`, ⛔ chặn
-        lưu — nhiều Bom Set đang chạy có thể đang ở trạng thái này.
+        Chỉ `frappe.msgprint` (cảnh báo cam) — dữ liệu cũ đang chạy có thể rơi
+        vào các trạng thái này; chặn lưu sẽ khoá cấu hình cũ. Engine vẫn có
+        cảnh báo riêng lúc tính giá và câu trả lời nêu việc cần làm.
         """
         if not self.items:
             return
@@ -274,55 +262,93 @@ class ALBomSet(Document):
         if rule_meta is None:
             # Không đọc được bảng quy tắc ⇒ ⛔ cảnh báo oan.
             return
+        rows_by_slug = {
+            str(item.get("slug") or "").strip(): item
+            for item in self.items if item.get("slug")
+        }
+        glass_categories = self._glass_category_codes(rows_by_slug.values())
         warnings = []
         for item in rule_items:
             rule = rule_meta.get(item.get("item_rule")) or {}
             var = (rule.get("input_variable") or "").strip()
-            if not var:
-                # Quy tắc CHƯA khai "Tra theo" ⇒ biểu thức cũ vẫn là đường
-                # chạy thật, ⛔ cảnh báo "bị bỏ qua".
-                continue
-            scope = (rule.get("input_scope") or "").strip().upper()
-            row_slug = str(item.get("rule_input_row") or "").strip()
-            expr = str(item.get("rule_input_expr") or "").strip()
-            # Nhãn người-đọc của dữ liệu đem tra. ⛔ Lấy tên biến kỹ thuật
-            # (`var`) làm nhãn — câu cảnh báo sẽ phơi `total_thick_mm` ra
-            # người dùng. Rỗng / trùng đúng tên biến ⇒ câu chung.
             label = rule_engine.rule_input_label(rule)
             rule_name = (rule.get("rule_name") or "").strip()
             rule_label = ('"%s"' % rule_name) if rule_name else "quy tắc đã chọn"
+            row_slug = str(item.get("rule_input_row") or "").strip()
+            scope = (rule.get("input_scope") or "").strip().upper()
+            if not var:
+                warnings.append(
+                    "%s: quy tắc %s chưa khai tra theo dữ liệu nào — dòng này "
+                    "sẽ không có mã vật tư, thành tiền chưa đúng. Mở quy tắc "
+                    "và chọn ô 'Tra theo' (hoặc chọn quy tắc khác)."
+                    % (row_reference_label(item), rule_label))
+                continue
             if scope == "ROW":
-                if not row_slug and not expr:
+                if not row_slug:
                     warnings.append(
                         "%s: quy tắc %s tra theo %s của từng dòng nhưng chưa "
                         "chọn dòng lấy dữ liệu — dòng này sẽ không có mã vật "
-                        "tư, thành tiền chưa đúng. Bấm <b>Chọn dòng lấy dữ "
-                        "liệu</b> rồi chọn dòng chứa dữ liệu (vd Kính trên)."
+                        "tư, thành tiền chưa đúng. Chọn dòng chứa dữ liệu ở "
+                        "ô <b>Lấy dữ liệu từ dòng</b>."
                         % (row_reference_label(item), rule_label, label))
-                elif row_slug and expr:
-                    # Đã chọn dòng ⇒ engine đọc dòng đó; biểu thức nâng cao
-                    # KHÔNG còn được dùng — nói rõ để ⛔ ai sửa nhầm chỗ.
+                    continue
+                source = rows_by_slug.get(row_slug)
+                if source is None:
                     warnings.append(
-                        "%s: quy tắc %s đã khai tra theo %s nên biểu thức "
-                        "nâng cao của dòng này đang bị bỏ qua — xoá biểu thức "
-                        "trong mục Nâng cao (hoặc bỏ chọn dòng lấy dữ liệu "
-                        "nếu muốn dùng biểu thức)."
-                        % (row_reference_label(item), rule_label, label))
-            elif expr:
-                # GLOBAL: engine đọc thông số của lượt tính, ⛔ đọc biểu thức
-                # nâng cao của dòng ⇒ biểu thức đang bị bỏ qua.
+                        "%s: quy tắc %s lấy dữ liệu từ một dòng không còn "
+                        "trong bộ này — chọn lại dòng ở ô <b>Lấy dữ liệu từ "
+                        "dòng</b>." % (row_reference_label(item), rule_label))
+                    continue
+                if not rule_input.is_row_variable_resolvable(var):
+                    warnings.append(
+                        "%s: quy tắc %s tra theo %s nhưng dữ liệu này không "
+                        "đọc được ở bước chọn mã — dòng này sẽ không có mã vật "
+                        "tư. Chọn biến khác trong quy tắc (ví dụ độ dày hoặc "
+                        "loại kính)." % (row_reference_label(item), rule_label,
+                                        label))
+                    continue
+                if (var in rule_input.GLASS_VALUE_FIELDS
+                        and glass_categories is not None
+                        and (source.get("category") or "")
+                        not in glass_categories):
+                    source_label = (source.get("line_name")
+                                    or source.get("slug") or "dòng đã chọn")
+                    warnings.append(
+                        "%s: quy tắc %s tra theo %s nhưng dòng '%s' không "
+                        "phải dòng kính nên không có dữ liệu này — chọn dòng "
+                        "kính ở ô <b>Lấy dữ liệu từ dòng</b>."
+                        % (row_reference_label(item), rule_label, label,
+                           source_label))
+            elif row_slug:
                 warnings.append(
-                    "%s: quy tắc %s tự lấy %s của lượt tính nên biểu thức "
-                    "nâng cao của dòng này đang bị bỏ qua — xoá biểu thức "
-                    "trong mục Nâng cao cho khỏi nhầm."
+                    "%s: quy tắc %s tự lấy %s khi tính nên không cần chọn "
+                    "dòng lấy dữ liệu — bỏ trống ô <b>Lấy dữ liệu từ dòng</b> "
+                    "cho khỏi nhầm."
                     % (row_reference_label(item), rule_label, label))
         if warnings:
             frappe.msgprint(
-                "Dòng chọn mã thiếu nguồn dữ liệu tra:\n"
+                "Dòng chọn mã cần kiểm tra nguồn dữ liệu tra:\n"
                 + "\n".join(warnings),
                 title="AL Bom Set — Cảnh báo dữ liệu tra",
                 indicator="orange",
             )
+
+    @staticmethod
+    def _glass_category_codes(rows):
+        """Mã category kính của các dòng (1 query); None khi không đọc được.
+
+        Đọc qua `fetch_glass_category_codes` (cùng nguồn với engine) để nhận
+        biết dòng nguồn có phải dòng kính không — ⛔ hardcode tên category.
+        """
+        codes = {row.get("category") for row in rows if row.get("category")}
+        if not codes:
+            return set()
+        try:
+            from alumglass.al_bom_engine.glass_group_resolver import (
+                fetch_glass_category_codes)
+            return fetch_glass_category_codes(codes)
+        except Exception:  # noqa: BLE001 — thiếu dữ liệu thì bỏ qua cảnh báo
+            return None
 
 
 @frappe.whitelist()

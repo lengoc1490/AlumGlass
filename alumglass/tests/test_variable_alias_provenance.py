@@ -217,9 +217,8 @@ class TestFieldProvenance(unittest.TestCase):
         self.assertEqual(
             self.fp.describe_source("max_area_m2"),
             "AL Glass Master.max_area_m2")
-        self.assertEqual(
-            self.fp.describe_source("scrap_pct"),
-            "AL Material Category.default_scrap_pct")
+        # `scrap_pct` đã bỏ khỏi engine/AL Material Category ⇒ không còn nguồn.
+        self.assertEqual(self.fp.describe_source("scrap_pct"), "")
         self.assertEqual(
             self.fp.describe_source("unit_price"),
             "Item Price.price_list_rate")
@@ -386,16 +385,25 @@ class TestRuleInputAlias(unittest.TestCase):
     def tearDownClass(cls):
         cls._stub.__exit__(None, None, None)
 
+    @staticmethod
+    def _rule_cfg(variable):
+        return {"input_variable": variable, "input_scope": "ROW",
+                "input_label": "Độ dày kính"}
+
     def test_both_names_same_value_same_item(self):
         orch = self.BomOrchestrator("QI-TEST")
+        orch._rule_input_cfg = {
+            "RULE-TOTAL": self._rule_cfg("total_thick_mm"),
+            "RULE-OLD": self._rule_cfg("glass_thick"),
+        }
         glass_data = {"kinh_tren": {
             "total_thick_mm": 8,
             "glass_thick": 8,          # alias cũ — cùng giá trị
             "glass_type": "Temper",
             "max_area_m2": 6.6,
         }}
-        item_new = {"rule_input_expr": "items.kinh_tren.total_thick_mm"}
-        item_old = {"rule_input_expr": "items.kinh_tren.glass_thick"}
+        item_new = {"item_rule": "RULE-TOTAL", "rule_input_row": "kinh_tren"}
+        item_old = {"item_rule": "RULE-OLD", "rule_input_row": "kinh_tren"}
         self.assertEqual(
             orch._resolve_rule_input_for_item(item_new, glass_data), 8)
         self.assertEqual(
@@ -403,18 +411,20 @@ class TestRuleInputAlias(unittest.TestCase):
 
     def test_max_area_resolves(self):
         orch = self.BomOrchestrator("QI-TEST")
+        orch._rule_input_cfg = {"RULE-MAX": self._rule_cfg("max_area_m2")}
         glass_data = {"kinh_tren": {
             "total_thick_mm": 8, "glass_thick": 8, "max_area_m2": 6.6}}
-        item = {"rule_input_expr": "items.kinh_tren.max_area_m2"}
+        item = {"item_rule": "RULE-MAX", "rule_input_row": "kinh_tren"}
         self.assertEqual(
             orch._resolve_rule_input_for_item(item, glass_data), 6.6)
 
     def test_fallback_to_row_literals(self):
         """Không truyền glass_data → đọc row_literals (đã có alias)."""
         orch = self.BomOrchestrator("QI-TEST")
+        orch._rule_input_cfg = {"RULE-TOTAL": self._rule_cfg("total_thick_mm")}
         orch.row_literals = {
             "kinh_tren": {"total_thick_mm": 10, "glass_thick": 10}}
-        item = {"rule_input_expr": "items.kinh_tren.total_thick_mm"}
+        item = {"item_rule": "RULE-TOTAL", "rule_input_row": "kinh_tren"}
         self.assertEqual(orch._resolve_rule_input_for_item(item), 10)
 
 

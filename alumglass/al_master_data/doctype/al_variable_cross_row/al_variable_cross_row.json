@@ -15,26 +15,26 @@
  ],
  "fields": [
   {
-   "description": "Fieldname của child table trên doctype mẹ. VD: items",
+   "description": "Tên ô bảng con trên bảng dữ liệu cha (ví dụ bảng dòng vật tư của bộ BOM). Không điền tên bảng dữ liệu con.",
    "fieldname": "table_field",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Child table",
+   "label": "Bảng con",
    "reqd": 1
   },
   {
    "default": "slug",
-   "description": "Field dùng làm khoá dòng trong công thức. VD: slug",
+   "description": "Ô dùng làm khoá nhận diện dòng trong công thức (thường là mã dòng).",
    "fieldname": "id_field",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Field định danh dòng"
+   "label": "Ô định danh dòng"
   },
   {
-   "description": "Field lấy nhãn hiển thị cho dòng. VD: line_name",
+   "description": "Ô lấy tên hiển thị cho dòng trong gợi ý (thường là tên dòng).",
    "fieldname": "label_field",
    "fieldtype": "Data",
-   "label": "Field nhãn dòng"
+   "label": "Ô nhãn dòng"
   },
   {
    "fieldname": "column_0",
@@ -44,7 +44,8 @@
    "default": "1",
    "fieldname": "include_index_form",
    "fieldtype": "Check",
-   "label": "Sinh thêm dạng items[n]"
+   "label": "Sinh thêm cách gọi theo số thứ tự dòng",
+   "description": "Bật để gợi ý thêm cách gọi dòng theo số thứ tự; cách này chỉ để tra cứu, không dùng trong công thức."
   },
   {
    "default": "1",
@@ -53,10 +54,10 @@
    "label": "Đang dùng"
   },
   {
-   "description": "JSON list các field được gợi ý. VD: [\"width\",\"height\"]. Để trống = mọi field dữ liệu của child table.",
+   "description": "Chỉ gợi ý các ô dữ liệu này của bảng con (ví dụ ô rộng, ô cao). Để trống = cho phép mọi ô dữ liệu của bảng con.",
    "fieldname": "fields",
    "fieldtype": "Small Text",
-   "label": "Danh sách field"
+   "label": "Danh sách ô dữ liệu"
   }
  ],
  "grid_page_length": 50,

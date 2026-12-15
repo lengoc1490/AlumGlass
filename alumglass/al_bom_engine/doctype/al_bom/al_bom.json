@@ -28,12 +28,12 @@
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin cơ bản"
   },
   {
    "fieldname": "bom_code",
    "fieldtype": "Data",
-   "label": "BOM Code",
+   "label": "Mã BOM",
    "reqd": 1,
    "unique": 1,
    "in_list_view": 1,
@@ -42,7 +42,7 @@
   {
    "fieldname": "bom_name",
    "fieldtype": "Data",
-   "label": "BOM Name",
+   "label": "Tên BOM",
    "in_list_view": 1
   },
   {
@@ -52,13 +52,13 @@
   {
    "fieldname": "product_type",
    "fieldtype": "Link",
-   "label": "Product Type",
+   "label": "Loại sản phẩm",
    "options": "AL Product Type"
   },
   {
    "fieldname": "brand",
    "fieldtype": "Link",
-   "label": "Brand",
+   "label": "Nhãn hàng",
    "options": "Brand"
   },
   {
@@ -67,23 +67,23 @@
    "label": "Mã sản phẩm",
    "reqd": 1,
    "options": "Item",
-   "description": "Mã sản phẩm hoàn chỉnh tương ứng với BOM này (Item thuộc Item Group SAN_PHAM). Field tái dùng từ representative_item — KHÔNG tạo field mới."
+   "description": "Mã sản phẩm hoàn chỉnh tương ứng với BOM này (hàng hoá thuộc nhóm sản phẩm)."
   },
   {
    "fieldname": "is_active",
    "fieldtype": "Check",
-   "label": "Is Active?",
+   "label": "Đang dùng?",
    "default": "1"
   },
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "BOM Structure"
+   "label": "Cấu trúc BOM"
   },
   {
    "fieldname": "bom_set",
    "fieldtype": "Link",
-   "label": "BOM Set",
+   "label": "Bộ BOM",
    "reqd": 1,
    "options": "AL Bom Set"
   },
@@ -95,30 +95,30 @@
    "fieldname": "pk_set",
    "fieldtype": "Link",
    "hidden": 1,
-   "label": "Accessory Set (Optional)",
+   "label": "Bộ phụ kiện (tuỳ chọn)",
    "options": "AL Accessory Set"
   },
   {
    "fieldname": "default_cost_template",
    "fieldtype": "Link",
-   "label": "Default Cost Template",
+   "label": "Công thức chi phí mặc định",
    "reqd": 1,
    "options": "AL Cost Template"
   },
   {
    "fieldname": "section_2",
    "fieldtype": "Section Break",
-   "label": "Version Management"
+   "label": "Quản lý phiên bản"
   },
   {
    "fieldname": "current_version",
    "fieldtype": "Link",
-   "label": "Current Version",
+   "label": "Phiên bản hiện tại",
    "options": "AL BOM Version",
    "read_only": 1
   },
   {
-   "description": "Tạo AL BOM Version mới (Draft) từ BOM hiện tại — snapshot BOM Set + Cost Template + Pricing Dimension. Dùng để thay đổi cấu hình mà không phá version Published đang dùng.",
+   "description": "Tạo phiên bản BOM mới (nháp) từ BOM hiện tại — chụp lại bộ BOM, công thức chi phí và chiều tra giá. Dùng để thay đổi cấu hình mà không phá phiên bản đang phát hành.",
    "fieldname": "create_new_version_btn",
    "fieldtype": "Button",
    "label": "Tạo BOM Version mới"
@@ -127,14 +127,14 @@
    "fieldname": "requires_approval_for_new_version",
    "fieldtype": "Check",
    "hidden": 1,
-   "label": "Requires Approval for New Version?",
+   "label": "Cần duyệt khi tạo phiên bản mới?",
    "default": "0"
   },
   {
    "fieldname": "default_installation_team",
    "fieldtype": "Link",
    "hidden": 1,
-   "label": "Default Installation Team",
+   "label": "Tổ đội lắp đặt mặc định",
    "options": "AL Installation Team"
   }
  ],

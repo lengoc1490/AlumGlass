@@ -143,10 +143,12 @@ check("(0a) AL Bom Item / AL Accessory Item đăng ký handler lưới", () => {
     // Đổi công thức ⇒ câu giải thích thường trực phải vẽ lại (⛔ câu cũ).
     assert(typeof REGISTERED["AL Accessory Item"].qty_formula === "function",
         "thiếu handler qty_formula để cập nhật câu giải thích");
-    ["item_rule", "rule_input_row", "rule_input_expr"].forEach((field) => {
+    ["item_rule", "rule_input_row", "item_selection_mode"].forEach((field) => {
         assert(typeof REGISTERED["AL Bom Item"][field] === "function",
             "thiếu handler " + field);
     });
+    assert(REGISTERED["AL Bom Item"].rule_input_expr === undefined,
+        "⛔ còn handler biểu thức cũ rule_input_expr");
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -156,7 +158,7 @@ function testPickRowHint(api) {
     const withOptions = api._al_bom_item_pick_row_hint("Độ dày kính (mm)", true);
     assert(withOptions.indexOf("chưa có mã vật tư") !== -1,
         "phải nói HẬU QUẢ 'chưa có mã vật tư': " + withOptions);
-    assert(withOptions.indexOf("Chọn dòng lấy dữ liệu") !== -1,
+    assert(withOptions.indexOf("Lấy dữ liệu từ dòng") !== -1,
         "phải chỉ việc cần làm: " + withOptions);
     assert(withOptions.indexOf("Độ dày kính (mm)") !== -1, "phải kèm nhãn biến");
 
@@ -185,14 +187,14 @@ function testSourceMissingHint(api) {
         "Kính trên", "Độ dày kính (mm)");
     assert(text.indexOf("Kính trên") !== -1, "phải nêu TÊN dòng nguồn");
     assert(text.indexOf("Độ dày kính (mm)") !== -1, "phải nêu thiếu CÁI GÌ");
-    assert(text.indexOf("Chọn dòng lấy dữ liệu") !== -1, "phải chỉ việc cần làm");
+    assert(text.indexOf("Lấy dữ liệu từ dòng") !== -1, "phải chỉ việc cần làm");
     assert(text.indexOf("không ra mã vật tư") !== -1, "phải nói hậu quả");
     assert(text.indexOf("<b>“Kính trên”</b>") !== -1, "tên dòng phải được làm nổi");
 
     const gone = api._al_bom_item_source_missing_hint("", "Độ dày kính (mm)");
     assert(gone.indexOf("không còn trong bộ này") !== -1,
         "dòng nguồn đã bị xoá ⇒ nói đúng trạng thái: " + gone);
-    assert(gone.indexOf("Chọn dòng lấy dữ liệu") !== -1, "vẫn phải có hành động");
+    assert(gone.indexOf("Lấy dữ liệu từ dòng") !== -1, "vẫn phải có hành động");
 }
 
 check("(1b) dòng nguồn thiếu số liệu — thiếu gì + làm gì", () => {
@@ -245,39 +247,65 @@ check("ĐỐI CHỨNG ÂM — (1c) câu ghép '(<var>)'", () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// (2) Khối "Nâng cao" — biểu thức cũ KHÔNG CÒN HIỆU LỰC
+// (2) Lựa chọn mới trên dòng BOM: Cách chọn mã có nhãn Việt + ô dòng nguồn
+//     lộ rõ, ⛔ biểu thức cũ `rule_input_expr`
 // ═══════════════════════════════════════════════════════════════════════════
-function testAdvancedExpired(api) {
-    const html = api._al_bom_item_advanced_html(
-        helper, "items.kinh_tren.width", false,
-        "Không còn hiệu lực (quy tắc đã khai Tra theo) — dòng lấy dữ liệu từ dòng nguồn phía trên.",
-        true);
-    assert(html.indexOf("Không còn hiệu lực (quy tắc đã khai Tra theo)") !== -1,
-        "thiếu nhãn 'Không còn hiệu lực': " + html);
-    assert(html.indexOf("Biểu thức cũ (chỉ để đối chiếu)") !== -1,
-        "biểu thức cũ phải là read-only đối chiếu");
-    assert(html.indexOf("items.kinh_tren.width") !== -1,
-        "vẫn giữ chuỗi cũ để đối chiếu");
-    assert(html.indexOf("Hiện ô biểu thức") === -1,
-        "⛔ hiện nút sửa ô vô tác dụng");
-    assert(html.indexOf("#b45309") !== -1, "phải tô hổ phách");
+function testModeAndRowOptions(api) {
+    eq(api._al_bom_item_mode_options(), [
+        { value: "Fixed", label: "Mã cố định" },
+        { value: "Rule", label: "Theo quy tắc" },
+    ], "nhãn tiếng Việt cho Cách chọn mã");
 
-    // Đường LEGACY (quy tắc chưa khai Tra theo) vẫn cho sửa như cũ.
-    const legacy = api._al_bom_item_advanced_html(helper, "", false);
-    assert(legacy.indexOf("Không còn hiệu lực") === -1, "legacy ⛔ bị đánh dấu hết hiệu lực");
+    const items = [
+        { slug: "kinh_tren", line_name: "Kính trên", idx: 1 },
+        { slug: "kinh_duoi", line_name: "", idx: 2 },
+        { slug: "kinh_tren", line_name: "Trùng slug", idx: 3 },
+        { slug: "", line_name: "Không mã", idx: 4 },
+    ];
+    const options = api._al_bom_item_row_source_options(items, helper);
+    // Giá trị lưu = slug; nhãn người-đọc, ⛔ slug trần.
+    eq(options.map((o) => o.value), ["", "kinh_tren", "kinh_duoi"]);
+    eq(options[0].label, "— Chọn dòng —");
+    eq(options[1].label, "Kính trên");
+    assert(options[2].label.indexOf("Dòng chưa đặt tên") !== -1,
+        "dòng chưa đặt tên phải có nhãn người đọc: " + options[2].label);
+    assert(options[2].label.indexOf("kinh_duoi") === -1,
+        "⛔ phơi slug kỹ thuật làm nhãn: " + options[2].label);
 }
 
-check("(2a) biểu thức cũ bị khoá + nhãn 'Không còn hiệu lực'", () => {
-    testAdvancedExpired(sandbox);
+check("(2a) Cách chọn mã có nhãn Việt; ô chọn dòng nguồn dùng tên dòng", () => {
+    testModeAndRowOptions(sandbox);
 });
 
-check("ĐỐI CHỨNG ÂM — (2a) vẫn hiện nút 'Hiện ô biểu thức'", () => {
+check("ĐỐI CHỨNG ÂM — (2a) phơi slug làm nhãn dòng nguồn", () => {
     const broken = {
-        _al_bom_item_advanced_html(h, expr, showFieldButton, note, warn) {
-            return sandbox._al_bom_item_advanced_html(h, expr, true, note, warn);
+        _al_bom_item_mode_options() {
+            return [{ value: "Fixed", label: "Fixed" },
+                    { value: "Rule", label: "Rule" }];
+        },
+        _al_bom_item_row_source_options(items) {
+            return [{ value: "", label: "— Chọn dòng —" }].concat(
+                (items || []).map((row) => ({
+                    value: row.slug, label: row.slug,
+                })));
         },
     };
-    mustFail(() => testAdvancedExpired(broken), "để người dùng sửa ô vô tác dụng");
+    mustFail(() => testModeAndRowOptions(broken), "lộ nhãn kỹ thuật");
+});
+
+check("(2b) al_bom_item.js ⛔ còn popup/hàm biểu thức cũ rule_input_expr", () => {
+    const source = require("fs").readFileSync(
+        path.join(__dirname, "..", "..", "public", "js", "al_bom_item.js"), "utf8");
+    assert(source.indexOf("rule_input_expr") === -1,
+        "còn nhắc rule_input_expr trong al_bom_item.js");
+    assert(source.indexOf("paintLegacy") === -1, "còn nhánh vẽ legacy");
+    assert(source.indexOf("_al_bom_item_advanced_html") === -1,
+        "còn khối Nâng cao cũ");
+    assert(source.indexOf("_al_bom_item_pick_input") === -1,
+        "còn popup chọn biểu thức cũ");
+    // Ô `rule_input_row` KHÔNG bị ẩn bằng toggle trong code.
+    assert(source.indexOf('"rule_input_row", false') === -1,
+        "⛔ ẩn ô Lấy dữ liệu từ dòng");
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -433,7 +461,8 @@ check("ĐỐI CHỨNG ÂM — (4a) in giá trị thô, không giới hạn, khô
 check("(4b) khối điều kiện nằm NGAY DƯỚI câu quy tắc ở cả 3 nhánh vẽ", () => {
     const source = require("fs").readFileSync(
         path.join(__dirname, "..", "..", "public", "js", "al_bom_item.js"), "utf8");
-    const names = ["function paintGlobal", "function paintRow", "function paintLegacy"];
+    const names = ["function paintGlobal", "function paintRow",
+        "function paintMissingDeclared"];
     names.forEach((name, index) => {
         const start = source.indexOf(name);
         assert(start !== -1, "thiếu nhánh vẽ " + name);

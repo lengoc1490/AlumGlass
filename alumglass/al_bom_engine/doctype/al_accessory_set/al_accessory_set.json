@@ -18,23 +18,20 @@
   "is_active",
   "variable_profile",
   "section_1",
-  "items",
-  "section_provenance",
-  "cloned_from",
-  "cloned_at"
+  "items"
  ],
  "fields": [
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin cơ bản"
   },
   {
    "fieldname": "set_code",
    "fieldtype": "Data",
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "label": "Set Code",
+   "label": "Mã bộ phụ kiện",
    "reqd": 1,
    "unique": 1
   },
@@ -42,14 +39,14 @@
    "fieldname": "set_name",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Set Name",
+   "label": "Tên bộ phụ kiện",
    "reqd": 1
   },
   {
    "fieldname": "category",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Material Category",
+   "label": "Nhóm vật tư",
    "options": "AL Material Category"
   },
   {
@@ -58,11 +55,11 @@
    "fieldname": "cost_bucket",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Cost Bucket",
+   "label": "Nhóm chi phí",
    "options": "AL Cost Bucket"
   },
   {
-   "description": "Sản phẩm hoàn chỉnh (Item Group SAN_PHAM) tương ứng với bộ phụ kiện này.",
+   "description": "Sản phẩm hoàn chỉnh (nhóm hàng sản phẩm) tương ứng với bộ phụ kiện này.",
    "fieldname": "item_code",
    "fieldtype": "Link",
    "in_list_view": 1,
@@ -76,60 +73,39 @@
   {
    "fieldname": "product_type",
    "fieldtype": "Link",
-   "label": "Product Type",
+   "label": "Loại sản phẩm",
    "options": "AL Product Type"
   },
   {
-   "description": "Tập biến dùng chung cho công thức qty_formula",
+   "description": "Tập biến dùng chung cho công thức tính số lượng của phụ kiện.",
    "fieldname": "variable_set",
    "fieldtype": "Link",
-   "label": "Variable Set",
+   "label": "Bộ biến",
    "options": "AL Variable Set"
   },
   {
    "default": "1",
    "fieldname": "is_active",
    "fieldtype": "Check",
-   "label": "Is Active?"
+   "label": "Đang dùng?"
   },
   {
-   "description": "Bộ lọc danh sách biến gợi ý (autocomplete/validate) cho công thức qty_formula. Để trống = dùng hành vi cũ.",
+   "description": "Bộ lọc danh sách biến gợi ý khi soạn công thức tính số lượng cho phụ kiện. Để trống = dùng hành vi cũ.",
    "fieldname": "variable_profile",
    "fieldtype": "Link",
-   "label": "Variable Profile",
+   "label": "Hồ sơ biến",
    "options": "AL Variable Profile"
   },
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "Items"
+   "label": "Phụ kiện"
   },
   {
    "fieldname": "items",
    "fieldtype": "Table",
-   "label": "Items",
+   "label": "Phụ kiện",
    "options": "AL Accessory Item"
-  },
-  {
-   "fieldname": "section_provenance",
-   "fieldtype": "Section Break",
-   "label": "Nguồn gốc"
-  },
-  {
-   "fieldname": "cloned_from",
-   "fieldtype": "Data",
-   "label": "Được tạo từ",
-   "read_only": 1,
-   "no_copy": 1,
-   "description": "Mã bộ mẫu đã dùng để tạo bộ này. Để trống nếu bộ được tạo tay."
-  },
-  {
-   "fieldname": "cloned_at",
-   "fieldtype": "Datetime",
-   "label": "Tạo lúc",
-   "read_only": 1,
-   "no_copy": 1,
-   "description": "Thời điểm bộ này được tạo từ bộ mẫu."
   }
  ],
  "grid_page_length": 50,

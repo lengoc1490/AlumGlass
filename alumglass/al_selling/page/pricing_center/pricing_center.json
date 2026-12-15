@@ -1,0 +1,32 @@
+{
+ "content": null,
+ "creation": "2026-12-15 09:00:00.000000",
+ "docstatus": 0,
+ "doctype": "Page",
+ "idx": 0,
+ "modified": "2026-12-15 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "AL Selling",
+ "name": "pricing-center",
+ "owner": "Administrator",
+ "page_name": "pricing-center",
+ "roles": [
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "AL BOM Manager"
+  },
+  {
+   "role": "AL Technical Admin"
+  },
+  {
+   "role": "AL Sales User"
+  }
+ ],
+ "script": null,
+ "standard": "Yes",
+ "style": null,
+ "system_page": 0,
+ "title": "Tính giá nhanh"
+}

@@ -19,12 +19,12 @@
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin cơ bản"
   },
   {
    "fieldname": "type_code",
    "fieldtype": "Data",
-   "label": "Type Code",
+   "label": "Mã loại sản phẩm",
    "reqd": 1,
    "unique": 1,
    "in_list_view": 1
@@ -32,23 +32,25 @@
   {
    "fieldname": "type_name",
    "fieldtype": "Data",
-   "label": "Type Name",
+   "label": "Tên loại sản phẩm",
    "in_list_view": 1
   },
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "Default Rates"
+   "label": "Tỷ lệ mặc định"
   },
   {
    "fieldname": "nc_pct",
    "fieldtype": "Float",
-   "label": "NC SX (%)"
+   "label": "NC SX (%)",
+   "description": "Tỷ lệ nhân công sản xuất (%) của loại sản phẩm. Nhập phần trăm nguyên (ví dụ 15 cho 15%); hệ thống tự chia 100 khi dùng trong công thức. Đây là nơi duy nhất khai giá trị theo từng loại sản phẩm — không khai lại trong Thư viện biến."
   },
   {
    "fieldname": "nc_ld_rate",
    "fieldtype": "Float",
-   "label": "NC LD Rate (%)"
+   "label": "NC LĐ (%)",
+   "description": "Tỷ lệ nhân công lắp đặt (%) của loại sản phẩm. Nhập phần trăm nguyên; hệ thống tự chia 100 khi dùng trong công thức."
   },
   {
    "fieldname": "column_0",
@@ -57,13 +59,15 @@
   {
    "fieldname": "profit_margin",
    "fieldtype": "Float",
-   "label": "Profit Margin (%)"
+   "label": "Tỷ lệ lợi nhuận (%)",
+   "description": "Tỷ lệ lợi nhuận (%) của loại sản phẩm. Nhập phần trăm nguyên; hệ thống tự chia 100 khi dùng trong công thức."
   },
   {
    "fieldname": "default_warranty_policy",
    "fieldtype": "Link",
-   "label": "Default Warranty Policy",
-   "options": "AL Warranty Policy"
+   "label": "Chính sách bảo hành mặc định",
+   "options": "AL Warranty Policy",
+   "description": "Chính sách bảo hành mặc định gợi ý cho loại sản phẩm (chọn trong danh sách Chính sách bảo hành). Hiện chưa có quy trình nào đọc ô này — giữ để khai thác khi nối với nghiệp vụ bảo hành."
   }
  ],
  "grid_page_length": 50,

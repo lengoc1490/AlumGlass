@@ -6,6 +6,11 @@
 // bảng con AL Variable Set Item (xem public/js/al_variable_set_item.js):
 //   Select → chọn trong danh sách đã khai · Link → chọn bản ghi của doctype
 //   Float/Int/Currency/Percent → nhập số · Check → đánh dấu · còn lại → chữ.
+//
+// Danh sách lựa chọn Select giờ khai bằng BẢNG CON `select_option_rows`
+// (AL Variable Library Option) — ô `select_options` chỉ là bản text tự đồng
+// bộ khi Lưu. Trên form, `_want` đọc thẳng các dòng con (theo đúng thứ tự
+// sort_order/idx) để ô mặc định đổi ngay khi người dùng thêm/xoá/sửa lựa chọn.
 
 (function () {
     var VALUE_FIELD = "default_value";
@@ -18,16 +23,114 @@
         Data: "Data",
     };
 
+    // BỘ NHÃN CHUẨN dùng chung với hộp thoại Tham số BOM (pricing-center /
+    // quotation_dialog_core) — giá trị LƯU trong DB giữ nguyên enum tiếng Anh
+    // để tương thích dữ liệu và engine; chỉ đổi nhãn hiển thị trên form
+    // (Frappe Select nhận options dạng {value, label}).
+    var VAR_TYPE_OPTIONS = [
+        { value: "Float", label: "Số lẻ" },
+        { value: "Int", label: "Số nguyên" },
+        { value: "Data", label: "Chữ" },
+        { value: "Select", label: "Danh sách chọn" },
+        { value: "Link", label: "Liên kết" },
+        { value: "Check", label: "Có/Không" },
+        { value: "Currency", label: "Tiền tệ" },
+        { value: "Percent", label: "Phần trăm" },
+    ];
+    var VAR_TYPE_LABELS = {};
+    VAR_TYPE_OPTIONS.forEach(function (option) {
+        VAR_TYPE_LABELS[option.value] = option.label;
+    });
+    // Nhãn CŨ còn sót trong dữ liệu/câu chữ — vẫn nhận và quy về bộ chuẩn.
+    var VAR_TYPE_ALIASES = {
+        "Số thập phân": "Float",
+        "Chọn danh sách": "Select",
+        "Liên kết bảng dữ liệu": "Link",
+        "Tiền": "Currency",
+        "Đúng/Sai": "Check",
+    };
+
+    function _t(text) {
+        return (typeof __ === "function") ? __(text) : String(text);
+    }
+
+    function varTypeOptions() {
+        return VAR_TYPE_OPTIONS.map(function (option) {
+            return { value: option.value, label: _t(option.label) };
+        });
+    }
+
+    function varTypeKey(value) {
+        var raw = String(value === null || value === undefined ? "" : value).trim();
+        if (!raw) return "";
+        if (VAR_TYPE_LABELS[raw]) return raw;
+        return VAR_TYPE_ALIASES[raw] || "";
+    }
+
+    function varTypeLabel(value) {
+        var raw = String(value === null || value === undefined ? "" : value).trim();
+        if (!raw) return "";
+        var key = varTypeKey(raw);
+        return _t(key ? VAR_TYPE_LABELS[key] : raw);
+    }
+
+    /** Đổi ô "Kiểu dữ liệu" sang nhãn tiếng Việt; chạy trên refresh. */
+    function _localize_var_types(frm) {
+        if (!frm || typeof frm.set_df_property !== "function") return;
+        var field = frm.fields_dict && frm.fields_dict.var_type;
+        var df = field && field.df;
+        if (!df || String(df.fieldtype || "") !== "Select") return;
+        var options = varTypeOptions();
+        try {
+            if (JSON.stringify(df.options) === JSON.stringify(options)) return;
+        } catch (e) {
+            // so sánh lỗi thì cứ đặt lại
+        }
+        try {
+            frm.set_df_property("var_type", "options", options);
+            if (typeof frm.refresh_field === "function") {
+                frm.refresh_field("var_type");
+            }
+        } catch (e) {
+            // site cũ không nhận mảng options thì giữ nhãn gốc
+        }
+    }
+
+    /** Giá trị các dòng lựa chọn theo đúng thứ tự khai báo (sort_order, rồi idx). */
+    function orderedRowValues(rows) {
+        var indexed = [];
+        (Array.isArray(rows) ? rows : []).forEach(function (row, index) {
+            var value = String((row && row.option_value) || "").trim();
+            if (!value) return;
+            var sort = parseInt((row && row.sort_order) || 0, 10);
+            if (isNaN(sort)) sort = 0;
+            indexed.push({ sort: sort, index: index, value: value });
+        });
+        indexed.sort(function (a, b) {
+            return (a.sort - b.sort) || (a.index - b.index);
+        });
+        return indexed.map(function (item) { return item.value; });
+    }
+
+    /** Text lựa chọn đang có hiệu lực: ưu tiên bảng con, fallback text cũ. */
+    function selectOptionsText(doc) {
+        var rows = doc && doc.select_option_rows;
+        if (Array.isArray(rows) && rows.length) {
+            return orderedRowValues(rows).join("\n");
+        }
+        return String((doc && doc.select_options) || "").trim();
+    }
+
     function _want(doc) {
         var type = String((doc && doc.var_type) || "").trim() || "Data";
         if (type === "Select") {
-            var opts = String(doc.select_options || "").trim();
+            var opts = selectOptionsText(doc);
             // Biến mới chưa khai lựa chọn ⇒ giữ ô chữ, nhưng PHẢI nói vì sao.
             if (!opts) {
                 return {
                     type: "Data",
                     options: "",
-                    hint: __("Kiểu là Chọn danh sách nhưng chưa khai 'Select Options' — ô này tạm là ô chữ tự do. Khai lựa chọn (mỗi dòng một giá trị) để hiện danh sách chọn."),
+                    hint: __("Kiểu là Danh sách chọn nhưng chưa có lựa chọn nào — ô này tạm là ô chữ tự do. Thêm lựa chọn trong bảng \"Lựa chọn\" để hiện danh sách chọn."),
                 };
             }
             return { type: "Select", options: "\n" + opts, hint: "" };
@@ -38,7 +141,7 @@
                 return {
                     type: "Data",
                     options: "",
-                    hint: __("Kiểu là Liên kết nhưng chưa khai 'Link Doctype' — ô này tạm là ô chữ tự do. Khai doctype đích để hiện ô chọn bản ghi."),
+                    hint: __("Kiểu là Liên kết nhưng chưa khai \"Bảng dữ liệu liên kết\" — ô này tạm là ô chữ tự do. Chọn bảng dữ liệu đích để hiện ô chọn bản ghi."),
                 };
             }
             return { type: "Link", options: link, hint: "" };
@@ -90,15 +193,14 @@
 
         var bad = "";
         if (type === "Check" && ["0", "1"].indexOf(value) === -1) {
-            bad = __("Giá trị “{0}” không hợp kiểu Đúng/Sai.", [value]);
+            bad = __("Giá trị “{0}” không hợp kiểu Có/Không.", [value]);
         } else if (
             ["Float", "Int", "Currency", "Percent"].indexOf(type) !== -1
             && isNaN(parseFloat(value))
         ) {
             bad = __("Giá trị “{0}” không phải số.", [value]);
         } else if (type === "Select") {
-            var opts = String((frm.doc && frm.doc.select_options) || "")
-                .split("\n")
+            var opts = selectOptionsText(frm.doc).split("\n")
                 .map(function (item) { return item.trim(); })
                 .filter(function (item) { return item; });
             if (opts.length && opts.indexOf(value) === -1) {
@@ -118,13 +220,38 @@
         }, 7);
     }
 
-    frappe.ui.form.on("AL Variable Library", {
-        refresh: function (frm) { _apply(frm); },
-        var_type: function (frm) {
-            _apply(frm);
-            _guard_value(frm);
-        },
-        select_options: function (frm) { _apply(frm); },
-        link_doctype: function (frm) { _apply(frm); },
-    });
+    if (typeof window !== "undefined") {
+        window.AlumGlassVariableLibrary = {
+            orderedRowValues: orderedRowValues,
+            selectOptionsText: selectOptionsText,
+            varTypeOptions: varTypeOptions,
+            varTypeLabel: varTypeLabel,
+            varTypeKey: varTypeKey,
+            localizeEnums: _localize_var_types,
+            VAR_TYPE_OPTIONS: VAR_TYPE_OPTIONS,
+        };
+    }
+
+    if (typeof frappe !== "undefined" && frappe.ui && frappe.ui.form) {
+        frappe.ui.form.on("AL Variable Library", {
+            refresh: function (frm) {
+                _localize_var_types(frm);
+                _apply(frm);
+            },
+            var_type: function (frm) {
+                _apply(frm);
+                _guard_value(frm);
+            },
+            select_options: function (frm) { _apply(frm); },
+            link_doctype: function (frm) { _apply(frm); },
+        });
+
+        // Đổi bảng lựa chọn ⇒ cập nhật ngay ô giá trị mặc định (chưa cần Lưu).
+        frappe.ui.form.on("AL Variable Library Option", {
+            option_value: function (frm) { _apply(frm); },
+            sort_order: function (frm) { _apply(frm); },
+            select_option_rows_add: function (frm) { _apply(frm); },
+            select_option_rows_remove: function (frm) { _apply(frm); },
+        });
+    }
 })();

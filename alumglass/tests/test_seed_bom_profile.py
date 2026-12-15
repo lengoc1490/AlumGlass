@@ -241,6 +241,22 @@ class TestProfileDefinition(unittest.TestCase):
     def test_default_action_dung_hang_so_rules(self):
         self.assertEqual(self.patch.DEFAULT_ACTION, EXCLUDE_ALL)
 
+    def test_seed_formula_fields_khong_dang_ky_field_da_bo(self):
+        """Seed không đăng ký lại 2 field công thức đã bỏ khỏi AL Bom Item.
+
+        `item_condition_formula` và `rule_input_expr` đã bị gỡ khỏi
+        `AL Bom Item`; patch dọn bản ghi cũ lo phần site đã seed, còn seed
+        mới không được tạo rồi xoá.
+        """
+        fields = {
+            (target, child, fieldname)
+            for target, child, fieldname, _opts, _order
+            in _old_patch_module()._FORMULA_FIELDS
+        }
+        self.assertNotIn(
+            ("AL Bom Set", "items", "item_condition_formula"), fields)
+        self.assertNotIn(("AL Bom Set", "items", "rule_input_expr"), fields)
+
     def test_source_kind_la_don_vi_hop_le(self):
         allowed = _registered_adapter_kinds() | {REFERENCE_KIND}
         for action, kind, ref, group, sort_order in self.patch.RULES:
@@ -283,17 +299,20 @@ class TestProfileDefinition(unittest.TestCase):
         declared = set(json.loads(self.patch.CROSS_ROW[0]["fields"]))
         self.assertTrue(declared <= allowed,
                         "Field engine không tạo: %s" % (declared - allowed))
-        # Và phải phủ đủ: 4 field công thức + 3 synthetic + 7 row literal
+        # Và phải phủ đủ: 3 field giá trị của FORMULA_FIELDS (show_condition
+        # chỉ là biến điều kiện) + 3 synthetic + 7 row literal engine inject
         # (2026-11-20: thêm `total_thick_mm` — tên chuẩn trùng field nguồn — và
-        # `max_area_m2`; `glass_thick` giữ làm alias cũ cho rule đã viết).
+        # `max_area_m2`; `glass_thick` giữ làm alias cũ cho rule đã viết;
+        # 2026-12: bỏ `scrap_pct` — engine không còn literal hao hụt).
         self.assertEqual(declared, {
             "width", "height", "qty",                 # FORMULA_FIELDS
             "unit_qty", "total_qty", "line_total",    # ENGINE_SYNTHETIC_FIELDS
             "unit_price", "weight_per_unit",
             "total_thick_mm", "glass_thick", "glass_type", "max_area_m2",
-            "calc_pattern", "scrap_pct",
+            "calc_pattern",
         })
         self.assertNotIn("show_condition", declared)
+        self.assertNotIn("scrap_pct", declared)
 
     def test_cross_row_cau_hinh(self):
         row = self.patch.CROSS_ROW[0]

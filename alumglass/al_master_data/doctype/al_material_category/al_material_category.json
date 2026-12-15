@@ -20,7 +20,6 @@
   "section_2",
   "has_weight",
   "has_dimensions",
-  "default_scrap_pct",
   "column_2",
   "is_active"
  ],
@@ -28,12 +27,12 @@
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin cơ bản"
   },
   {
    "fieldname": "category_code",
    "fieldtype": "Data",
-   "label": "Category Code",
+   "label": "Mã nhóm vật tư",
    "reqd": 1,
    "unique": 1,
    "in_list_view": 1,
@@ -42,7 +41,7 @@
   {
    "fieldname": "category_name",
    "fieldtype": "Data",
-   "label": "Category Name",
+   "label": "Tên nhóm vật tư",
    "reqd": 1,
    "in_list_view": 1
   },
@@ -53,32 +52,34 @@
   {
    "fieldname": "default_calc_pattern",
    "fieldtype": "Link",
-   "label": "Default Calc Pattern",
+   "label": "Phương pháp tính số lượng mặc định",
    "reqd": 1,
    "options": "AL Quantity Calc Method"
   },
   {
    "fieldname": "default_cost_bucket",
    "fieldtype": "Link",
-   "label": "Default Cost Bucket",
+   "label": "Nhóm chi phí mặc định",
    "options": "AL Cost Bucket"
   },
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "Requirements"
+   "label": "Yêu cầu"
   },
   {
    "fieldname": "requires_item_code",
    "fieldtype": "Check",
-   "label": "Requires Item Code?",
-   "default": "1"
+   "label": "Bắt buộc mã hàng?",
+   "default": "1",
+   "description": "Bật: dòng BOM thuộc nhóm vật tư này phải khai Mã hàng khi Cách chọn mã là Mã cố định. Khi lưu dòng BOM, hệ thống chặn lưu nếu thiếu mã."
   },
   {
    "fieldname": "requires_price_base_item",
    "fieldtype": "Check",
-   "label": "Requires Price Base Item?",
-   "default": "0"
+   "label": "Bắt buộc mã hàng đại diện tra giá?",
+   "default": "0",
+   "description": "Bật: dòng BOM thuộc nhóm này phải chọn Mã hàng đại diện tra giá — nơi gắn bảng giá theo màu, độ dày, xuất xứ. Nếu để trống, hệ thống tra giá theo chính mã vật tư nên có thể mất phụ phí theo màu, xuất xứ, độ dày, bề mặt."
   },
   {
    "fieldname": "column_1",
@@ -87,38 +88,35 @@
   {
    "fieldname": "requires_glass_master",
    "fieldtype": "Check",
-   "label": "Requires Glass Master?",
-   "default": "0"
+   "label": "Là nhóm kính?",
+   "default": "0",
+   "description": "Bật: nhóm này là kính. Hệ thống dùng để nhận diện nhóm kính, nạp nhóm chọn kính theo vị trí trong báo giá và gợi ý cách tính diện tích. Dòng kính vẫn có thể để trống kính mặc định và chọn kính lúc báo giá."
   },
   {
    "fieldname": "requires_ctx_inject_prefix",
    "fieldtype": "Check",
-   "label": "Requires CTX Inject Prefix?",
-   "default": "0"
+   "label": "Yêu cầu tiền tố ngữ cảnh? (cờ cũ)",
+   "default": "0",
+   "description": "Cờ cấu hình cũ, hiện chưa có tác dụng: trước đây bật để buộc dòng BOM thuộc nhóm này khai tiền tố phân biệt dữ liệu theo dòng khi nạp biến vào công thức. Ô khai tiền tố trên dòng BOM đã bị bỏ nên bật hay tắt đều không đổi hành vi lưu và tính giá; giữ lại để tham khảo."
   },
   {
    "fieldname": "section_2",
    "fieldtype": "Section Break",
-   "label": "Properties"
+   "label": "Thuộc tính"
   },
   {
    "fieldname": "has_weight",
    "fieldtype": "Check",
-   "label": "Has Weight (kg/m)?",
-   "default": "0"
+   "label": "Có trọng lượng (kg/m)?",
+   "default": "0",
+   "description": "Bật: vật tư có trọng lượng riêng (kg/m). Hệ thống dùng để gợi ý cách tính theo trọng lượng (chiều dài hoặc diện tích × trọng lượng, thể tích) và hiện cột Trọng lượng trên kết quả tính BOM khi vật tư có khai trọng lượng đơn vị lớn hơn 0."
   },
   {
    "fieldname": "has_dimensions",
    "fieldtype": "Check",
-   "label": "Has Dimensions (WxH)?",
-   "default": "1"
-  },
-  {
-   "fieldname": "default_scrap_pct",
-   "fieldtype": "Float",
-   "label": "Default Scrap %",
-   "default": "0",
-   "description": "% hao hụt mặc định cho loại vật tư này (áp dụng khi tính qty). VD: 3 = 3%. Có thể override trong Bom Item."
+   "label": "Tính theo kích thước rộng × cao?",
+   "default": "1",
+   "description": "Bật: vật tư tính theo kích thước rộng × cao (mm). Khi bật, hệ thống gợi ý cách tính theo diện tích hoặc chiều dài; khi tắt, chỉ gợi ý cách tính đếm (số lượng, bộ)."
   },
   {
    "fieldname": "column_2",
@@ -127,7 +125,7 @@
   {
    "fieldname": "is_active",
    "fieldtype": "Check",
-   "label": "Is Active?",
+   "label": "Đang dùng?",
    "default": "1"
   }
  ],

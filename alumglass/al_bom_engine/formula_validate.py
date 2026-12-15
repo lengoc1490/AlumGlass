@@ -21,12 +21,6 @@ from formula_builder.formula_utils import BASE_FUNCS, FormulaValidator
 from alumglass.al_formula_rules import rule_engine
 from alumglass.al_formula_rules import rule_input
 
-# Regex CHỈ nhận dạng trực tiếp `items.<slug>.<field>` — đúng thứ engine parse
-# bằng regex (bom_orchestrator._resolve_rule_input_for_item). Dạng index
-# `items[0].field` KHÔNG được engine hỗ trợ cho rule_input_expr nên không
-# kiểm ở đây (tránh cảnh báo sai).
-_RULE_INPUT_REF_RE = re.compile(r"items\.([A-Za-z_][\w-]*)\.([A-Za-z_]\w*)")
-
 # Lời gọi `lookup_rule('<MÃ>', …)` với mã dạng LITERAL. Lookahead `[,)]` bắt
 # buộc sau chuỗi mã phải là dấu phẩy hoặc đóng ngoặc — nhờ vậy
 # `lookup_rule('A' + 'B', x)` (nối chuỗi, KHÔNG phải mã literal) bị bỏ qua
@@ -101,58 +95,6 @@ def build_known_names(doctype, docname, cross_row_slugs=None, cross_row_fields=N
                 names.add(f"{slug}__{field}")
 
     return names
-
-
-def validate_rule_input_expr(expr, known_slugs, known_fields=None):
-    """Cảnh báo tham chiếu chéo dòng trong `rule_input_expr` — KHÔNG throw.
-
-    `rule_input_expr` KHÔNG phải biểu thức toán học, nó không đi qua
-    FormulaValidator. Engine chỉ parse nó bằng regex `items.<slug>.<field>`
-    (bom_orchestrator._resolve_rule_input_for_item) rồi tra giá trị trong
-    row_literals/glass_data của dòng đích. Hệ quả:
-      - slug không có trong Bom Set → engine trả 0 ÂM THẦM;
-      - field không được engine nạp (không phải row literal) → cũng 0 âm thầm.
-    Đây là vùng "gõ được nhưng chưa từng được kiểm" ⇒ hàm này trả list[str]
-    cảnh báo để caller `frappe.msgprint`. ⛔ KHÔNG frappe.throw: chặn cứng có
-    thể làm hỏng các Bom Set đang chạy production.
-
-    Args:
-        expr: nội dung rule_input_expr (chuỗi thô, vd
-            "items.kinh_tren.glass_thick").
-        known_slugs: slug hợp lệ của Bom Set hiện tại.
-        known_fields: tên field mà engine có nạp cho 1 dòng (row_literals /
-            glass_data). None = không kiểm field, chỉ kiểm slug.
-
-    Returns:
-        list[str] cảnh báo (rỗng = không phát hiện vấn đề).
-    """
-    expr = (expr or "").strip()
-    if not expr:
-        return []
-
-    refs = _RULE_INPUT_REF_RE.findall(expr)
-    if not refs:
-        # Không có tham chiếu `items.x.y` → engine fallback glass_thick/
-        # glass_type của CHÍNH dòng đó (hành vi hợp lệ) ⇒ không cảnh báo.
-        return []
-
-    slugs = set(known_slugs or [])
-    fields = set(known_fields) if known_fields is not None else None
-
-    warnings = []
-    for slug, field in refs:
-        if slug not in slugs:
-            warnings.append(
-                f"items.{slug}.{field}: không có dòng nào mang slug '{slug}' "
-                f"trong Bom Set này — engine sẽ dùng giá trị 0."
-            )
-            continue
-        if fields is not None and field not in fields:
-            warnings.append(
-                f"items.{slug}.{field}: field '{field}' không được engine nạp "
-                f"cho dòng '{slug}' — engine sẽ dùng giá trị 0."
-            )
-    return warnings
 
 
 def lookup_rule_codes(expr):
@@ -258,7 +200,7 @@ def validate_lookup_rule_codes(expr, expect_result_type="NUMBER",
 
     Mục đích: vùng "gõ mã bằng trí nhớ" trước đây không ai kiểm — gõ sai mã
     thì lúc tính giá chỉ ra 0 âm thầm. Chỉ CẢNH BÁO (caller `frappe.msgprint`)
-    cùng mức với `validate_rule_input_expr`, ⛔ chặn lưu: nhiều BOM đang chạy
+    cùng mức với cảnh báo nguồn dữ liệu tra, ⛔ chặn lưu: nhiều BOM đang chạy
     có thể đang ở trạng thái này.
 
     Câu cảnh báo dùng HTML (`<b>`) vì `frappe.msgprint` render HTML — markdown

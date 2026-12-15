@@ -16,9 +16,11 @@ giá trị theo `result_type`.
     DocType `AL Rule Version` + Workflow "AL Rule Version Workflow" đã được
     tạo (dữ liệu version cũ đã được patch migrate chép sang), nhưng **hiện
     KHÔNG có mã nào tạo bản ghi version MỚI** — không hook/controller/scheduler
-    nào tự sinh bản ghi khi Lưu `AL Rule`; field `current_version` sẽ để
-    trống. Đây là chỗ GIỮ CHỖ để chặng sau gắn versioning thật. ⛔ được tuyên
-    bố là "đã có version" cho tới khi mã đó tồn tại.
+    nào tự sinh bản ghi khi Lưu `AL Rule`. Field `current_version` (luôn trống)
+    đã bị BỎ khỏi `AL Rule` ngày 2026-12-15 để khỏi hiện một ô vô dụng trên
+    form; khi chặng sau gắn versioning thật thì thêm lại field. Đây là chỗ GIỮ
+    CHỖ để chặng sau gắn versioning thật. ⛔ được tuyên bố là "đã có version"
+    cho tới khi mã đó tồn tại.
 """
 
 import frappe

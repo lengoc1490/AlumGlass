@@ -9,15 +9,40 @@ from frappe.model.document import Document
 # FORMULA_FIELDS = field thực sự tham gia DAG cross-row (items.slug.field)
 # — dùng làm cross_row_fields khi build known_names (al_bom_set.py).
 FORMULA_FIELDS = ("width", "height", "qty", "show_condition")
-CONDITION_FORMULA_FIELDS = ("item_condition_formula",)  # chỉ dùng khi mode=Formula
 # Synthetic field engine B3 (bom_orchestrator.b3_build_formulas) LUÔN tạo cho
 # MỌI dòng — đây là HỢP ĐỒNG ENGINE, ⛔ KHÔNG phải cấu hình người dùng có thể
 # tắt (khác row literal: admin tắt dòng trong AL Variable Library thì engine vẫn
 # tạo). Khai ở đây để validate `items.<slug>.<field>` không chặn oan; xem
 # al_bom_set._cross_row_known_fields().
 ENGINE_SYNTHETIC_FIELDS = ("unit_qty", "total_qty", "line_total")
-# rule_input_expr KHÔNG qua FormulaValidator (không phải cú pháp biểu thức
-# toán học) — chỉ parse bằng regex, xem ALBomItem.validate() bên dưới.
+
+
+def _row_display_label(row):
+    """Nhãn dòng người đọc được: tên dòng, thiếu thì mã dòng, cuối cùng là số thứ tự."""
+    for key in ("line_name", "slug", "idx"):
+        try:
+            value = row.get(key)
+        except Exception:
+            value = getattr(row, key, None)
+        text = "" if value is None else str(value).strip()
+        if text:
+            return text
+    return "dòng chưa đặt tên"
+
+
+def _category_display_label(cat_doc, fallback=""):
+    """Tên nhóm vật tư người đọc được, fallback mã nhóm khi chưa đặt tên."""
+    for key in ("category_name", "category_code"):
+        value = getattr(cat_doc, key, None)
+        if value in (None, "") and hasattr(cat_doc, "get"):
+            try:
+                value = cat_doc.get(key)
+            except Exception:
+                value = None
+        text = "" if value is None else str(value).strip()
+        if text:
+            return text
+    return str(fallback or "").strip()
 
 
 def _parse_input_vars(raw):
@@ -102,11 +127,11 @@ def assert_item_rules_hop_le(items):
         row.get("name"): row
         for row in (frappe.get_all(
             "AL Rule", filters={"name": ["in", codes]},
-            fields=["name", "result_type", "rule_name"]) or [])
+            fields=["name", "result_type", "rule_name", "is_active"]) or [])
     }
 
     for item, rule_code in targets:
-        row_label = item.get("slug") or item.get("idx")
+        row_label = _row_display_label(item)
         meta = rule_meta.get(rule_code) or {}
         if not meta:
             frappe.throw(
@@ -118,9 +143,17 @@ def assert_item_rules_hop_le(items):
         if (meta.get("result_type") or "") != "ITEM":
             frappe.throw(
                 f"Dòng '{row_label}': quy tắc \"{rule_label}\" là quy tắc "
-                f"TÍNH GIÁ TRỊ, không chọn được mã vật tư. Mở dòng này → ô "
-                f"Item Rule: chọn quy tắc có Loại kết quả = ITEM; hoặc đổi "
-                f"Item Selection Mode sang Fixed/Formula."
+                f"tính giá trị, không dùng để chọn mã vật tư. Mở dòng này → "
+                f"ô \"Quy tắc chọn mã\": chọn quy tắc có Loại kết quả = "
+                f"Mã vật tư."
+            )
+        active = meta.get("is_active")
+        if active is not None and (active == 0 or str(active).strip().lower()
+                                   in ("0", "false")):
+            frappe.throw(
+                f"Dòng '{row_label}': quy tắc \"{rule_label}\" đang tắt nên "
+                f"không chọn được mã vật tư. Bật lại quy tắc hoặc chọn quy "
+                f"tắc đang dùng."
             )
 
 
@@ -139,13 +172,16 @@ class ALBomItem(Document):
         if not self.category:
             return
         cat = frappe.get_cached_doc("AL Material Category", self.category)
+        row_label = _row_display_label(self)
+        cat_label = _category_display_label(cat, self.category)
 
-        # 1. Item Code bắt buộc khi mode=Fixed
+        # 1. Mã hàng bắt buộc khi mode=Fixed
         if cat.requires_item_code and self.item_selection_mode == "Fixed":
             if not self.item_code:
                 frappe.throw(
-                    f"Dòng '{self.slug or self.idx}': Item Code là bắt buộc "
-                    f"cho category '{self.category}'"
+                    f"Dòng '{row_label}': nhóm vật tư \"{cat_label}\" bắt "
+                    f"buộc có Mã hàng khi Cách chọn mã là Mã cố định — chọn "
+                    f"mã hàng cho dòng này."
                 )
 
         # 2. Price Base Item đại diện để tra giá composite key
@@ -159,12 +195,12 @@ class ALBomItem(Document):
         if cat.requires_price_base_item:
             if not self.price_base_item:
                 frappe.throw(
-                    f"Dòng '{self.slug or self.idx}': Price Base Item là bắt buộc "
-                    f"cho category '{self.category}'. Chọn mã Item đại diện dùng "
-                    f"chung cho dòng nhôm (nơi gắn bảng giá theo màu, xuất xứ, độ "
-                    f"dày, bề mặt) — không phải Item Code của chính dòng này; các "
-                    f"dòng nhôm khác trong bộ thường dùng đúng mã đó. Nếu ô này "
-                    f"đang ẩn, đặt Price Type = 'Item Price' để hiện ô."
+                    f"Dòng '{row_label}': nhóm vật tư \"{cat_label}\" bắt "
+                    f"buộc chọn Mã hàng đại diện tra giá. Chọn mã hàng đại "
+                    f"diện dùng chung cho dòng nhôm (nơi gắn bảng giá theo "
+                    f"màu, xuất xứ, độ dày, bề mặt) — không phải mã hàng của "
+                    f"chính dòng này; các dòng nhôm khác trong bộ thường dùng "
+                    f"đúng mã đó."
                 )
 
         # 3. Glass Master cho dòng KINH — KHÔNG bắt buộc nữa (V6 P11).
@@ -177,54 +213,28 @@ class ALBomItem(Document):
         # An toàn: user KHÔNG chọn trong dialog → glass_thick=0/glass_type=""
         # hiển thị rõ ở kết quả (bắt lỗi được, không âm thầm sai).
 
-        # 4. CTX Inject Prefix
-        if cat.requires_ctx_inject_prefix and not self.ctx_inject_prefix:
-            frappe.throw(
-                f"Dòng '{self.slug or self.idx}': CTX Inject Prefix là bắt buộc"
-            )
-
-        # 5. Qty Formula
+        # 4. Qty Formula
         if not self.qty:
-            frappe.throw(f"Dòng '{self.slug or self.idx}': Qty Formula là bắt buộc")
+            frappe.throw(
+                f"Dòng '{row_label}': Công thức số lượng là bắt buộc — nhập "
+                f"công thức ở ô \"Công thức số lượng\".")
 
-        # 6. Rule Mode validation
+        # 5. Rule Mode validation
         if self.item_selection_mode == "Rule":
             if not self.item_rule:
                 frappe.throw(
-                    f"Dòng '{self.slug or self.idx}': Item Rule là bắt buộc khi mode=Rule"
+                    f"Dòng '{row_label}': Quy tắc chọn mã là bắt buộc khi "
+                    f"Cách chọn mã = Theo quy tắc"
                 )
-            # Chặng 2B — `AL Rule` gộp 2 loại rule; ô Item Rule chỉ dùng được
-            # rule trả MÃ VẬT TƯ (result_type = ITEM). Rule tính giá trị lọt
-            # vào đây thì lúc tính giá dòng hàng mất mã mà ⛔ báo gì — chặn
-            # ngay lúc Lưu, nói rõ tên quy tắc + việc cần làm.
+            # `AL Rule` gộp 2 loại rule; ô Quy tắc chọn mã chỉ dùng được rule
+            # trả MÃ VẬT TƯ (result_type = ITEM) và đang bật. Chặn ngay lúc
+            # Lưu, nói rõ tên quy tắc + việc cần làm.
             #
             # ⚠ Frappe v14 KHÔNG gọi validate() dòng con khi lưu cha ⇒ trên
             # thực tế cổng này chạy ở `ALBomSet.validate()`. Giữ lời gọi ở đây
             # phòng khi Frappe đổi hành vi; cả hai đi qua CÙNG hàm
             # `assert_item_rules_hop_le` để câu chữ ⛔ trôi lệch.
             assert_item_rules_hop_le([self])
-            if not self.rule_input_expr:
-                frappe.throw(
-                    f"Dòng '{self.slug or self.idx}': Rule Input Expression là bắt buộc "
-                    f"khi mode=Rule. VD: items.kinh_tren.glass_thick"
-                )
-            # V6 P10: rule_input_expr KHÔNG qua FormulaValidator (không phải
-            # cú pháp biểu thức toán học — chỉ được bom_orchestrator parse
-            # bằng regex, xem _resolve_rule_input_for_item()) — validate
-            # đúng format ở đây để bắt lỗi gõ sai NGAY khi save.
-            import re
-            if not re.match(r'^items\.[\w-]+\.\w+$', self.rule_input_expr.strip()):
-                frappe.throw(
-                    f"Dòng '{self.slug or self.idx}': Rule Input Expression phải đúng "
-                    f"định dạng 'items.<slug>.<field>' (vd: items.kinh_tren.glass_thick)."
-                )
-
-        if self.item_selection_mode == "Formula":
-            if not self.item_condition_formula:
-                frappe.throw(
-                    f"Dòng '{self.slug or self.idx}': Item Condition Formula là bắt buộc "
-                    f"khi mode=Formula"
-                )
 
     def before_save(self):
         """Tự động fill category & line_name từ Slug Library."""
@@ -245,7 +255,7 @@ def get_slug_info(slug):
     if not slug:
         return {}
     doc = frappe.get_cached_doc("AL Slug Library", slug)
-    return {"category": doc.category, "line_name": doc.label, "group_tag": doc.group_tag}
+    return {"category": doc.category, "line_name": doc.label}
 
 
 @frappe.whitelist()
@@ -258,7 +268,6 @@ def get_category_requirements(category_code):
         "requires_item_code": cat.requires_item_code,
         "requires_price_base_item": cat.requires_price_base_item,
         "requires_glass_master": cat.requires_glass_master,
-        "requires_ctx_inject_prefix": cat.requires_ctx_inject_prefix,
         "has_weight": cat.has_weight,
         "has_dimensions": cat.has_dimensions,
         "default_calc_pattern": cat.default_calc_pattern,

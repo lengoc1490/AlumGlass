@@ -220,8 +220,8 @@ class TestCompositePricingHandler(FrappeTestCase):
 
     Xác nhận:
       - exact_match: WHITE=113000 vs DARK=999000 (composite key trên Item Price).
-      - multiplier_chain: base price × multiplier từ AL Color Standard
-        (WHITE=1.0 → 113000; DARK=1.08 → 122040). Tỉ lệ DARK/WHITE = 1.08.
+      - multiplier_chain: chỉ trả giá dòng gốc, không nhân hệ số theo màu
+        (WHITE và DARK cùng một giá).
       - metadata: batchable=True, supports_cache=True, fingerprint theo
         price_list|material_category.
     """
@@ -326,12 +326,12 @@ class TestCompositePricingHandler(FrappeTestCase):
         result = self._call_handler("exact_match", {"aluminum_color": "NO_SUCH_COLOR"})
         self.assertEqual(result, 0)
 
-    def test_multiplier_chain_white_vs_dark_ratio(self):
-        """multiplier_chain: base price × multiplier AL Color Standard.
+    def test_multiplier_chain_khong_nhan_he_so_mau(self):
+        """multiplier_chain: chỉ trả giá dòng gốc, KHÔNG nhân hệ số ngầm.
 
-        Base price lookup limit 1 không đảm bảo thứ tự khi có nhiều dòng
-        Item Price cùng item_code → chỉ assert TỈ LỆ (DARK/WHITE = 1.08),
-        không phụ thuộc base cụ thể.
+        Đã bỏ `price_multiplier` khỏi AL Color Standard / AL Variable
+        Dimension Mapping — màu WHITE và DARK phải nhận CÙNG một giá gốc,
+        không còn tỉ lệ 1,08 như trước.
         """
         full_vars = {"aluminum_color": "WHITE", "aluminum_origin": "IMPORT",
                      "aluminum_thickness": 20, "aluminum_surface": "POWDER_COATED"}
@@ -339,10 +339,9 @@ class TestCompositePricingHandler(FrappeTestCase):
         full_vars["aluminum_color"] = "DARK"
         dark = float(self._call_handler("multiplier_chain", full_vars))
 
-        self.assertGreater(dark, white,
-                           "DARK multiplier (1.08) phải cho giá > WHITE (1.0).")
-        self.assertAlmostEqual(dark / white, 1.08, places=2,
-                               msg="Tỉ lệ DARK/WHITE phải = 1.08 (AL Color Standard).")
+        self.assertGreater(white, 0)
+        self.assertEqual(white, dark,
+                         "multiplier_chain không được nhân hệ số theo màu nữa.")
 
     def test_handler_registered_batchable(self):
         """Handler đã register trong FB registry với đúng metadata."""

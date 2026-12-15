@@ -48,7 +48,7 @@ FIELD_ALIASES = {
 #:     max_area_m2, glass_name, glass_type_name;
 #:   - `row_literals[slug]`: weight_per_unit, unit_price, calc_pattern,
 #:     total_thick_mm, glass_thick, glass_type, glass_type_name, glass_name,
-#:     max_area_m2, item_code, scrap_pct, has_weight, color,
+#:     max_area_m2, item_code, has_weight, color,
 #:     supplier_location, install_position, cut_angle, note.
 #:
 #: ⚠ `width` / `height` / `qty` / `unit_qty` / `total_qty` / `line_total`
@@ -56,13 +56,21 @@ FIELD_ALIASES = {
 #: chọn mã) ⇒ quy tắc ROW chọn chúng sẽ ra 0 ÂM THẦM. Giữ danh sách này khớp
 #: ĐÚNG nguồn engine đọc — ⛔ suy diễn thêm (mở rộng danh sách mà engine
 #: không nạp chỉ làm cảnh báo im lặng đi, không làm giá trị xuất hiện).
+#: Field chỉ có giá trị khi dòng nguồn LÀ dòng kính và kính của dòng đó đã
+#: được chọn thật (có bản ghi AL Glass Master). Dùng để phân biệt "dòng
+#: không có dữ liệu kính" với "giá trị 0 hợp lệ" ở bước chọn mã.
+GLASS_VALUE_FIELDS = frozenset({
+    "total_thick_mm", "glass_thick", "glass_type", "max_area_m2",
+    "glass_name", "glass_type_name",
+})
+
 ROW_RESOLVABLE_VARIABLES = frozenset({
     # glass_data
     "total_thick_mm", "glass_thick", "glass_type", "max_area_m2",
     "glass_name", "glass_type_name",
     # row_literals
     "weight_per_unit", "unit_price", "calc_pattern", "item_code",
-    "scrap_pct", "has_weight", "color", "supplier_location",
+    "has_weight", "color", "supplier_location",
     "install_position", "cut_angle", "note",
 })
 

@@ -24,22 +24,24 @@
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin cơ bản"
   },
   {
    "fieldname": "dimension_code",
    "fieldtype": "Data",
-   "label": "Dimension Code",
+   "label": "Mã chiều giá",
    "reqd": 1,
    "unique": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "description": "Mã duy nhất của chiều tra giá (ví dụ MAU_SAC cho màu sắc, XUAT_XU cho xuất xứ, DO_DAY cho độ dày, BE_MAT cho bề mặt). Dùng để nhận diện chiều trong cấu hình biến theo chiều và trong bản chụp giá của báo giá."
   },
   {
    "fieldname": "dimension_name",
    "fieldtype": "Data",
-   "label": "Dimension Name",
+   "label": "Tên chiều giá",
    "reqd": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "description": "Tên hiển thị cho người dùng (ví dụ Màu sắc, Xuất xứ, Độ dày, Bề mặt)."
   },
   {
    "fieldname": "column_0",
@@ -48,33 +50,37 @@
   {
    "fieldname": "dimension_type",
    "fieldtype": "Select",
-   "label": "Dimension Type",
+   "label": "Kiểu dữ liệu",
    "reqd": 1,
-   "options": "Link\nSelect\nData\nFloat\nInt"
+   "options": "Link\nSelect\nData\nFloat\nInt",
+   "description": "Kiểu dữ liệu của chiều tra giá: Liên kết (chọn Bảng dữ liệu liên kết), Danh sách chọn (khai Danh sách lựa chọn), hoặc Chữ, Số lẻ, Số nguyên."
   },
   {
    "fieldname": "link_doctype",
    "fieldtype": "Link",
-   "label": "Link Doctype",
+   "label": "Bảng dữ liệu liên kết",
    "options": "DocType",
-   "depends_on": "eval:doc.dimension_type=='Link'"
+   "depends_on": "eval:doc.dimension_type=='Link'",
+   "description": "Bảng dữ liệu đích khi Kiểu dữ liệu là Liên kết (ví dụ Chuẩn màu). Hệ thống dùng để tra tên hiển thị của giá trị trong phần giải thích giá."
   },
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "Options & Config"
+   "label": "Lựa chọn & cấu hình"
   },
   {
    "fieldname": "select_options",
    "fieldtype": "Small Text",
-   "label": "Select Options",
-   "depends_on": "eval:doc.dimension_type=='Select'"
+   "label": "Danh sách lựa chọn",
+   "depends_on": "eval:doc.dimension_type=='Select'",
+   "description": "Danh sách lựa chọn khi Kiểu dữ liệu là Danh sách chọn — mỗi dòng một giá trị."
   },
   {
    "fieldname": "custom_fieldname",
    "fieldtype": "Data",
-   "label": "Custom Fieldname",
-   "read_only": 1
+   "label": "Ô dữ liệu trên bảng giá",
+   "read_only": 1,
+   "description": "Tên ô dữ liệu trên bảng giá dùng để khớp giá trị của chiều này — do hệ thống tự sinh hoặc đồng bộ, chỉ đọc, không sửa tay."
   },
   {
    "fieldname": "column_1",
@@ -83,26 +89,29 @@
   {
    "fieldname": "is_required_for_price",
    "fieldtype": "Check",
-   "label": "Required for Price?",
-   "default": "0"
+   "label": "Bắt buộc khi tra giá?",
+   "default": "0",
+   "description": "Đánh dấu chiều này là bắt buộc phải có giá trị khi tra giá theo nhiều chiều. Hiện cờ được lưu và trả về giao diện; hệ thống chưa chặn khi thiếu theo cờ này."
   },
   {
    "fieldname": "is_active",
    "fieldtype": "Check",
-   "label": "Is Active?",
-   "default": "1"
+   "label": "Đang dùng?",
+   "default": "1",
+   "description": "Tắt để ngừng dùng chiều này cho cấu hình và tra giá mới mà không xoá lịch sử."
   },
   {
    "fieldname": "represents_color",
    "fieldtype": "Check",
-   "label": "Represents Color Dimension?",
+   "label": "Là chiều màu sắc?",
    "default": "0",
-   "description": "B\u1eadt n\u1ebfu dimension n\u00e0y \u0111\u1ea1i di\u1ec7n cho \"m\u00e0u s\u1eafc\" \u2014 engine t\u1ef1 nh\u1eadn di\u1ec7n bi\u1ebfn m\u00e0u theo category (_color_variable_for_category), thay hardcode dimension_code = \"MAU_SAC\"."
+   "description": "Bật nếu chiều này đại diện cho màu sắc — hệ thống dùng để nhận diện biến màu theo nhóm vật tư và lọc nhóm màu trong báo giá, thay cho việc cài cứng theo mã chiều màu."
   },
   {
    "fieldname": "sort_order",
    "fieldtype": "Int",
-   "label": "Sort Order"
+   "label": "Thứ tự",
+   "description": "Thứ tự hiển thị và sắp xếp chiều (số nhỏ trước)."
   }
  ],
  "grid_page_length": 50,

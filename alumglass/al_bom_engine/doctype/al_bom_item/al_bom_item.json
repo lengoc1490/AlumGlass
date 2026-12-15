@@ -18,13 +18,8 @@
   "item_selection_mode",
   "item_code",
   "item_rule",
-  "item_fallback",
-  "item_condition_formula",
-  "column_1",
-  "allow_sales_override",
-  "override_item_group",
-  "allow_substitute",
-  "substitute_item_group",
+  "rule_input_row",
+  "rule_help_html",
   "section_2",
   "width",
   "height",
@@ -34,20 +29,9 @@
   "calc_pattern",
   "input_vars",
   "section_3",
-  "price_type",
   "price_base_item",
-  "price_list",
-  "fixed_price",
-  "column_3",
-  "cut_fee_pct",
   "section_4",
   "default_glass_master",
-  "ctx_inject_prefix",
-  "column_4",
-  "section_5",
-  "rule_input_row",
-  "rule_input_expr",
-  "rule_help_html",
   "section_6",
   "default_color",
   "column_6",
@@ -60,31 +44,34 @@
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin dòng"
   },
   {
+   "description": "Mã dòng trong bộ (duy nhất trong một bộ BOM). Công thức của dòng khác tham chiếu tới dòng này qua mã dòng (ví dụ lấy chiều rộng của dòng kính trên). Đổi mã sẽ làm công thức cũ không tìm thấy dòng.",
    "fieldname": "slug",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Slug",
+   "label": "Mã dòng",
    "options": "AL Slug Library",
    "reqd": 1
   },
   {
+   "description": "Nhóm vật tư lấy theo Danh mục mã dòng; quyết định các quy tắc bắt buộc của dòng (mã vật tư, giá đại diện, kính...).",
    "fieldname": "category",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Material Category",
+   "label": "Nhóm vật tư",
    "options": "AL Material Category",
    "read_only": 1,
    "reqd": 1
   },
   {
+   "description": "Tên dòng người đọc được, tự lấy từ Danh mục mã dòng (ví dụ: Kính trên, Nẹp trên).",
    "fetch_from": "slug.label",
    "fieldname": "line_name",
    "fieldtype": "Data",
    "in_list_view": 1,
-   "label": "Line Name"
+   "label": "Tên dòng"
   },
   {
    "fieldname": "column_0",
@@ -92,19 +79,22 @@
   },
   {
    "default": "1",
+   "description": "Bỏ tích để tạm ẩn dòng khỏi bộ mà không phải xoá cấu hình.",
    "fieldname": "is_active",
    "fieldtype": "Check",
-   "label": "Is Active?"
+   "label": "Đang dùng"
   },
   {
+   "description": "Công thức điều kiện hiện dòng (cú pháp công cụ công thức). Để trống = dòng luôn hiện.",
    "fieldname": "show_condition",
    "fieldtype": "Small Text",
-   "label": "Show Condition (FB formula)"
+   "label": "Điều kiện hiện dòng"
   },
   {
+   "description": "Nhóm chi phí để gom báo cáo (tự lấy theo nhóm vật tư nếu để trống).",
    "fieldname": "cost_bucket",
    "fieldtype": "Link",
-   "label": "Cost Bucket",
+   "label": "Nhóm chi phí",
    "options": "AL Cost Bucket",
    "fetch_from": "category.default_cost_bucket",
    "fetch_if_empty": 1
@@ -112,219 +102,126 @@
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "Item Selection"
+   "label": "Chọn mã vật tư"
   },
   {
+   "default": "Fixed",
+   "description": "Mã cố định: dòng luôn dùng đúng một mã vật tư. Theo quy tắc: hệ thống chọn mã theo quy tắc đã cấu hình dựa trên dữ liệu của lượt tính hoặc của một dòng khác trong bộ (ví dụ độ dày kính).",
    "fieldname": "item_selection_mode",
    "fieldtype": "Select",
-   "label": "Item Selection Mode",
-   "options": "Fixed\nRule\nFormula",
+   "label": "Cách chọn mã",
+   "options": "Fixed\nRule",
    "reqd": 1
   },
   {
    "depends_on": "eval:doc.item_selection_mode=='Fixed'",
+   "description": "Mã hàng dùng cố định cho dòng này.",
    "fieldname": "item_code",
    "fieldtype": "Link",
-   "label": "Item Code",
+   "label": "Mã hàng",
    "options": "Item"
   },
   {
    "depends_on": "eval:doc.item_selection_mode=='Rule'",
-   "description": "Quy tắc hệ thống dùng để chọn mã vật tư cho dòng này khi tính giá. Chỉ quy tắc có Loại kết quả = Mã vật tư mới dùng được.",
+   "description": "Quy tắc chọn mã vật tư (quy tắc có Loại kết quả = Mã vật tư). Quy tắc khai lấy dữ liệu từ dòng nào thì chọn dòng đó ở ô “Lấy dữ liệu từ dòng” bên dưới.",
    "fieldname": "item_rule",
    "fieldtype": "Link",
    "label": "Quy tắc chọn mã",
    "options": "AL Rule"
   },
   {
-   "fieldname": "item_fallback",
-   "fieldtype": "Link",
-   "hidden": 1,
-   "label": "Item Fallback",
-   "options": "Item"
+   "depends_on": "eval:doc.item_selection_mode=='Rule'",
+   "description": "Chỉ dùng khi quy tắc chọn mã khai dữ liệu tra theo dòng (ví dụ lấy độ dày/loại kính của dòng Kính trên). Chọn dòng trong bộ chứa dữ liệu cần tra; để trống nếu quy tắc lấy thông số của lượt tính.",
+   "fieldname": "rule_input_row",
+   "fieldtype": "Select",
+   "label": "Lấy dữ liệu từ dòng"
   },
   {
-   "depends_on": "eval:doc.item_selection_mode=='Formula'",
-   "fieldname": "item_condition_formula",
-   "fieldtype": "Small Text",
-   "label": "Item Condition Formula"
-  },
-  {
-   "fieldname": "column_1",
-   "fieldtype": "Column Break"
-  },
-  {
-   "default": "0",
-   "fieldname": "allow_sales_override",
-   "fieldtype": "Check",
-   "hidden": 1,
-   "label": "Allow Sales Override?"
-  },
-  {
-   "depends_on": "eval:doc.allow_sales_override==1",
-   "fieldname": "override_item_group",
-   "fieldtype": "Link",
-   "hidden": 1,
-   "label": "Override Item Group",
-   "options": "Item Group"
-  },
-  {
-   "default": "0",
-   "fieldname": "allow_substitute",
-   "fieldtype": "Check",
-   "hidden": 1,
-   "label": "Allow Substitute?"
-  },
-  {
-   "depends_on": "eval:doc.allow_substitute==1",
-   "fieldname": "substitute_item_group",
-   "fieldtype": "Link",
-   "hidden": 1,
-   "label": "Substitute Item Group",
-   "options": "Item Group"
+   "depends_on": "eval:doc.item_selection_mode=='Rule'",
+   "description": "Vùng hiển thị câu giải thích quy tắc, điều kiện tra và nút Xem quy tắc / Thử tra.",
+   "fieldname": "rule_help_html",
+   "fieldtype": "HTML"
   },
   {
    "fieldname": "section_2",
    "fieldtype": "Section Break",
-   "label": "Dimensions & Quantity"
+   "label": "Kích thước & số lượng"
   },
   {
-   "description": "Công thức FB. Biến từ Variable Set (W_mm, OFFSET_FRAME...) + cross-row (items.kinh_tren.width)",
+   "description": "Công thức tính chiều rộng, dùng biến của Bộ biến và có thể tham chiếu ô của dòng khác trong cùng bộ.",
    "fieldname": "width",
    "fieldtype": "Small Text",
-   "label": "Width Formula (FB syntax)"
+   "label": "Công thức rộng"
   },
   {
+   "description": "Công thức tính chiều cao (cú pháp công cụ công thức).",
    "fieldname": "height",
    "fieldtype": "Small Text",
-   "label": "Height Formula (FB syntax)"
+   "label": "Công thức cao"
   },
   {
    "fieldname": "column_2",
    "fieldtype": "Column Break"
   },
   {
-   "description": "Công thức FB. VD: 1, 2*n_panel, roundup(H_mm/700,0)*n_panel",
+   "description": "Công thức tính số lượng (cú pháp công cụ công thức), ví dụ 1, 2*n_panel hoặc roundup(H_mm/700,0)*n_panel.",
    "fieldname": "qty",
    "fieldtype": "Small Text",
-   "label": "Qty Formula (FB syntax)",
+   "label": "Công thức số lượng",
    "reqd": 1
   },
   {
+   "description": "Vùng hiển thị nút Chọn công thức để mở hộp chọn cách tính số lượng có sẵn.",
    "fieldname": "qty_helper_html",
    "fieldtype": "HTML"
   },
   {
+   "description": "Cách tính số lượng theo phương pháp có sẵn. Khi chọn, các biến phụ của phương pháp được tự thêm vào ô “Biến phụ”.",
    "fieldname": "calc_pattern",
    "fieldtype": "Link",
-   "label": "Calc Pattern",
+   "label": "Phương pháp tính số lượng",
    "options": "AL Quantity Calc Method"
   },
   {
-   "description": "Biến phụ theo calc_pattern (JSON object). VD: {\"piece_length\": 600, \"spacing\": 1000}. Tự backfill danh sách biến từ pattern khi save.",
+   "description": "Các giá trị biến phụ của phương pháp tính số lượng (do hệ thống quản lý theo phương pháp đã chọn; tự bổ sung tên biến còn thiếu khi lưu).",
    "fieldname": "input_vars",
    "fieldtype": "JSON",
-   "label": "Input Vars (extra)"
+   "label": "Biến phụ"
   },
   {
    "fieldname": "section_3",
    "fieldtype": "Section Break",
-   "label": "Pricing"
+   "label": "Giá đại diện"
   },
   {
-   "default": "Item Price",
-   "fieldname": "price_type",
-   "fieldtype": "Select",
-   "label": "Price Type",
-   "options": "Item Price\nRule\nFixed"
-  },
-  {
-   "depends_on": "eval:doc.price_type=='Item Price'",
+   "description": "Mã hàng đại diện dùng chung cho dòng nhôm để tra bảng giá theo màu, xuất xứ, độ dày, bề mặt — không phải mã hàng của chính dòng này. Các dòng nhôm trong cùng bộ thường dùng đúng một mã đại diện.",
    "fieldname": "price_base_item",
    "fieldtype": "Link",
-   "label": "Price Base Item",
+   "label": "Mã hàng đại diện tra giá",
    "options": "Item"
-  },
-  {
-   "depends_on": "eval:doc.price_type=='Item Price'",
-   "fieldname": "price_list",
-   "fieldtype": "Link",
-   "label": "Price List",
-   "options": "Price List"
-  },
-  {
-   "depends_on": "eval:doc.price_type=='Fixed'",
-   "fieldname": "fixed_price",
-   "fieldtype": "Currency",
-   "hidden": 1,
-   "label": "Fixed Price"
-  },
-  {
-   "fieldname": "column_3",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "cut_fee_pct",
-   "fieldtype": "Float",
-   "hidden": 1,
-   "label": "Cut Fee (%)"
   },
   {
    "fieldname": "section_4",
    "fieldtype": "Section Break",
-   "label": "Glass Configuration"
+   "label": "Cấu hình kính"
   },
   {
-   "description": "Mã kính MẶC ĐỊNH (tuỳ chọn — V6 P11). Để trống = user chọn kính theo từng vị trí trong dialog 'Kính theo vị trí' lúc lập báo giá/sản xuất.",
+   "description": "Mã kính mặc định (tuỳ chọn). Để trống = người dùng chọn kính theo từng vị trí trong dialog 'Kính theo vị trí' lúc lập báo giá/sản xuất.",
    "fieldname": "default_glass_master",
    "fieldtype": "Link",
-   "label": "Default Glass Master",
+   "label": "Mã kính mặc định",
    "options": "AL Glass Master"
-  },
-  {
-   "fieldname": "ctx_inject_prefix",
-   "fieldtype": "Data",
-   "label": "CTX Inject Prefix"
-  },
-  {
-   "fieldname": "column_4",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "section_5",
-   "fieldtype": "Section Break",
-   "label": "Rule Configuration"
-  },
-  {
-   "depends_on": "eval:doc.item_selection_mode=='Rule'",
-   "description": "Dòng chứa dữ liệu quy tắc cần — vd dòng kính. Chỉ dùng khi quy tắc khai 'Tra theo' là dữ liệu theo dòng.",
-   "fieldname": "rule_input_row",
-   "fieldtype": "Data",
-   "hidden": 1,
-   "label": "Lấy từ dòng",
-   "read_only": 1
-  },
-  {
-   "depends_on": "eval:doc.item_selection_mode=='Rule'",
-   "fieldname": "rule_input_expr",
-   "fieldtype": "Small Text",
-   "label": "Rule Input Expression"
-  },
-  {
-   "depends_on": "eval:doc.item_selection_mode=='Rule'",
-   "fieldname": "rule_help_html",
-   "fieldtype": "HTML"
   },
   {
    "fieldname": "section_6",
    "fieldtype": "Section Break",
-   "label": "Color & Metadata"
+   "label": "Màu & thông tin thêm"
   },
   {
-   "description": "Mau dai dien MAC DINH (tuy chon). De trong = dong nay LUON dung 1 mau co dinh (VD thanh ke/loi ben trong, khong theo mau cong trinh) - se KHONG hien selector chon mau trong dialog. Neu chon (chi Link duoc ban ghi AL Color Standard co tich 'Mau dai dien') -> dong nay tham gia nhom 'Mau sac theo vi tri', user tu chon mau that theo tung cong trinh luc lap bao gia (giong co che Default Glass Master).",
+   "description": "Màu đại diện mặc định (tuỳ chọn). Để trống = dòng luôn dùng một màu cố định và không hiện ô chọn màu trong hộp thoại. Chọn một màu đại diện (màu có tích “Màu đại diện” trong Chuẩn màu) = dòng tham gia nhóm “Màu sắc theo vị trí”, người dùng chọn màu thật theo từng công trình lúc lập báo giá.",
    "fieldname": "default_color",
    "fieldtype": "Link",
-   "label": "Default Color",
+   "label": "Màu đại diện mặc định",
    "options": "AL Color Standard"
   },
   {
@@ -332,31 +229,35 @@
    "fieldtype": "Column Break"
   },
   {
+   "description": "Ghi chú nơi cung cấp vật tư cho dòng này (hiển thị ở bảng xem trước).",
    "fieldname": "supplier_location",
    "fieldtype": "Data",
-   "label": "Noi cap vat tu"
+   "label": "Nơi cấp vật tư"
   },
   {
+   "description": "Ghi chú vị trí lắp đặt của dòng này (hiển thị ở bảng xem trước).",
    "fieldname": "install_position",
    "fieldtype": "Data",
-   "label": "Vi tri lap dat"
+   "label": "Vị trí lắp đặt"
   },
   {
+   "description": "Ghi chú góc cắt của dòng này (hiển thị ở bảng xem trước).",
    "fieldname": "cut_angle",
    "fieldtype": "Data",
-   "label": "Goc cat"
+   "label": "Góc cắt"
   },
   {
+   "description": "Ghi chú thêm cho dòng vật tư.",
    "fieldname": "note",
    "fieldtype": "Small Text",
-   "label": "Ghi chu"
+   "label": "Ghi chú"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-11-27 00:00:00.000000",
+ "modified": "2026-12-15 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "AL Bom Engine",
  "name": "AL Bom Item",

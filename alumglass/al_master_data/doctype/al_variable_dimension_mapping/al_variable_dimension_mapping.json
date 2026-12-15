@@ -10,28 +10,29 @@
   "pricing_dimension",
   "column_0",
   "material_category",
-  "price_multiplier",
   "is_active"
  ],
  "fields": [
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Mapping"
+   "label": "Ánh xạ"
   },
   {
    "fieldname": "variable_name",
    "fieldtype": "Data",
-   "label": "Variable Name",
+   "label": "Tên biến",
    "reqd": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "description": "Tên biến dùng trong công thức và hộp tham số báo giá (khai ở Thư viện biến, ví dụ aluminum_color). Hệ thống đọc giá trị của biến này để khớp dòng giá theo chiều tương ứng."
   },
   {
    "fieldname": "pricing_dimension",
    "fieldtype": "Link",
-   "label": "Pricing Dimension",
+   "label": "Chiều tra giá",
    "reqd": 1,
-   "options": "AL Pricing Dimension"
+   "options": "AL Pricing Dimension",
+   "description": "Chiều tra giá mà biến này đại diện — quyết định ô dữ liệu trên bảng giá dùng để khớp giá. Muốn thêm chiều mới thì thêm một dòng ánh xạ, không phải sửa mã."
   },
   {
    "fieldname": "column_0",
@@ -40,22 +41,16 @@
   {
    "fieldname": "material_category",
    "fieldtype": "Link",
-   "label": "Material Category",
-   "options": "AL Material Category"
-  },
-  {
-   "fieldname": "price_multiplier",
-   "fieldtype": "Float",
-   "label": "Price Multiplier",
-   "default": "1.0",
-   "description": "Hệ số nhân giá cho dimension này. VD: BE_MAT=ANODIZED → x1.15. Mặc định=1.0 (không đổi). Chỉ dùng khi pricing_mode=multiplier_chain."
+   "label": "Nhóm vật tư",
+   "options": "AL Material Category",
+   "description": "Loại vật tư áp dụng ánh xạ (ví dụ NHOM, KINH). Để trống = áp cho mọi loại vật tư. Hệ thống lọc ánh xạ theo nhóm vật tư của dòng BOM trước khi tra giá."
   },
   {
    "fieldname": "is_active",
    "fieldtype": "Check",
-   "label": "Is Active?",
+   "label": "Đang dùng?",
    "default": "1",
-   "description": "Tắt để ngừng dùng 1 mapping mà không phải xoá record (giữ lịch sử/audit). Mọi truy vấn đọc mapping cần lọc is_active=1."
+   "description": "Tắt để ngừng dùng ánh xạ này mà không phải xoá bản ghi (giữ lịch sử)."
   }
  ],
  "grid_page_length": 50,

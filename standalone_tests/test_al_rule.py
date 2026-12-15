@@ -509,7 +509,6 @@ def _bom_set(items):
     doc._data = {"name": "BOM-THU"}
     doc.items = list(items)
     doc._validate_child_formulas = lambda: None
-    doc._warn_rule_input_expr = lambda: None
     return doc
 
 
@@ -526,14 +525,15 @@ def test_bom_set_chan_dong_tro_rule_tinh_gia():
 
     message = _assert_throws(
         lambda: _bom_set([_bom_item("RULE-GIA")]).validate(),
-        "quy tắc TÍNH GIÁ TRỊ", "Bom Set dòng trỏ rule NUMBER")
+        "quy tắc tính giá trị", "Bom Set dòng trỏ rule NUMBER")
 
     assert "Giá màu" in message, (
         "câu lỗi phải nêu TÊN quy tắc: %s" % message)
     assert "RULE-GIA" not in message, (
         "câu lỗi phơi mã nội bộ: %s" % message)
-    assert "Loại kết quả = ITEM" in message, message
-    assert "Item Selection Mode sang Fixed/Formula" in message, message
+    assert "Loại kết quả = Mã vật tư" in message, message
+    assert "Cách chọn mã sang Mã cố định / Theo quy tắc" not in message, message
+    assert "Formula" not in message, message
 
 
 def test_bom_set_nhan_dong_tro_rule_chon_ma():

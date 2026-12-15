@@ -18,25 +18,19 @@
   "version",
   "is_active",
   "variable_profile",
-  "section_cfg",
-  "formula_fieldnames",
-  "apply_scrap_pct",
   "section_1",
-  "items",
-  "section_provenance",
-  "cloned_from",
-  "cloned_at"
+  "items"
  ],
  "fields": [
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin cơ bản"
   },
   {
    "fieldname": "set_code",
    "fieldtype": "Data",
-   "label": "Set Code",
+   "label": "Mã bộ BOM",
    "reqd": 1,
    "unique": 1,
    "in_list_view": 1,
@@ -45,7 +39,7 @@
   {
    "fieldname": "set_name",
    "fieldtype": "Data",
-   "label": "Set Name",
+   "label": "Tên bộ BOM",
    "reqd": 1,
    "in_list_view": 1
   },
@@ -55,7 +49,7 @@
    "label": "Mã sản phẩm",
    "options": "Item",
    "in_list_view": 1,
-   "description": "Sản phẩm hoàn chỉnh (Item Group SAN_PHAM) tương ứng với Bom Set này. Bom identity = item_code + brand + profile_system."
+   "description": "Sản phẩm hoàn chỉnh (nhóm hàng sản phẩm) tương ứng với bộ BOM này. Bộ BOM được nhận diện theo tổ hợp mã sản phẩm + nhãn hàng + hệ nhôm."
   },
   {
    "fieldname": "column_0",
@@ -64,103 +58,64 @@
   {
    "fieldname": "product_type",
    "fieldtype": "Link",
-   "label": "Product Type",
+   "label": "Loại sản phẩm",
    "options": "AL Product Type"
   },
   {
    "fieldname": "brand",
    "fieldtype": "Link",
-   "label": "Brand",
+   "label": "Nhãn hàng",
    "options": "Brand"
   },
   {
    "fieldname": "profile_system",
    "fieldtype": "Link",
-   "label": "Profile System",
+   "label": "Hệ nhôm",
    "options": "AL Profile System"
   },
   {
    "fieldname": "variable_set",
    "fieldtype": "Link",
-   "label": "Variable Set",
+   "label": "Bộ biến",
    "options": "AL Variable Set",
-   "description": "Tập biến đầu vào cho sản phẩm này. Các biến được dùng trong công thức Bom Item và dialog báo giá."
+   "description": "Tập biến đầu vào cho sản phẩm này. Các biến được dùng trong công thức dòng vật tư và hộp thoại báo giá."
   },
   {
    "fieldname": "default_accessory_set",
    "fieldtype": "Link",
-   "label": "Default Accessory Set",
+   "label": "Bộ phụ kiện mặc định",
    "options": "AL Accessory Set",
-   "description": "Bộ phụ kiện mặc định cho sản phẩm này. Có thể override khi báo giá."
+   "description": "Bộ phụ kiện mặc định cho sản phẩm này. Có thể thay đổi khi báo giá."
   },
   {
    "fieldname": "version",
    "fieldtype": "Data",
-   "label": "Version"
+   "label": "Phiên bản"
   },
   {
    "fieldname": "is_active",
    "fieldtype": "Check",
-   "label": "Is Active?",
+   "label": "Đang dùng?",
    "default": "1"
   },
   {
    "fieldname": "variable_profile",
    "fieldtype": "Link",
-   "label": "Variable Profile",
+   "label": "Hồ sơ biến",
    "options": "AL Variable Profile",
-   "description": "Bộ lọc danh sách biến gợi ý (autocomplete/validate) cho các field công thức của chứng từ này. Để trống = dùng hành vi cũ (toàn bộ các nhóm biến)."
-  },
-  {
-   "fieldname": "section_cfg",
-   "fieldtype": "Section Break",
-   "label": "Engine Configuration"
-  },
-  {
-   "fieldname": "formula_fieldnames",
-   "fieldtype": "Small Text",
-   "label": "Formula Fieldnames",
-   "description": "Không dùng nữa — engine đọc AL Formula Field. Chỉ giữ cho tương thích; bỏ trống."
-  },
-  {
-   "fieldname": "apply_scrap_pct",
-   "fieldtype": "Check",
-   "label": "Áp dụng hao hụt cắt vật tư (Scrap %)?",
-   "default": "0",
-   "description": "2026-09: Bật để total_qty mỗi dòng BOM nhân thêm (1 + AL Material Category.default_scrap_pct/100) — phản ánh hao hụt cắt thật (cắt thanh nhôm từ cây 6m, cắt kính từ tấm jumbo). OPT-IN — mặc định TẮT để không đổi giá các Bom Set đang chạy production; chỉ bật sau khi đã review lại giá bán với kinh doanh, vì đây là thay đổi làm TĂNG giá thành."
+   "description": "Bộ lọc danh sách biến gợi ý khi soạn công thức cho các ô công thức của chứng từ này. Để trống = dùng hành vi cũ (toàn bộ các nhóm biến)."
   },
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "Items"
+   "label": "Dòng vật tư"
   },
   {
    "fieldname": "items",
    "fieldtype": "Table",
-   "label": "Items",
+   "label": "Dòng vật tư",
    "reqd": 1,
    "options": "AL Bom Item"
-  },
-  {
-   "fieldname": "section_provenance",
-   "fieldtype": "Section Break",
-   "label": "Nguồn gốc"
-  },
-  {
-   "fieldname": "cloned_from",
-   "fieldtype": "Data",
-   "label": "Được tạo từ",
-   "read_only": 1,
-   "no_copy": 1,
-   "description": "Mã bộ mẫu đã dùng để tạo bộ này. Để trống nếu bộ được tạo tay."
-  },
-  {
-   "fieldname": "cloned_at",
-   "fieldtype": "Datetime",
-   "label": "Tạo lúc",
-   "read_only": 1,
-   "no_copy": 1,
-   "description": "Thời điểm bộ này được tạo từ bộ mẫu."
   }
  ],
  "grid_page_length": 50,

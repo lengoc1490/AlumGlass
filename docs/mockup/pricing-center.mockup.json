@@ -1,0 +1,1537 @@
+{
+  "spec_version": 1,
+  "title": "Tính giá nhanh — trang pricing_center (AlumGlass)",
+  "description": "Mockup trang «Tính giá nhanh» (desk page pricing_center): một giao diện để chọn sản phẩm, chọn tham số, xem đơn giá/thành tiền, giữ bảng các dòng đang tính giá với tổng tiền và lưu tạo báo giá. Bố cục trang gồm 5 khối theo thứ tự: 1) Sản phẩm đang tính giá (ảnh, sản phẩm, mã cửa, BOM, phiên bản, hãng nhôm, hệ profile, bộ phụ kiện, loại kính); 2) Thanh chọn tham số nhanh (rộng, cao, cao ô kính, số cánh, số lượng, màu nhôm, khối lượng, đơn giá, thành tiền, trạng thái tính giá) kèm nút mở hộp thoại đầy đủ; 3) Bảng dòng đang tính giá; 4) Tổng tiền (tổng số lượng, khối lượng, tiền hàng, VAT, tổng cộng); 5) Thông tin báo giá (khách hàng, ngày, hiệu lực, trạng thái, ghi chú). Nút chính «Lưu & tạo báo giá»; nút «Lưu nháp trang»; nút «Chọn tham số & tính giá» mở hộp thoại cùng 9 vùng như hộp thoại Tham số BOM (bản gọn hơn, vẫn đủ các vùng và tải Excel). GIẢ ĐỊNH & GIỚI HẠN: (a) Owner gọi là page pricing_center trong app nên mockup dựng dạng trang Desk một màn hình bằng DocType mô phỏng «NxPricing Center Sheet» và bảng dòng «NxPricing Center Row» — KHÔNG phải DocType thật; tên DocType chưa kiểm trùng trên site (máy này không gọi được ERP). Bản thật là Desk Page tự vẽ (hoặc DocType riêng nếu BA/DEV chốt), các khối và thứ tự giữ theo mockup. (b) Không nhúng ảnh thật: ô ảnh sản phẩm là mô tả chữ; bản thật vẽ ảnh 64×64. (c) «Lưu & tạo báo giá» là mô phỏng: toast báo đã tạo báo giá nháp và đổi trạng thái báo giá; việc sinh Quotation thật nằm ngoài mockup. Bản thật gọi luồng tạo Quotation (nháp) từ các dòng đang tính. (d) Tổng tiền trong dữ liệu mẫu là số cố định theo 3 dòng mẫu (2 dòng chưa VAT + VAT 10% = 37.523.289 ₫); bản thật tự cộng theo bảng dòng. (e) Hộp thoại tham số dùng cùng dữ liệu biến mẫu như mockup hộp thoại Tham số BOM; hộp thoại thật vẽ động theo Variable Set. (f) Dòng «chưa tính giá» và cờ mô phỏng số dòng chưa tính giá chỉ để minh hoạ chặn tạo báo giá; bản thật xét trạng thái từng dòng.",
+  "style": {
+    "frappe_version": "14",
+    "theme": "nxerp"
+  },
+  "roles": [
+    {
+      "name": "Sales User",
+      "label": "Nhân viên báo giá"
+    },
+    {
+      "name": "Sales Manager",
+      "label": "Quản lý bán hàng"
+    },
+    {
+      "name": "System Manager",
+      "label": "Quản trị hệ thống"
+    }
+  ],
+  "doctypes": [
+    {
+      "name": "NxPricing Center Sheet",
+      "label": "Trang tính giá nhanh — bản mô phỏng",
+      "kind": "new",
+      "module": "AlumGlass",
+      "autoname": "format:ALPG-{YYYY}-{#####}",
+      "is_submittable": 0,
+      "fields": [
+        {
+          "fieldname": "sec_product",
+          "fieldtype": "Section Break",
+          "label": "Sản phẩm đang tính giá"
+        },
+        {
+          "fieldname": "product_image",
+          "fieldtype": "HTML",
+          "options": "Ảnh sản phẩm 64×64: hiển thị ảnh của sản phẩm theo mã cửa / BOM đang chọn."
+        },
+        {
+          "fieldname": "product_name",
+          "fieldtype": "Data",
+          "label": "Sản phẩm",
+          "default": "Cửa đi 2 cánh mở quay + ô kính cố định"
+        },
+        {
+          "fieldname": "product_code",
+          "fieldtype": "Data",
+          "label": "Mã cửa (mã sản phẩm)",
+          "default": "CUA-DI-2C-55"
+        },
+        {
+          "fieldname": "col_product_1",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "al_bom",
+          "fieldtype": "Link",
+          "label": "BOM",
+          "options": "AL BOM",
+          "default": "BOM-CDMQ-2C"
+        },
+        {
+          "fieldname": "al_bom_version",
+          "fieldtype": "Link",
+          "label": "Phiên bản BOM",
+          "options": "AL BOM Version",
+          "default": "BOM-CDMQ-2C-V1-261115"
+        },
+        {
+          "fieldname": "brand",
+          "fieldtype": "Link",
+          "label": "Hãng nhôm",
+          "options": "Brand",
+          "default": "XINGFA"
+        },
+        {
+          "fieldname": "col_product_2",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "profile_system",
+          "fieldtype": "Link",
+          "label": "Hệ profile",
+          "options": "AL Profile System",
+          "default": "Xingfa hệ 55"
+        },
+        {
+          "fieldname": "accessory_set",
+          "fieldtype": "Link",
+          "label": "Bộ phụ kiện",
+          "options": "AL Accessory Set",
+          "default": "Bộ PK Cửa đi 2 cánh mở quay"
+        },
+        {
+          "fieldname": "glass_master",
+          "fieldtype": "Link",
+          "label": "Loại kính",
+          "options": "AL Glass Master",
+          "default": "Kính Low-E 24mm"
+        },
+        {
+          "fieldname": "sec_params",
+          "fieldtype": "Section Break",
+          "label": "Thanh chọn tham số nhanh"
+        },
+        {
+          "fieldname": "params_hint",
+          "fieldtype": "HTML",
+          "options": "Đổi nhanh các tham số thường dùng; cần đủ biến và từng vị trí kính thì bấm «Chọn tham số & tính giá» để mở hộp thoại đầy đủ."
+        },
+        {
+          "fieldname": "width_mm",
+          "fieldtype": "Float",
+          "label": "Rộng (mm)",
+          "reqd": 1,
+          "default": 2400
+        },
+        {
+          "fieldname": "height_mm",
+          "fieldtype": "Float",
+          "label": "Cao (mm)",
+          "reqd": 1,
+          "default": 2600
+        },
+        {
+          "fieldname": "transom_height_mm",
+          "fieldtype": "Float",
+          "label": "Cao ô kính cố định (mm)",
+          "default": 600
+        },
+        {
+          "fieldname": "col_params_1",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "n_panel",
+          "fieldtype": "Int",
+          "label": "Số cánh",
+          "default": 2
+        },
+        {
+          "fieldname": "qty",
+          "fieldtype": "Float",
+          "label": "Số lượng",
+          "default": 1
+        },
+        {
+          "fieldname": "color_aluminum",
+          "fieldtype": "Link",
+          "label": "Màu nhôm",
+          "options": "AL Color Standard",
+          "default": "Trắng"
+        },
+        {
+          "fieldname": "col_params_2",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "weight_kg",
+          "fieldtype": "Float",
+          "label": "Khối lượng (kg)",
+          "read_only": 1,
+          "default": 146.8,
+          "description": "Hệ thống tính theo cấu hình BOM và kích thước."
+        },
+        {
+          "fieldname": "unit_price",
+          "fieldtype": "Currency",
+          "label": "Đơn giá (đ/bộ)",
+          "read_only": 1,
+          "default": 20652081,
+          "description": "Giá chưa VAT do hệ thống tính theo tham số."
+        },
+        {
+          "fieldname": "line_amount",
+          "fieldtype": "Currency",
+          "label": "Thành tiền (chưa VAT)",
+          "read_only": 1,
+          "default": 20652081
+        },
+        {
+          "fieldname": "calc_status",
+          "fieldtype": "Data",
+          "label": "Trạng thái tính giá",
+          "read_only": 1,
+          "default": "Đã tính giá — chưa lưu báo giá"
+        },
+        {
+          "fieldname": "sec_rows",
+          "fieldtype": "Section Break",
+          "label": "Bảng dòng đang tính giá"
+        },
+        {
+          "fieldname": "rows_hint",
+          "fieldtype": "HTML",
+          "options": "Mỗi dòng là một mã cửa kèm tham số đã chốt. Dòng «Chưa tính giá» hiện lý do và lối xử lý ngay trên dòng."
+        },
+        {
+          "fieldname": "items",
+          "fieldtype": "Table",
+          "label": "Dòng đang tính giá",
+          "options": "NxPricing Center Row"
+        },
+        {
+          "fieldname": "summary_status",
+          "fieldtype": "HTML",
+          "options": "3 dòng · 4 sản phẩm · 0 dòng chưa tính giá · Tổng cộng 37.523.289 ₫."
+        },
+        {
+          "fieldname": "unpriced_rows",
+          "fieldtype": "Int",
+          "label": "Số dòng chưa tính giá",
+          "hidden": 1,
+          "default": 0,
+          "description": "Cờ mô phỏng số dòng chưa tính giá — bản thật tính từ trạng thái các dòng."
+        },
+        {
+          "fieldname": "sec_totals",
+          "fieldtype": "Section Break",
+          "label": "Tổng tiền"
+        },
+        {
+          "fieldname": "total_qty",
+          "fieldtype": "Float",
+          "label": "Tổng số lượng",
+          "read_only": 1,
+          "default": 4
+        },
+        {
+          "fieldname": "total_weight",
+          "fieldtype": "Float",
+          "label": "Tổng khối lượng (kg)",
+          "read_only": 1,
+          "default": 431.3
+        },
+        {
+          "fieldname": "total_amount",
+          "fieldtype": "Currency",
+          "label": "Tổng tiền hàng (chưa VAT)",
+          "read_only": 1,
+          "default": 34112081
+        },
+        {
+          "fieldname": "col_totals_1",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "vat_rate",
+          "fieldtype": "Float",
+          "label": "Thuế VAT (%)",
+          "read_only": 1,
+          "default": 10
+        },
+        {
+          "fieldname": "vat_amount",
+          "fieldtype": "Currency",
+          "label": "VAT",
+          "read_only": 1,
+          "default": 3411208
+        },
+        {
+          "fieldname": "grand_total",
+          "fieldtype": "Currency",
+          "label": "Tổng cộng (đã VAT)",
+          "read_only": 1,
+          "default": 37523289
+        },
+        {
+          "fieldname": "sec_quote",
+          "fieldtype": "Section Break",
+          "label": "Thông tin báo giá"
+        },
+        {
+          "fieldname": "quote_hint",
+          "fieldtype": "HTML",
+          "options": "Lưu trang để giữ bảng dòng đang tính; bấm «Lưu & tạo báo giá» để sinh báo giá nháp cho khách hàng."
+        },
+        {
+          "fieldname": "customer",
+          "fieldtype": "Link",
+          "label": "Khách hàng",
+          "options": "Customer",
+          "reqd": 1,
+          "default": "Công ty TNHH Minh Phát"
+        },
+        {
+          "fieldname": "quote_date",
+          "fieldtype": "Date",
+          "label": "Ngày báo giá",
+          "reqd": 1,
+          "default": "Today"
+        },
+        {
+          "fieldname": "valid_till",
+          "fieldtype": "Date",
+          "label": "Hiệu lực đến",
+          "default": "2027-01-15"
+        },
+        {
+          "fieldname": "col_quote_1",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "quote_status",
+          "fieldtype": "Data",
+          "label": "Trạng thái báo giá",
+          "read_only": 1,
+          "default": "Chưa tạo báo giá"
+        },
+        {
+          "fieldname": "quote_number",
+          "fieldtype": "Data",
+          "label": "Số báo giá dự kiến",
+          "read_only": 1,
+          "default": "Sinh tự động khi tạo báo giá"
+        },
+        {
+          "fieldname": "quote_note",
+          "fieldtype": "Small Text",
+          "label": "Ghi chú trên báo giá",
+          "default": "Giao hàng trong 15 ngày. Bảo hành 24 tháng."
+        }
+      ],
+      "permissions": [
+        {
+          "role": "Sales User",
+          "read": 1,
+          "write": 1,
+          "create": 1,
+          "submit": 0,
+          "cancel": 0,
+          "delete": 0
+        },
+        {
+          "role": "Sales Manager",
+          "read": 1,
+          "write": 1,
+          "create": 1,
+          "submit": 0,
+          "cancel": 0,
+          "delete": 1
+        },
+        {
+          "role": "System Manager",
+          "read": 1,
+          "write": 1,
+          "create": 1,
+          "submit": 0,
+          "cancel": 0,
+          "delete": 1
+        }
+      ]
+    },
+    {
+      "name": "NxPricing Center Row",
+      "label": "Dòng tính giá nhanh — bản mô phỏng",
+      "kind": "child",
+      "module": "AlumGlass",
+      "fields": [
+        {
+          "fieldname": "item_name",
+          "fieldtype": "Data",
+          "label": "Sản phẩm",
+          "in_list_view": 1,
+          "bold": 1
+        },
+        {
+          "fieldname": "item_code",
+          "fieldtype": "Data",
+          "label": "Mã cửa",
+          "in_list_view": 1
+        },
+        {
+          "fieldname": "params_text",
+          "fieldtype": "Data",
+          "label": "Thông số",
+          "in_list_view": 1
+        },
+        {
+          "fieldname": "qty",
+          "fieldtype": "Float",
+          "label": "SL",
+          "in_list_view": 1
+        },
+        {
+          "fieldname": "weight_kg",
+          "fieldtype": "Float",
+          "label": "Khối lượng (kg)",
+          "in_list_view": 1
+        },
+        {
+          "fieldname": "unit_price",
+          "fieldtype": "Currency",
+          "label": "Đơn giá",
+          "in_list_view": 1
+        },
+        {
+          "fieldname": "amount",
+          "fieldtype": "Currency",
+          "label": "Thành tiền",
+          "in_list_view": 1
+        },
+        {
+          "fieldname": "calc_status",
+          "fieldtype": "Select",
+          "label": "Trạng thái",
+          "options": "Đã tính giá\nChưa tính giá\nCần kiểm tra",
+          "default": "Đã tính giá",
+          "in_list_view": 1
+        },
+        {
+          "fieldname": "note",
+          "fieldtype": "Small Text",
+          "label": "Ghi chú / lối xử lý"
+        }
+      ],
+      "permissions": [
+        {
+          "role": "Sales User",
+          "read": 1,
+          "write": 1,
+          "create": 0,
+          "submit": 0,
+          "cancel": 0,
+          "delete": 0
+        },
+        {
+          "role": "Sales Manager",
+          "read": 1,
+          "write": 1,
+          "create": 0,
+          "submit": 0,
+          "cancel": 0,
+          "delete": 1
+        },
+        {
+          "role": "System Manager",
+          "read": 1,
+          "write": 1,
+          "create": 0,
+          "submit": 0,
+          "cancel": 0,
+          "delete": 1
+        }
+      ]
+    }
+  ],
+  "workflows": [],
+  "screens": [
+    {
+      "id": "scr_pricing_center",
+      "kind": "form",
+      "title": "Tính giá nhanh — Báo giá",
+      "doctype": "NxPricing Center Sheet",
+      "record": "ALPG-2026-00007",
+      "buttons": [
+        {
+          "id": "btn_open_params",
+          "label": "Chọn tham số & tính giá",
+          "style": "default",
+          "roles": [
+            "Sales User",
+            "Sales Manager"
+          ],
+          "actions": [
+            {
+              "do": "open_dialog",
+              "dialog": "dlg_pricing_params"
+            }
+          ]
+        },
+        {
+          "id": "btn_add_row",
+          "label": "+ Thêm dòng vào bảng",
+          "style": "default",
+          "roles": [
+            "Sales User",
+            "Sales Manager"
+          ],
+          "actions": [
+            {
+              "do": "add_row",
+              "table": "items",
+              "values": {
+                "item_name": "Cửa sổ trượt 2 cánh",
+                "item_code": "CUA-SL-2C-55",
+                "params_text": "1800×2200 mm · Xingfa 55 · Kính cường lực 5 ly",
+                "qty": 1,
+                "weight_kg": 86.0,
+                "unit_price": 4090000,
+                "amount": 4090000,
+                "calc_status": "Đã tính giá",
+                "note": "Dòng mới thêm từ sản phẩm đang tính."
+              }
+            },
+            {
+              "do": "toast",
+              "message": "Đã thêm dòng vào bảng — kiểm tra tổng tiền trước khi tạo báo giá.",
+              "indicator": "green"
+            }
+          ]
+        },
+        {
+          "id": "btn_recalc",
+          "label": "Tính lại giá",
+          "style": "default",
+          "roles": [
+            "Sales User",
+            "Sales Manager"
+          ],
+          "actions": [
+            {
+              "do": "toast",
+              "message": "Đã tính lại giá — tất cả dòng đều có giá.",
+              "indicator": "green"
+            }
+          ]
+        },
+        {
+          "id": "btn_save_sheet",
+          "label": "Lưu nháp trang",
+          "style": "default",
+          "roles": [
+            "Sales User",
+            "Sales Manager"
+          ],
+          "actions": [
+            {
+              "do": "save"
+            }
+          ]
+        },
+        {
+          "id": "btn_create_quote",
+          "label": "Lưu & tạo báo giá",
+          "style": "primary",
+          "roles": [
+            "Sales User",
+            "Sales Manager"
+          ],
+          "actions": [
+            {
+              "do": "require",
+              "when": {
+                "field": "customer",
+                "op": "not_set"
+              },
+              "message": "Chọn khách hàng trước khi tạo báo giá."
+            },
+            {
+              "do": "require",
+              "when": {
+                "field": "unpriced_rows",
+                "op": ">",
+                "value": 0
+              },
+              "message": "Còn dòng chưa tính giá — mở «Chọn tham số & tính giá» cho dòng đó hoặc xoá dòng khỏi bảng trước khi tạo báo giá."
+            },
+            {
+              "do": "set_value",
+              "field": "quote_status",
+              "value": "Đã tạo báo giá nháp QT-2026-00123"
+            },
+            {
+              "do": "save"
+            },
+            {
+              "do": "toast",
+              "message": "Đã tạo báo giá nháp QT-2026-00123 — tổng 37.523.289 ₫",
+              "indicator": "green"
+            }
+          ]
+        }
+      ],
+      "note": "Trang tính giá nhanh một màn hình: trên cùng là sản phẩm và tham số nhanh, giữa là bảng các dòng đang tính giá kèm tổng tiền, cuối trang là thông tin báo giá. Bấm «Chọn tham số & tính giá» để mở hộp thoại đủ 9 vùng tham số (cùng hộp thoại với màn báo giá); «+ Thêm dòng vào bảng» thêm dòng đang tính; «Lưu nháp trang» giữ trang; «Lưu & tạo báo giá» (nút chính) tạo báo giá nháp và bị chặn kèm lối xử lý nếu thiếu khách hàng hoặc còn dòng chưa tính giá. Trong bản thật các tổng tiền tự cộng lại khi thêm/sửa dòng; mockup giữ số tổng cố định theo 3 dòng mẫu."
+    },
+    {
+      "id": "dlg_pricing_params",
+      "kind": "dialog",
+      "title": "Tham số tính giá — Cửa đi 2 cánh mở quay",
+      "fields": [
+        {
+          "fieldname": "p_sec_product",
+          "fieldtype": "Section Break",
+          "label": "Sản phẩm & hình ảnh"
+        },
+        {
+          "fieldname": "p_product_image",
+          "fieldtype": "HTML",
+          "options": "Ảnh sản phẩm (64×64) theo mã cửa / BOM đang chọn."
+        },
+        {
+          "fieldname": "p_product_name",
+          "fieldtype": "Data",
+          "label": "Sản phẩm",
+          "read_only": 1,
+          "default": "Cửa đi 2 cánh mở quay + ô kính cố định"
+        },
+        {
+          "fieldname": "p_product_code",
+          "fieldtype": "Data",
+          "label": "Mã cửa",
+          "read_only": 1,
+          "default": "CUA-DI-2C-55"
+        },
+        {
+          "fieldname": "p_sec_bom",
+          "fieldtype": "Section Break",
+          "label": "Chọn BOM",
+          "collapsible": 1
+        },
+        {
+          "fieldname": "p_bom",
+          "fieldtype": "Link",
+          "label": "BOM",
+          "options": "AL BOM",
+          "reqd": 1,
+          "default": "BOM-CDMQ-2C"
+        },
+        {
+          "fieldname": "p_bom_name",
+          "fieldtype": "Data",
+          "label": "Tên BOM",
+          "default": "Cửa đi 2 cánh mở quay + ô kính cố định"
+        },
+        {
+          "fieldname": "p_col_bom",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_bom_version",
+          "fieldtype": "Link",
+          "label": "Phiên bản BOM",
+          "options": "AL BOM Version",
+          "default": "BOM-CDMQ-2C-V1-261115"
+        },
+        {
+          "fieldname": "p_brand",
+          "fieldtype": "Link",
+          "label": "Hãng nhôm",
+          "options": "Brand",
+          "default": "XINGFA"
+        },
+        {
+          "fieldname": "p_sec_config",
+          "fieldtype": "Section Break",
+          "label": "Cấu hình BOM",
+          "collapsible": 1
+        },
+        {
+          "fieldname": "p_bom_set",
+          "fieldtype": "Link",
+          "label": "Bộ cấu hình (Bom Set)",
+          "options": "AL Bom Set",
+          "default": "Cửa đi 2 cánh mở quay + ô kính cố định"
+        },
+        {
+          "fieldname": "p_profile_system",
+          "fieldtype": "Link",
+          "label": "Hệ profile",
+          "options": "AL Profile System",
+          "default": "Xingfa hệ 55"
+        },
+        {
+          "fieldname": "p_col_config",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_accessory_set",
+          "fieldtype": "Link",
+          "label": "Bộ phụ kiện",
+          "options": "AL Accessory Set",
+          "default": "Bộ PK Cửa đi 2 cánh mở quay"
+        },
+        {
+          "fieldname": "p_cost_template",
+          "fieldtype": "Link",
+          "label": "Mẫu tính giá",
+          "options": "AL Cost Template",
+          "default": "Mẫu tính giá chuẩn"
+        },
+        {
+          "fieldname": "p_sec_size",
+          "fieldtype": "Section Break",
+          "label": "Tham số kích thước",
+          "collapsible": 1
+        },
+        {
+          "fieldname": "p_size_hint",
+          "fieldtype": "HTML",
+          "options": "Các biến kích thước lấy từ bộ biến của BOM. Biến không bắt buộc để trống thì hệ thống bỏ qua."
+        },
+        {
+          "fieldname": "p_width_mm",
+          "fieldtype": "Float",
+          "label": "Chiều rộng (mm)",
+          "reqd": 1,
+          "default": 2400
+        },
+        {
+          "fieldname": "p_height_mm",
+          "fieldtype": "Float",
+          "label": "Chiều cao (mm)",
+          "reqd": 1,
+          "default": 2600
+        },
+        {
+          "fieldname": "p_col_size",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_transom_height_mm",
+          "fieldtype": "Float",
+          "label": "Cao ô kính cố định (mm)",
+          "default": 600
+        },
+        {
+          "fieldname": "p_n_panel",
+          "fieldtype": "Int",
+          "label": "Số cánh",
+          "default": 2
+        },
+        {
+          "fieldname": "p_sidelite_width",
+          "fieldtype": "Float",
+          "label": "Rộng vách kính (mm)",
+          "default": 800
+        },
+        {
+          "fieldname": "p_sidelite_height",
+          "fieldtype": "Float",
+          "label": "Cao vách kính (mm)",
+          "default": 2800
+        },
+        {
+          "fieldname": "p_sec_glass",
+          "fieldtype": "Section Break",
+          "label": "Tham số kính (theo vị trí)",
+          "collapsible": 1
+        },
+        {
+          "fieldname": "p_glass_hint",
+          "fieldtype": "HTML",
+          "options": "Mỗi vị trí kính có một ô chọn riêng; đổi mã kính thì giá cạnh ô và cả dòng tự tính lại."
+        },
+        {
+          "fieldname": "p_glass_top",
+          "fieldtype": "Link",
+          "label": "Kính cố định trên",
+          "options": "AL Glass Master",
+          "default": "Kính Low-E 24mm",
+          "description": "Đã chọn: Kính Low-E 24mm · Giá: 1.234.567 ₫/m² · Theo cấu hình BOM"
+        },
+        {
+          "fieldname": "p_col_glass",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_glass_bottom",
+          "fieldtype": "Link",
+          "label": "Kính cánh dưới",
+          "options": "AL Glass Master",
+          "default": "Kính Low-E 24mm",
+          "description": "Đã chọn: Kính Low-E 24mm · Giá: 1.234.567 ₫/m² · Tự tính lại khi đổi"
+        },
+        {
+          "fieldname": "p_sec_accessory",
+          "fieldtype": "Section Break",
+          "label": "Tham số phụ kiện",
+          "collapsible": 1
+        },
+        {
+          "fieldname": "p_accessory_hint",
+          "fieldtype": "HTML",
+          "options": "Bộ phụ kiện chọn ở Cấu hình BOM; số lượng tay nắm, khoá, bản lề và màu phụ kiện là biến theo bộ biến của BOM."
+        },
+        {
+          "fieldname": "p_handle_qty",
+          "fieldtype": "Int",
+          "label": "Số tay nắm",
+          "default": 2
+        },
+        {
+          "fieldname": "p_lock_qty",
+          "fieldtype": "Int",
+          "label": "Số khoá",
+          "default": 2
+        },
+        {
+          "fieldname": "p_col_accessory",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_hinge_qty",
+          "fieldtype": "Int",
+          "label": "Số bản lề",
+          "default": 8
+        },
+        {
+          "fieldname": "p_accessory_color",
+          "fieldtype": "Link",
+          "label": "Màu phụ kiện",
+          "options": "AL Color Standard",
+          "default": "Anh kim"
+        },
+        {
+          "fieldname": "p_sec_color",
+          "fieldtype": "Section Break",
+          "label": "Màu sắc theo vị trí",
+          "collapsible": 1
+        },
+        {
+          "fieldname": "p_color_hint",
+          "fieldtype": "HTML",
+          "options": "Nhóm theo loại vật tư; vị trí dùng màu cố định thì không có ô chọn màu."
+        },
+        {
+          "fieldname": "p_color_aluminum",
+          "fieldtype": "Link",
+          "label": "Màu nhôm",
+          "options": "AL Color Standard",
+          "default": "Trắng"
+        },
+        {
+          "fieldname": "p_col_color_1",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_color_glass",
+          "fieldtype": "Link",
+          "label": "Màu kính",
+          "options": "AL Color Standard",
+          "default": "Tròng"
+        },
+        {
+          "fieldname": "p_col_color_2",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_color_accessory",
+          "fieldtype": "Link",
+          "label": "Màu phụ kiện",
+          "options": "AL Color Standard",
+          "default": "Anh kim"
+        },
+        {
+          "fieldname": "p_sec_system",
+          "fieldtype": "Section Break",
+          "label": "Biến hệ thống (tự động)",
+          "collapsible": 1
+        },
+        {
+          "fieldname": "p_system_hint",
+          "fieldtype": "HTML",
+          "options": "Lấy từ hệ profile và loại sản phẩm, sửa được khi cần. Nút «Khôi phục mặc định biến hệ thống» trả lại giá trị chuẩn."
+        },
+        {
+          "fieldname": "p_offset_frame",
+          "fieldtype": "Float",
+          "label": "Khe hở khung-cánh (mm)",
+          "default": 48
+        },
+        {
+          "fieldname": "p_offset_glass",
+          "fieldtype": "Float",
+          "label": "Khe hở cánh-kính (mm)",
+          "default": 90
+        },
+        {
+          "fieldname": "p_col_system_1",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_nc_sx_pct",
+          "fieldtype": "Float",
+          "label": "% Nhân công sản xuất",
+          "default": 8
+        },
+        {
+          "fieldname": "p_nc_ld_pct",
+          "fieldtype": "Float",
+          "label": "% Nhân công lắp đặt",
+          "default": 12
+        },
+        {
+          "fieldname": "p_col_system_2",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_profit_margin",
+          "fieldtype": "Float",
+          "label": "% Lợi nhuận",
+          "default": 16
+        },
+        {
+          "fieldname": "p_vat_rate",
+          "fieldtype": "Float",
+          "label": "Thuế VAT (%)",
+          "default": 10
+        },
+        {
+          "fieldname": "p_sec_input",
+          "fieldtype": "Section Break",
+          "label": "Biến đầu vào",
+          "collapsible": 1
+        },
+        {
+          "fieldname": "p_input_hint",
+          "fieldtype": "HTML",
+          "options": "Biến người dùng nhập khi tính giá theo bộ biến của BOM."
+        },
+        {
+          "fieldname": "p_aluminum_origin",
+          "fieldtype": "Select",
+          "label": "Xuất xứ nhôm",
+          "options": "Nhập khẩu\nSản xuất trong nước",
+          "default": "Nhập khẩu"
+        },
+        {
+          "fieldname": "p_aluminum_thickness",
+          "fieldtype": "Float",
+          "label": "Độ dày nhôm (micron)",
+          "default": 20
+        },
+        {
+          "fieldname": "p_col_input",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_aluminum_surface",
+          "fieldtype": "Select",
+          "label": "Bề mặt hoàn thiện",
+          "options": "Sơn tĩnh điện\nAnodized\nVân gỗ",
+          "default": "Sơn tĩnh điện"
+        },
+        {
+          "fieldname": "p_installation_height_m",
+          "fieldtype": "Float",
+          "label": "Chiều cao lắp đặt (m)",
+          "default": 3
+        },
+        {
+          "fieldname": "p_installation_required",
+          "fieldtype": "Check",
+          "label": "Có yêu cầu lắp đặt",
+          "default": 1
+        },
+        {
+          "fieldname": "p_sec_extra",
+          "fieldtype": "Section Break",
+          "label": "Biến mở rộng (tùy chọn)",
+          "collapsible": 1
+        },
+        {
+          "fieldname": "p_extra_hint",
+          "fieldtype": "HTML",
+          "options": "Bảng 3 cột Tên biến · Kiểu · Giá trị; nút «Tải mẫu Excel biến» tải tệp mẫu. Mockup hiển thị 2 dòng mẫu."
+        },
+        {
+          "fieldname": "p_extra_1_name",
+          "fieldtype": "Link",
+          "label": "Tên biến (dòng 1)",
+          "options": "AL Variable Library",
+          "default": "Phí vận chuyển"
+        },
+        {
+          "fieldname": "p_extra_1_type",
+          "fieldtype": "Select",
+          "label": "Kiểu (dòng 1)",
+          "options": "Chữ\nSố lẻ\nSố nguyên\nDanh sách chọn\nLiên kết\nCó/Không\nTiền tệ",
+          "default": "Tiền tệ"
+        },
+        {
+          "fieldname": "p_col_extra_1",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_extra_1_value",
+          "fieldtype": "Data",
+          "label": "Giá trị (dòng 1)",
+          "default": "500000"
+        },
+        {
+          "fieldname": "p_extra_2_name",
+          "fieldtype": "Link",
+          "label": "Tên biến (dòng 2)",
+          "options": "AL Variable Library",
+          "default": "Yêu cầu lắp đặt"
+        },
+        {
+          "fieldname": "p_extra_2_type",
+          "fieldtype": "Select",
+          "label": "Kiểu (dòng 2)",
+          "options": "Chữ\nSố lẻ\nSố nguyên\nDanh sách chọn\nLiên kết\nCó/Không\nTiền tệ",
+          "default": "Có/Không"
+        },
+        {
+          "fieldname": "p_col_extra_2",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_extra_2_value",
+          "fieldtype": "Data",
+          "label": "Giá trị (dòng 2)",
+          "default": "1"
+        },
+        {
+          "fieldname": "p_sec_preview",
+          "fieldtype": "Section Break",
+          "label": "Kết quả Preview",
+          "collapsible": 1
+        },
+        {
+          "fieldname": "p_preview_status",
+          "fieldtype": "HTML",
+          "options": "Trạng thái: Đã tính xong — chưa lưu vào báo giá. Tham số vừa đổi sẽ tự tính lại sau khoảng 0,7 giây."
+        },
+        {
+          "fieldname": "p_preview_price",
+          "fieldtype": "Currency",
+          "label": "Giá bán (chưa VAT)",
+          "read_only": 1,
+          "default": 20652081
+        },
+        {
+          "fieldname": "p_preview_price_vat",
+          "fieldtype": "Currency",
+          "label": "Giá bán (đã VAT)",
+          "read_only": 1,
+          "default": 22717289
+        },
+        {
+          "fieldname": "p_col_preview_1",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_preview_cost",
+          "fieldtype": "Currency",
+          "label": "Tổng chi phí",
+          "read_only": 1,
+          "default": 17803518
+        },
+        {
+          "fieldname": "p_preview_profit",
+          "fieldtype": "Currency",
+          "label": "Lợi nhuận",
+          "read_only": 1,
+          "default": 2848563
+        },
+        {
+          "fieldname": "p_col_preview_2",
+          "fieldtype": "Column Break"
+        },
+        {
+          "fieldname": "p_preview_area",
+          "fieldtype": "Float",
+          "label": "Diện tích (m²)",
+          "read_only": 1,
+          "default": 6.24
+        },
+        {
+          "fieldname": "p_preview_weight",
+          "fieldtype": "Float",
+          "label": "Khối lượng (kg)",
+          "read_only": 1,
+          "default": 146.8
+        },
+        {
+          "fieldname": "p_preview_note",
+          "fieldtype": "HTML",
+          "options": "Chi tiết vật tư, tổng theo nhóm chi phí và chi phí chế tạo xem trong bảng kết quả của hộp thoại; nút «Tải Excel tính toán» tải bản chi tiết."
+        }
+      ],
+      "buttons": [
+        {
+          "id": "btn_p_preview",
+          "label": "Preview tính giá",
+          "style": "default",
+          "roles": [
+            "Sales User",
+            "Sales Manager"
+          ],
+          "actions": [
+            {
+              "do": "toast",
+              "message": "Tính giá xong — chưa lưu vào báo giá.",
+              "indicator": "blue"
+            }
+          ]
+        },
+        {
+          "id": "btn_p_export_calc",
+          "label": "Tải Excel tính toán",
+          "style": "default",
+          "roles": [
+            "Sales User",
+            "Sales Manager"
+          ],
+          "actions": [
+            {
+              "do": "toast",
+              "message": "Đã tải Excel tính toán của lượt tính gần nhất.",
+              "indicator": "green"
+            }
+          ]
+        },
+        {
+          "id": "btn_p_download_template",
+          "label": "Tải mẫu Excel biến",
+          "style": "default",
+          "roles": [
+            "Sales User",
+            "Sales Manager"
+          ],
+          "actions": [
+            {
+              "do": "toast",
+              "message": "Đã tải mẫu Excel biến (Tên biến · Kiểu · Giá trị).",
+              "indicator": "green"
+            }
+          ]
+        },
+        {
+          "id": "btn_p_apply",
+          "label": "Áp dụng vào dòng đang tính",
+          "style": "primary",
+          "roles": [
+            "Sales User",
+            "Sales Manager"
+          ],
+          "actions": [
+            {
+              "do": "set_value",
+              "field": "width_mm",
+              "from_dialog_field": "p_width_mm"
+            },
+            {
+              "do": "set_value",
+              "field": "height_mm",
+              "from_dialog_field": "p_height_mm"
+            },
+            {
+              "do": "set_value",
+              "field": "calc_status",
+              "value": "Đã áp dụng tham số — chưa lưu báo giá"
+            },
+            {
+              "do": "close_dialog"
+            },
+            {
+              "do": "toast",
+              "message": "Đã áp dụng tham số cho dòng đang tính giá — chưa lưu báo giá.",
+              "indicator": "blue"
+            }
+          ]
+        }
+      ],
+      "primary": "btn_p_apply",
+      "note": "Hộp thoại tham số mở từ trang Tính giá nhanh: cùng 9 vùng với hộp thoại Tham số BOM (Sản phẩm → Chọn BOM → Cấu hình BOM → Tham số kích thước → Tham số kính → Tham số phụ kiện → Màu sắc → Biến hệ thống → Biến đầu vào → Biến mở rộng → Kết quả Preview), bản gọn hơn để dùng nhanh. Nút chính «Áp dụng vào dòng đang tính» đưa chiều rộng/chiều cao về ô kích thước của trang và đóng hộp thoại; các nút phụ là Preview tính giá, Tải Excel tính toán, Tải mẫu Excel biến."
+    }
+  ],
+  "link_samples": {
+    "AL BOM": [
+      "BOM-CDMQ-2C",
+      "BOM-CUA-TRUOT-2C"
+    ],
+    "AL BOM Version": [
+      "BOM-CDMQ-2C-V1-261115",
+      "BOM-CUA-TRUOT-2C-V2-261020"
+    ],
+    "Brand": [
+      "XINGFA",
+      "ALUMIL",
+      "KINLONG"
+    ],
+    "AL Bom Set": [
+      "Cửa đi 2 cánh mở quay + ô kính cố định",
+      "Cửa sổ trượt 2 cánh"
+    ],
+    "AL Accessory Set": [
+      "Bộ PK Cửa đi 2 cánh mở quay",
+      "Bộ PK Cửa sổ trượt 2 cánh"
+    ],
+    "AL Profile System": [
+      "Xingfa hệ 55",
+      "Alumil M9560"
+    ],
+    "AL Cost Template": [
+      "Mẫu tính giá chuẩn"
+    ],
+    "AL Glass Master": [
+      "Kính Low-E 24mm",
+      "Kính dán 8mm",
+      "Kính cường lực 5 ly",
+      "Kính cường lực 10 ly"
+    ],
+    "AL Color Standard": [
+      "Trắng",
+      "Đen",
+      "Ghi",
+      "Vân gỗ",
+      "Tròng",
+      "Anh kim"
+    ],
+    "AL Variable Library": [
+      "Phí vận chuyển",
+      "Yêu cầu lắp đặt"
+    ],
+    "Customer": [
+      "Công ty TNHH Minh Phát",
+      "Công ty CP Xây dựng Hoàng Gia"
+    ]
+  },
+  "data": {
+    "NxPricing Center Sheet": [
+      {
+        "name": "ALPG-2026-00007",
+        "docstatus": 0,
+        "product_name": "Cửa đi 2 cánh mở quay + ô kính cố định",
+        "product_code": "CUA-DI-2C-55",
+        "al_bom": "BOM-CDMQ-2C",
+        "al_bom_version": "BOM-CDMQ-2C-V1-261115",
+        "brand": "XINGFA",
+        "profile_system": "Xingfa hệ 55",
+        "accessory_set": "Bộ PK Cửa đi 2 cánh mở quay",
+        "glass_master": "Kính Low-E 24mm",
+        "width_mm": 2400,
+        "height_mm": 2600,
+        "transom_height_mm": 600,
+        "n_panel": 2,
+        "qty": 1,
+        "color_aluminum": "Trắng",
+        "weight_kg": 146.8,
+        "unit_price": 20652081,
+        "line_amount": 20652081,
+        "calc_status": "Đã tính giá — chưa lưu báo giá",
+        "unpriced_rows": 0,
+        "total_qty": 4,
+        "total_weight": 431.3,
+        "total_amount": 34112081,
+        "vat_rate": 10,
+        "vat_amount": 3411208,
+        "grand_total": 37523289,
+        "customer": "Công ty TNHH Minh Phát",
+        "quote_date": "2026-12-15",
+        "valid_till": "2027-01-15",
+        "quote_status": "Chưa tạo báo giá",
+        "quote_number": "Sinh tự động khi tạo báo giá",
+        "quote_note": "Giao hàng trong 15 ngày. Bảo hành 24 tháng.",
+        "items": [
+          {
+            "item_name": "Cửa đi 2 cánh mở quay + ô kính cố định",
+            "item_code": "CUA-DI-2C-55",
+            "params_text": "2400×2600 mm · Xingfa 55 · Kính Low-E 24",
+            "qty": 1,
+            "weight_kg": 146.8,
+            "unit_price": 20652081,
+            "amount": 20652081,
+            "calc_status": "Đã tính giá",
+            "note": "Đã tính theo tham số đang chọn."
+          },
+          {
+            "item_name": "Cửa sổ trượt 2 cánh",
+            "item_code": "CUA-SL-2C-55",
+            "params_text": "1800×2200 mm · Xingfa 55 · Kính cường lực 5 ly",
+            "qty": 2,
+            "weight_kg": 172.0,
+            "unit_price": 4090000,
+            "amount": 8180000,
+            "calc_status": "Đã tính giá",
+            "note": "Đã tính theo tham số đang chọn."
+          },
+          {
+            "item_name": "Vách kính cố định",
+            "item_code": "VACH-KINH-55",
+            "params_text": "2400×2800 mm · Xingfa 55 · Kính cường lực 10 ly",
+            "qty": 1,
+            "weight_kg": 112.5,
+            "unit_price": 5280000,
+            "amount": 5280000,
+            "calc_status": "Đã tính giá",
+            "note": "Đã tính theo tham số đang chọn."
+          }
+        ]
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "sc_pricing_apply_params",
+      "title": "Mở hộp thoại tham số, đổi kích thước rồi áp dụng vào dòng đang tính",
+      "role": "Sales User",
+      "start": {
+        "screen": "scr_pricing_center",
+        "record": "ALPG-2026-00007"
+      },
+      "steps": [
+        {
+          "click": "btn_open_params"
+        },
+        {
+          "fill": {
+            "p_width_mm": 2000,
+            "p_height_mm": 2300
+          }
+        },
+        {
+          "click": "btn_p_apply"
+        }
+      ],
+      "expect": {
+        "screen": "scr_pricing_center",
+        "toast": "Đã áp dụng tham số cho dòng đang tính giá",
+        "values": {
+          "width_mm": 2000,
+          "height_mm": 2300,
+          "calc_status": "Đã áp dụng tham số — chưa lưu báo giá"
+        }
+      }
+    },
+    {
+      "id": "sc_pricing_preview",
+      "title": "Preview tính giá trong hộp thoại tham số",
+      "role": "Sales User",
+      "start": {
+        "screen": "scr_pricing_center",
+        "record": "ALPG-2026-00007"
+      },
+      "steps": [
+        {
+          "click": "btn_open_params"
+        },
+        {
+          "click": "btn_p_preview"
+        }
+      ],
+      "expect": {
+        "toast": "Tính giá xong — chưa lưu vào báo giá."
+      }
+    },
+    {
+      "id": "sc_pricing_export_calc",
+      "title": "Tải Excel tính toán từ kết quả Preview",
+      "role": "Sales User",
+      "start": {
+        "screen": "scr_pricing_center",
+        "record": "ALPG-2026-00007"
+      },
+      "steps": [
+        {
+          "click": "btn_open_params"
+        },
+        {
+          "click": "btn_p_export_calc"
+        }
+      ],
+      "expect": {
+        "toast": "Đã tải Excel tính toán của lượt tính gần nhất."
+      }
+    },
+    {
+      "id": "sc_pricing_download_template",
+      "title": "Tải mẫu Excel biến cho bảng Biến mở rộng",
+      "role": "Sales Manager",
+      "start": {
+        "screen": "scr_pricing_center",
+        "record": "ALPG-2026-00007"
+      },
+      "steps": [
+        {
+          "click": "btn_open_params"
+        },
+        {
+          "click": "btn_p_download_template"
+        }
+      ],
+      "expect": {
+        "toast": "Đã tải mẫu Excel biến"
+      }
+    },
+    {
+      "id": "sc_pricing_apply_blocked_bom",
+      "title": "Áp dụng tham số bị chặn khi bỏ trống BOM",
+      "role": "Sales User",
+      "start": {
+        "screen": "scr_pricing_center",
+        "record": "ALPG-2026-00007"
+      },
+      "steps": [
+        {
+          "click": "btn_open_params"
+        },
+        {
+          "fill": {
+            "p_bom": ""
+          }
+        },
+        {
+          "click": "btn_p_apply"
+        }
+      ],
+      "expect": {
+        "blocked_with": "Thiếu ô bắt buộc: BOM"
+      }
+    },
+    {
+      "id": "sc_pricing_add_row",
+      "title": "Thêm dòng đang tính vào bảng dòng",
+      "role": "Sales User",
+      "start": {
+        "screen": "scr_pricing_center",
+        "record": "ALPG-2026-00007"
+      },
+      "steps": [
+        {
+          "click": "btn_add_row"
+        }
+      ],
+      "expect": {
+        "toast": "Đã thêm dòng vào bảng — kiểm tra tổng tiền trước khi tạo báo giá.",
+        "values": {
+          "customer": "Công ty TNHH Minh Phát",
+          "quote_status": "Chưa tạo báo giá"
+        }
+      }
+    },
+    {
+      "id": "sc_pricing_recalc",
+      "title": "Tính lại giá cả bảng dòng",
+      "role": "Sales User",
+      "start": {
+        "screen": "scr_pricing_center",
+        "record": "ALPG-2026-00007"
+      },
+      "steps": [
+        {
+          "click": "btn_recalc"
+        }
+      ],
+      "expect": {
+        "toast": "Đã tính lại giá — tất cả dòng đều có giá."
+      }
+    },
+    {
+      "id": "sc_pricing_save_sheet",
+      "title": "Lưu nháp trang tính giá",
+      "role": "Sales User",
+      "start": {
+        "screen": "scr_pricing_center",
+        "record": "ALPG-2026-00007"
+      },
+      "steps": [
+        {
+          "fill": {
+            "quote_note": "Giao hàng trong 15 ngày. Bảo hành 24 tháng. Miễn phí khảo sát."
+          }
+        },
+        {
+          "click": "btn_save_sheet"
+        }
+      ],
+      "expect": {
+        "toast": "Đã lưu",
+        "values": {
+          "quote_note": "Giao hàng trong 15 ngày. Bảo hành 24 tháng. Miễn phí khảo sát."
+        }
+      }
+    },
+    {
+      "id": "sc_pricing_create_quote",
+      "title": "Lưu trang và tạo báo giá nháp cho khách hàng",
+      "role": "Sales User",
+      "start": {
+        "screen": "scr_pricing_center",
+        "record": "ALPG-2026-00007"
+      },
+      "steps": [
+        {
+          "click": "btn_create_quote"
+        }
+      ],
+      "expect": {
+        "toast": "Đã tạo báo giá nháp QT-2026-00123",
+        "values": {
+          "quote_status": "Đã tạo báo giá nháp QT-2026-00123"
+        }
+      }
+    },
+    {
+      "id": "sc_pricing_create_quote_blocked_customer",
+      "title": "Tạo báo giá bị chặn khi chưa chọn khách hàng",
+      "role": "Sales User",
+      "start": {
+        "screen": "scr_pricing_center",
+        "record": "ALPG-2026-00007"
+      },
+      "steps": [
+        {
+          "fill": {
+            "customer": ""
+          }
+        },
+        {
+          "click": "btn_create_quote"
+        }
+      ],
+      "expect": {
+        "blocked_with": "Chọn khách hàng trước khi tạo báo giá."
+      }
+    },
+    {
+      "id": "sc_pricing_create_quote_blocked_unpriced",
+      "title": "Tạo báo giá bị chặn khi còn dòng chưa tính giá",
+      "role": "Sales User",
+      "start": {
+        "screen": "scr_pricing_center",
+        "record": "ALPG-2026-00007"
+      },
+      "steps": [
+        {
+          "fill": {
+            "unpriced_rows": 1
+          }
+        },
+        {
+          "click": "btn_create_quote"
+        }
+      ],
+      "expect": {
+        "blocked_with": "Còn dòng chưa tính giá — mở «Chọn tham số & tính giá»"
+      }
+    }
+  ]
+}

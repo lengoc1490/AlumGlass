@@ -33,6 +33,17 @@
         Data: "Data",
     };
 
+    /** Chuẩn hoá text lựa chọn: mỗi dòng một giá trị, giữ NGUYÊN thứ tự khai,
+     * bỏ dòng trống/khoảng trắng thừa (bản text đã được Library đồng bộ theo
+     * thứ tự bảng Lựa chọn). */
+    function _normalize_select_options(text) {
+        return String(text == null ? "" : text)
+            .split(/\r?\n/)
+            .map(function (line) { return line.trim(); })
+            .filter(function (line) { return !!line; })
+            .join("\n");
+    }
+
     /**
      * Kiểu + options mong muốn cho ô giá trị của 1 dòng.
      * Thiếu cấu hình (Select chưa có lựa chọn / Link chưa có doctype) ⇒ rơi về
@@ -43,14 +54,14 @@
         var type = (String(row.var_type == null ? "" : row.var_type)).trim() || "Data";
 
         if (type === "Select") {
-            var opts = String(row.select_options == null ? "" : row.select_options).trim();
+            var opts = _normalize_select_options(row.select_options);
             if (!opts) {
                 // Rơi về ô chữ ⇒ PHẢI nói vì sao, nếu không người dùng tưởng
                 // đã cấu hình đúng và chỉ phát hiện lúc tính giá.
                 return {
                     type: "Data",
                     options: "",
-                    hint: __("Biến kiểu Chọn danh sách nhưng chưa khai 'Select Options' — ô này tạm là ô chữ tự do. Khai lựa chọn (mỗi dòng một giá trị) để hiện danh sách chọn."),
+                    hint: __("Biến kiểu Danh sách chọn nhưng chưa khai lựa chọn trong bảng \"Lựa chọn\" — ô này tạm là ô chữ tự do. Khai lựa chọn (mỗi dòng một giá trị) để hiện danh sách chọn."),
                 };
             }
             // Không bắt buộc ⇒ cho phép bỏ trống (lựa chọn rỗng đầu danh sách).
@@ -63,7 +74,7 @@
                 return {
                     type: "Data",
                     options: "",
-                    hint: __("Biến kiểu Liên kết nhưng chưa khai 'Link Doctype' — ô này tạm là ô chữ tự do. Khai doctype đích để hiện ô chọn bản ghi."),
+                    hint: __("Biến kiểu Liên kết nhưng chưa khai \"Bảng dữ liệu liên kết\" — ô này tạm là ô chữ tự do. Chọn bảng dữ liệu đích để hiện ô chọn bản ghi."),
                 };
             }
             return { type: "Link", options: link, hint: "" };
@@ -171,8 +182,8 @@
     /**
      * Bù lại kiểu cho dòng còn THIẾU cấu hình, đọc từ Library.
      *
-     * Tình huống thật: quản trị khai biến kiểu Chọn danh sách nhưng quên
-     * "Select Options" (hoặc Link thiếu "Link Doctype") ⇒ dòng đã lưu giữ cấu
+     * Tình huống thật: quản trị khai biến kiểu Danh sách chọn nhưng quên
+     * "Danh sách lựa chọn" (hoặc Liên kết thiếu "Bảng dữ liệu liên kết") ⇒ dòng đã lưu giữ cấu
      * hình rỗng. Sửa Library xong, mở lại bộ biến thì dòng cũ phải tự nhận,
      * ⛔ bắt chọn lại biến từng dòng.
      *

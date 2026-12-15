@@ -13,12 +13,12 @@
   {
    "fieldname": "section_0",
    "fieldtype": "Section Break",
-   "label": "Basic Information"
+   "label": "Thông tin cơ bản"
   },
   {
    "fieldname": "type_code",
    "fieldtype": "Data",
-   "label": "Type Code",
+   "label": "Mã loại kính",
    "reqd": 1,
    "unique": 1,
    "in_list_view": 1
@@ -26,7 +26,7 @@
   {
    "fieldname": "type_name",
    "fieldtype": "Data",
-   "label": "Type Name",
+   "label": "Tên loại kính",
    "in_list_view": 1
   }
  ],

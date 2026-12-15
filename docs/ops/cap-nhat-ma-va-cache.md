@@ -3,7 +3,39 @@
 > **Dành cho:** người triển khai (DEV/DEVOP) đưa mã mới lên site dev/production.
 > **Ngày:** 2026-11-23 · **Phạm vi:** app `alumglass`
 > **Tệp liên quan:** `alumglass/hooks.py`, `alumglass/setup/cache_bust.py`,
-> `alumglass/doctype/overrides/quotation.js`
+> `alumglass/doctype/overrides/quotation.js`, `alumglass/public/js/quotation_dialog_core.js`
+>
+> **2026-12-15a:** dialog Tham số BOM tách lõi dùng chung sang
+> `public/js/quotation_dialog_core.js` (nạp qua `app_include_js`, có `?v=`),
+> thêm trang Tính giá nhanh (`pricing-center`). Đổi `__build__` trong
+> `quotation.js` + `alumglass_build_expected` (build_beacon) + `?v=` beacon
+> trong `hooks.py` cùng lúc; sau khi kéo mã vẫn `bench migrate` để xoá cache
+> form meta và tạo Page mới.
+>
+> **2026-12-15b (đợt dọn DocType + cấu hình công thức/biến):**
+> - `doctype_js` thêm `AL Variable Library` và `AL Formula Field` (tệp JS nằm
+>   trong thư mục doctype, Frappe chỉ nạp qua hook này); `cache_bust` xoá
+>   thêm `AL Rule` cùng 2 doctype trên.
+> - DocType mới: `AL Variable Library Option`, `AL Formula Field Widget`;
+>   xoá `AL Supplier Price List` + `AL Supplier Price List Item`, `AL Profile
+>   System` bỏ 4 ô offset (chuyển vào bảng con `system_variables`), nhiều ô
+>   thừa khác của master data/Bom Set/Bom Item đã bỏ.
+> - Patch mới (theo `patches.txt`): `migrate_profile_offsets_to_system_variables`
+>   (pre_model_sync); `simplify_bom_item_selection` (pre_model_sync);
+>   `seed_variable_catalog`/`seed_bom_profile` cập nhật; `v28_16.migrate_*`
+>   (2 patch widget + Select options); `clean_product_type_library_defaults`,
+>   `cleanup_bom_item_formula_fields`, `drop_supplier_price_list_doctypes`,
+>   `cleanup_legacy_scrap_and_cross_row` (post_model_sync).
+> - Trang mới `pricing-center` (module AL Selling) tạo sau `bench migrate`;
+>   quyền: System Manager, AL BOM Manager, AL Technical Admin, AL Sales User.
+>   Lối vào menu (app không có tệp `workspace/*.json` để tự nạp menu trên
+>   v16 — chỉ còn `workspace_sidebar/*.json` kiểu cũ, v16 bỏ Workspace
+>   Sidebar): Owner/DEVOP mở Desk → Workspace **BOM & Pricing** → **Sửa** →
+>   **Thêm liên kết** → **Link Type** = `Page`, **Link To** = `pricing-center`,
+>   **Nhãn** = "Tính giá nhanh" → **Lưu**. Hoặc mở thẳng URL
+>   `/app/pricing-center`.
+> - Sau khi kéo mã: `bench migrate` (chạy patch + xoá cache form meta) rồi
+>   `bench build` (tệp JS/CSS mới trong `public/`).
 
 ---
 

@@ -54,8 +54,6 @@ _ROW_LITERALS = (
     ("unit_qty", "SL đơn vị", "Float", "Row Literals", 30, "", ""),
     ("total_qty", "Tổng SL", "Float", "Row Literals", 40, "", ""),
     ("line_total", "Thành tiền", "Float", "Row Literals", 50, "", ""),
-    ("scrap_pct", "% Hao hụt", "Float", "Row Literals", 60,
-     "AL Material Category", "default_scrap_pct"),
     ("total_thick_mm", "Độ dày kính", "Float", "Row Literals", 65,
      "AL Glass Master", "total_thick_mm"),
     ("glass_thick", "Độ dày kính (tên cũ)", "Float", "Row Literals", 70,
@@ -65,8 +63,8 @@ _ROW_LITERALS = (
     ("calc_pattern", "Pattern", "Data", "Row Literals", 90,
      "AL Bom Item", "calc_pattern"),
     # Engine inject vào glass_data/row context (AL Glass Master.max_area_m2 —
-    # khổ kính tối đa nhà cung cấp). Khai ở đây để cảnh báo `rule_input_expr`
-    # không báo oan biến này.
+    # khổ kính tối đa nhà cung cấp). Khai ở đây để danh mục biến và giao
+    # diện quy tắc nhận biết đây là biến theo dòng của dòng kính.
     ("max_area_m2", "Khổ kính tối đa (m²)", "Float", "Row Literals", 100,
      "AL Glass Master", "max_area_m2"),
 )
@@ -168,29 +166,32 @@ def _seed_settings():
 # ══════════════════════════════════════════════════════════════════════
 _FORMULA_FIELDS = (
     # AL Bom Set — các field công thức trên dòng BOM
-    ("AL Bom Set", "items", "width", "slug", {"height": "70px"}, 10),
-    ("AL Bom Set", "items", "height", "slug", {"height": "70px"}, 20),
-    ("AL Bom Set", "items", "qty", "slug", {"height": "70px"}, 30),
-    ("AL Bom Set", "items", "show_condition", "slug", {"height": "70px"}, 40),
-    ("AL Bom Set", "items", "item_condition_formula", "slug",
-     {"height": "70px"}, 50),
-    ("AL Bom Set", "items", "rule_input_expr", "slug", {"height": "70px"}, 60),
+    # (target_doctype, child_table, fieldname, opts, sort_order)
+    ("AL Bom Set", "items", "width", {"height": "70px"}, 10),
+    ("AL Bom Set", "items", "height", {"height": "70px"}, 20),
+    ("AL Bom Set", "items", "qty", {"height": "70px"}, 30),
+    ("AL Bom Set", "items", "show_condition", {"height": "70px"}, 40),
     # Bộ phụ kiện
-    ("AL Accessory Set", "items", "qty_formula", "slug", {"height": "70px"}, 10),
+    ("AL Accessory Set", "items", "qty_formula", {"height": "70px"}, 10),
     # Bảng giá thành
-    ("AL Cost Template", "items", "calc_formula", "",
+    ("AL Cost Template", "items", "calc_formula",
      {"height": "80px", "float_popup": True}, 10),
     # Field cấp cha
-    ("AL Alert Config", "", "trigger_condition", "", {"height": "100px"}, 10),
-    ("AL Quantity Calc Method", "", "calc_fn", "", {"height": "80px"}, 10),
-    ("Formula Global Variable", "", "formula_expr", "", {"height": "80px"}, 10),
+    ("AL Alert Config", "", "trigger_condition", {"height": "100px"}, 10),
+    ("AL Quantity Calc Method", "", "calc_fn", {"height": "80px"}, 10),
+    ("Formula Global Variable", "", "formula_expr", {"height": "80px"}, 10),
 )
 
 
 def _seed_formula_fields():
+    # Import muộn: danh mục widget ở formula_registry là MỘT bản dùng chung
+    # cho seed + patch + API; nạp muộn để module patch vẫn nạp được trong test
+    # không cần gói `alumglass.api` đầy đủ.
+    from alumglass.api.formula_registry import widget_rows_from_editor_opts
+
     created = 0
     skipped = 0
-    for target_doctype, child_table, fieldname, id_field, opts, sort_order \
+    for target_doctype, child_table, fieldname, opts, sort_order \
             in _FORMULA_FIELDS:
         exists = frappe.db.exists("AL Formula Field", {
             "target_doctype": target_doctype,
@@ -206,10 +207,7 @@ def _seed_formula_fields():
             "target_doctype": target_doctype,
             "child_table": child_table,
             "fieldname": fieldname,
-            "id_field": id_field,
-            # JSON field lưu chuỗi — json.dumps tường minh để patch đọc lại
-            # bằng json.loads ở phía API/JS không phải đoán kiểu.
-            "editor_opts": json.dumps(opts, ensure_ascii=False),
+            "editor_widgets": widget_rows_from_editor_opts(opts),
             "sort_order": sort_order,
             "is_active": 1,
         }).insert(ignore_permissions=True)
