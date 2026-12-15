@@ -302,6 +302,24 @@ check("(5a) dòng Rule THIẾU mã ⇒ 'Chưa tra được mã', ⛔ slug ra c�
         "title phải giải thích lý do no_source_row, nhận: " + cell);
 });
 
+check("(5a2) bom_nocode_reason dùng ô «Lấy dữ liệu từ dòng», ⛔ câu cũ", () => {
+    const noSource = alumglass.bom_nocode_reason("no_source_row");
+    const gone = alumglass.bom_nocode_reason("row_gone");
+    const noData = alumglass.bom_nocode_reason("row_no_data");
+    for (const text of [noSource, gone, noData]) {
+        assert(text.indexOf("chọn dòng lấy dữ liệu") === -1,
+            "còn câu cũ 'chọn dòng lấy dữ liệu': " + text);
+        assert(text.indexOf("Dòng lấy dữ liệu") === -1,
+            "còn câu cũ 'Dòng lấy dữ liệu': " + text);
+        assert(text.toLowerCase().indexOf("dòng nguồn") !== -1,
+            "phải dùng cụm 'dòng nguồn': " + text);
+    }
+    for (const text of [noSource, gone]) {
+        assert(text.indexOf("Lấy dữ liệu từ dòng") !== -1,
+            "phải chỉ ô «Lấy dữ liệu từ dòng»: " + text);
+    }
+});
+
 check("(5b) dòng Rule CÓ mã ⇒ giữ nguyên mã, ⛔ câu 'Chưa tra được mã'", () => {
     const html = render_rule_lines([{
         slug: "nep_tren", item_code: "NEP-20", label: "Nẹp trên",

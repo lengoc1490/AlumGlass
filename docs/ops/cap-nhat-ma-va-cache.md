@@ -36,6 +36,14 @@
 >   `/app/pricing-center`.
 > - Sau khi kéo mã: `bench migrate` (chạy patch + xoá cache form meta) rồi
 >   `bench build` (tệp JS/CSS mới trong `public/`).
+>
+> **2026-12-15c:** sửa dialog thiếu dòng nguồn (patch
+> `backfill_bom_item_rule_input_row`, fallback engine) và bộ phụ kiện theo lựa
+> chọn (2 trường mới `selection_group`/`selection_value` trên `AL Accessory
+> Item`, biến Select trong `VS-CDMQ`, bộ mẫu `ACC-CDMQ-2C-DRAHO` trỏ mặc định
+> `BS-CDMQ-2C`, patch `seed_accessory_selection_draho`). Cần `bench migrate` +
+> `bench build` (`al_accessory_item.js?v=1.0.2`). Chi tiết ở §4 đợt
+> 2026-12-15c bên dưới.
 
 ---
 
@@ -337,6 +345,19 @@ lưới, không phải dialog.
 | Câu báo lỗi công thức | `engine/formula_messages.py`: `name 'X' is not defined` → *"Chưa có giá trị cho biến …"*; tên không có trong Thư viện → *"…chưa có giá trị nào mang tên này"*; dòng kính chưa chọn kính → *"…chọn kính cho vị trí rồi tính lại"* | nguyên văn vẫn ghi vào log máy chủ để support đối chiếu |
 | API dialog | `get_variable_set_for_bom` không còn để lỗi "DocType … not found" lọt ra người dùng — ghi Nhật ký lỗi + câu tiếng Việt nêu việc cần làm | ⛔ hiện bảng tham số rỗng rồi tính giá thiếu biến |
 | Kiểm | `test_doctype_json_sanity.py` **7/7** · `test_formula_error_messages.py` **14/14** | lệnh chạy ở §5 |
+
+### Đợt 2026-12-15c — dialog thiếu dòng nguồn + bộ phụ kiện theo lựa chọn
+
+| Mục | Giá trị | Ghi chú |
+|---|---|---|
+| Sửa dialog thiếu dòng nguồn | Patch `v1_0.backfill_bom_item_rule_input_row` + fallback trong engine | Dòng BOM quy tắc chưa có `rule_input_row` vẫn tính được; **bắt buộc `bench migrate`** để patch chạy |
+| Schema `AL Accessory Item` | +2 field `selection_group` (Link `AL Variable Library`) · `selection_value` (Select) | **bắt buộc `bench migrate`**; cả hai trống = dòng luôn tính; chỉ điền một cột ⇒ chặn lưu/chặn tính |
+| Biến lựa chọn | `loai_khoa` · `loai_ban_le` · `loai_tay_nam` (Select, bắt buộc, không mặc định) gắn vào `VS-CDMQ` | Nhóm hiển thị «Phụ kiện» ⇒ dialog đưa vào vùng **Tham số phụ kiện** |
+| Bộ mẫu | `ACC-CDMQ-2C-DRAHO` 14 dòng, trỏ mặc định cho `BS-CDMQ-2C`; bộ cũ `ACC-CDMQ-2C` giữ nguyên | Seed: `alumglass/setup/accessory_draho.py`; site cũ: patch `v1_0.seed_accessory_selection_draho` (`[post_model_sync]`, idempotent; chỉ trỏ nếu bộ đang trống hoặc đang là bộ cũ) |
+| Asset | `public/js/al_accessory_item.js?v=1.0.2` | **cần `bench build --app alumglass`** + hard reload; ô «Lựa chọn» tự nạp danh sách theo biến ở «Nhóm lựa chọn» |
+| Mốc giá | CDMQ-2C với «Khóa đơn điểm + Bản lề Cối + Tay nắm cửa đi»: `VL_PK` = 995.900, `GIA_VAT` ≈ **21.095.250** (dung sai <1.000); CDMQ-4C giữ 47.430.808 | Giá mới do bộ phụ kiện mặc định đổi, không phải đổi công thức |
+| Giá mẫu Draho | Suy từ tổng tiền §12.5; **tay nắm chữ D** (`T-MLS03-L\LCNH02`) tạm lấy bằng giá MZS20 (180.000) | **Khóa sò** chưa có mã vật tư/giá — chờ Owner; chi tiết bảng giá ở `docs/usage/bo-phu-kien-theo-lua-chon.vi.md` |
+| Tài liệu | `docs/usage/bo-phu-kien-theo-lua-chon.vi.md`; cập nhật §3.4/§4.1/§6/§12/§13 `huong-dan-setting-a-z-cdmq.vi.md` | |
 
 Nguyên tắc: **chỉ bump `?v=` cho tệp thật sự đổi nội dung**. Bump tràn lan làm
 mọi người tải lại asset không cần thiết.

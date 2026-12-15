@@ -1903,6 +1903,13 @@ của type **⛔ không tồn tại trong mã**). ✅[V] Điều này **có lợ
 > Nguồn: `alumglass/run_test.py:64-79` (`test_cdmq_2c`) + số đã ghi vết ở
 > `docs/quotation-pricing-flow.md` §9. Golden kỳ vọng `22,717,289` (dung sai `<1.000`).
 > ⚠️ Chưa chạy lại trên máy soạn tài liệu.
+>
+> ⚠️ **Đã lệch từ 2026-12-15:** ví dụ dưới đây là bộ phụ kiện **cũ** `ACC-CDMQ-2C`
+> (3 dòng, `VL_PK = 2.000.000`, golden `22.717.289`). Bộ mặc định mới của
+> `BS-CDMQ-2C` là `ACC-CDMQ-2C-DRAHO` (14 dòng, cần 3 biến lựa chọn `loai_khoa`,
+> `loai_ban_le`, `loai_tay_nam`); tổ hợp «Khóa đơn điểm + Bản lề Cối + Tay nắm cửa đi»
+> có `VL_PK = 995.900`, `GIA_VAT ≈ 21.095.250`. Các bước tính giá (B0–B7) không đổi;
+> mốc kiểm mới và cách chọn biến xem `docs/usage/huong-dan-setting-a-z-cdmq.vi.md` §6, §12.
 
 **Sản phẩm:** cửa đi 2 cánh mở quay + ô kính trên. BOM `BOM-CDMQ-2C`.
 

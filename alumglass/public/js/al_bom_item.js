@@ -288,7 +288,7 @@ function _al_bom_item_source_missing_hint(lineName, label) {
     if (lineName) {
         return __("Dòng <b>“{0}”</b> chưa có <b>{1}</b> — nhập số liệu cho dòng đó, hoặc chọn dòng khác ở ô <b>Lấy dữ liệu từ dòng</b>. Dòng này sẽ không ra mã vật tư.", [lineName, label]);
     }
-    return __("Dòng lấy dữ liệu đã chọn không còn trong bộ này — chọn lại ở ô <b>Lấy dữ liệu từ dòng</b>.");
+    return __("Dòng nguồn đã chọn không còn trong bộ này — chọn lại ở ô <b>Lấy dữ liệu từ dòng</b>.");
 }
 
 /**
@@ -411,7 +411,7 @@ function _al_bom_item_render_rule_help(frm, table, cdn, row, $wrap) {
             + helper.ruleGlobalSentenceHtml(meta) + "</div>"
             + '<div data-role="conditions"></div>'
             + '<div style="font-size:11px;color:#64748b;margin-top:2px;">'
-            + helper.escapeHtml(__("Quy tắc tự lấy giá trị khi tính — dòng này không cần chọn dòng lấy dữ liệu."))
+            + helper.escapeHtml(__("Quy tắc tự lấy giá trị khi tính — dòng này không cần chọn dòng nguồn."))
             + "</div>"
             + '<div data-role="global-value" style="margin-top:4px;"></div>'
             + _al_bom_item_buttons([viewButton, tryButton]);

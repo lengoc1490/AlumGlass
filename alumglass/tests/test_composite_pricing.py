@@ -137,6 +137,10 @@ class TestCompositePricing(FrappeTestCase):
             "W_mm": 2400, "H_mm": 2600, "n_panel": 2, "TransomHeight_mm": 600,
             "aluminum_color": color, "aluminum_origin": "IMPORT",
             "aluminum_thickness": 20, "aluminum_surface": "POWDER_COATED",
+            # Bộ phụ kiện mặc định Draho ACC-CDMQ-2C-DRAHO có dòng theo lựa chọn.
+            "loai_khoa": "Khóa đơn điểm",
+            "loai_ban_le": "Bản lề Cối",
+            "loai_tay_nam": "Tay nắm cửa đi",
         }
         qi_name = frappe.generate_hash(length=10)
         frappe.db.sql("""INSERT INTO `tabQuotation Item`

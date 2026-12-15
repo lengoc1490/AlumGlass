@@ -37,3 +37,5 @@ alumglass.patches.v1_0.drop_supplier_price_list_doctypes
 alumglass.patches.v1_0.cleanup_bom_item_formula_fields
 alumglass.patches.v1_0.cleanup_legacy_scrap_and_cross_row
 alumglass.patches.v28_16.sync_formula_widget_descriptions
+alumglass.patches.v1_0.backfill_bom_item_rule_input_row
+alumglass.patches.v1_0.seed_accessory_selection_draho

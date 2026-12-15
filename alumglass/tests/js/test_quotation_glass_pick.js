@@ -4916,6 +4916,268 @@ checkAsync("(26c) ĐỐI CHỨNG DƯƠNG: dòng KHÔNG cũ ⇒ Áp dụng vẫn 
     } finally { call.restore(); setv.restore(); }
 });
 
+// ═════════════════════════════════════════════════════════════════════════
+// (27) F3 — chặn "Áp dụng vào dòng" khi kết quả còn lỗi lựa chọn phụ kiện
+//     (khoá `phu_kien_*` trong `errors.bom_items`): ⛔ ghi giá thiếu phụ kiện
+//     xuống dòng; chọn đủ lựa chọn rồi tính lại thì Áp dụng bình thường.
+// ═════════════════════════════════════════════════════════════════════════
+const RESULT_ACCESSORY_MISSING = {
+    buckets: { VL_PK: 0 },
+    cost_template: { GIA_BAN: 0, GIA_VAT: 0 },
+    lines: [],
+    errors: {
+        bom_items: {
+            "phu_kien_thieu_lua_chon:ACC-CDMQ-2C-DRAHO":
+                "Bộ phụ kiện «Bộ PK Cửa đi 2 cánh — Draho (theo lựa chọn)» cần chọn «Loại khóa» (và «Loại bản lề») ở mục «Tham số phụ kiện» trước khi tính giá.",
+        },
+    },
+};
+const ACCESSORY_BLOCK_MESSAGE = "Chưa áp dụng được — bộ phụ kiện đang thiếu lựa chọn. Mở mục «Tham số phụ kiện», chọn «Loại khóa» (và «Loại bản lề») rồi tính lại.";
+
+checkAsync("(27a) Áp dụng bị CHẶN khi kết quả còn lỗi lựa chọn phụ kiện", async () => {
+    const row = { doctype: "Quotation Item", name: "QTN-ITEM-27A", idx: 1,
+        al_bom: "BOM-1", al_bom_version: "V1",
+        al_calc_status: "Success", al_bom_result: '{"lines":[]}' };
+    const frm = { doc: { doctype: "Quotation", items: [row] },
+        dirty() {}, refresh_field() {} };
+    const dlg = makeDialog({ frm: frm, child_doc: row });
+    let saveCalls = 0;
+    dlg._save = () => { saveCalls += 1; return {}; };
+    dlg._last_result = RESULT_ACCESSORY_MISSING;
+    const alerts = [];
+    const oldAlert = global.frappe.show_alert;
+    global.frappe.show_alert = (o) => alerts.push(o);
+    try { await dlg._on_primary_action(); await flush(); }
+    finally { global.frappe.show_alert = oldAlert; }
+    eq(saveCalls, 0, "⛔ được ghi tham số/kết quả xuống dòng khi còn lỗi phụ kiện");
+    eq(dlg.hidden, 0, "dialog phải ở lại để người dùng chọn lựa chọn");
+    eq(row.al_bom_result, '{"lines":[]}', "dòng ⛔ bị ghi kết quả thiếu phụ kiện");
+    eq(alerts.length, 1, "phải có đúng 1 toast hướng dẫn: " + JSON.stringify(alerts));
+    eq(alerts[0].indicator, "orange");
+    eq(alerts[0].message, ACCESSORY_BLOCK_MESSAGE);
+});
+
+checkAsync("(27b) ĐỦ lựa chọn (không còn lỗi phu_kien_) ⇒ Áp dụng bình thường", async () => {
+    const row = { doctype: "Quotation Item", name: "QTN-ITEM-27B", idx: 1,
+        al_bom: "BOM-1", al_bom_version: "V1",
+        al_calc_status: "Success", al_bom_result: JSON.stringify(RESULT_TRUOC_26) };
+    const frm = makeQuotationFrm("QTN-27B", [row]);
+    const call = withCallSpy();
+    const setv = withSetValueSpy();
+    try {
+        const dlg = moDialogPanel(frm, row);
+        dlg._last_result = RESULT_V1;  // errors: {}
+        const run = await runPrimaryAction26(dlg, true);
+        eq(row.al_bom_result, JSON.stringify(RESULT_V1),
+            "đủ lựa chọn ⇒ vẫn ghi kết quả như bình thường");
+        eq(run.alerts.some((a) => String(a.message).indexOf("Đã áp dụng tham số") >= 0), true,
+            "đủ lựa chọn ⇒ vẫn báo đã áp dụng");
+        eq(run.alerts.some((a) => String(a.message).indexOf("Chưa áp dụng được") >= 0), false);
+    } finally { call.restore(); setv.restore(); }
+});
+
+checkAsync("(27c) tính giá nhanh (standalone) cũng chặn apply khi thiếu lựa chọn", async () => {
+    const row = { doctype: "Quotation Item", name: "new-pricing-center",
+        al_bom: "BOM-1", al_calc_status: "Success",
+        al_bom_result: JSON.stringify(RESULT_ACCESSORY_MISSING) };
+    const frm = { doc: { doctype: "Quotation", items: [] } };
+    const dlg = makeDialog({ frm: frm, child_doc: row });
+    dlg.standalone = true;
+    let applied = 0;
+    dlg.options = { onApply: () => { applied += 1; } };
+    let saveCalls = 0;
+    dlg._save = () => { saveCalls += 1; return {}; };
+    dlg._last_result = RESULT_ACCESSORY_MISSING;
+    const alerts = [];
+    const oldAlert = global.frappe.show_alert;
+    global.frappe.show_alert = (o) => alerts.push(o);
+    try { await dlg._on_primary_action(); await flush(); }
+    finally { global.frappe.show_alert = oldAlert; }
+    eq(applied, 0, "⛔ đẩy payload thiếu phụ kiện sang trang Tính giá nhanh");
+    eq(saveCalls, 0);
+    eq(dlg.hidden, 0, "dialog phải ở lại để chọn lựa chọn");
+    eq(alerts.length, 1);
+    eq(alerts[0].indicator, "orange");
+    eq(alerts[0].message, ACCESSORY_BLOCK_MESSAGE);
+});
+
+// Cùng lỗi phụ kiện nhưng kèm giá thiếu phụ kiện — để chắc chắn ⛔ ghi giá.
+const RESULT_ACCESSORY_PRICE = Object.assign({}, RESULT_ACCESSORY_MISSING, {
+    cost_template: { GIA_BAN: 500000, GIA_VAT: 550000 },
+    gia_ban: 500000,
+    gia_vat: 550000,
+});
+
+checkAsync("(27d) F3b — lỗi CẤU HÌNH bộ phụ kiện ⇒ câu riêng, ⛔ báo nhầm thiếu lựa chọn", async () => {
+    const row = { doctype: "Quotation Item", name: "QTN-ITEM-27D", idx: 1,
+        al_bom: "BOM-1", al_bom_version: "V1",
+        al_calc_status: "Success", al_bom_result: '{"lines":[]}' };
+    const frm = { doc: { doctype: "Quotation", items: [row] },
+        dirty() {}, refresh_field() {} };
+    const dlg = makeDialog({ frm: frm, child_doc: row });
+    let saveCalls = 0;
+    dlg._save = () => { saveCalls += 1; return {}; };
+    dlg._last_result = {
+        buckets: {}, cost_template: {}, lines: [],
+        errors: { bom_items: {
+            "phu_kien_nhom_khong_ton_tai:ACC-SEL:loai_khoa":
+                "Bộ phụ kiện «Bộ PK»: biến ở ô «Nhóm lựa chọn» của dòng «Khóa» không còn trong Thư viện biến — mở bộ phụ kiện chọn lại biến.",
+        } },
+    };
+    const alerts = [];
+    const oldAlert = global.frappe.show_alert;
+    global.frappe.show_alert = (o) => alerts.push(o);
+    try { await dlg._on_primary_action(); await flush(); }
+    finally { global.frappe.show_alert = oldAlert; }
+    eq(saveCalls, 0);
+    eq(dlg.hidden, 0);
+    eq(alerts.length, 1, "phải có đúng 1 toast: " + JSON.stringify(alerts));
+    eq(alerts[0].indicator, "orange");
+    eq(alerts[0].message,
+        "Chưa áp dụng được — bộ phụ kiện đang cấu hình lỗi. Mở bộ phụ kiện sửa dòng được báo (hoặc chọn lại biến) rồi tính lại.");
+    if (alerts[0].message.indexOf("thiếu lựa chọn") >= 0) {
+        throw new Error("lỗi cấu hình bị báo nhầm thành thiếu lựa chọn");
+    }
+});
+
+check("(27e) F3 — preview đồng bộ trong dialog còn lỗi phụ kiện ⇒ Failed, ⛔ ghi giá", () => {
+    const tForm = makeCountedRowWith(RESULT_FIELDS,
+        Object.assign(FORM_ROW_CTX(), ROW_STALE));
+    const localsRow = Object.assign(FORM_ROW_CTX(), ROW_STALE);
+    const dlgRow = Object.assign(FORM_ROW_CTX(), ROW_STALE);
+    const frm = { doc: { items: [tForm.row] } };
+    const dlg = makePreviewDialog({ frm: frm, child_doc: dlgRow });
+    const setv = withSetValueRecorder(localsRow);
+    const getDoc = withGetDocSpy(() => localsRow);
+    const call = withCallSpy((o) => o.callback({ message: RESULT_ACCESSORY_PRICE }));
+    try {
+        dlg._exec_calculate_bom(fakeContainer(), 1, false, null);
+    } finally { setv.restore(); getDoc.restore(); call.restore(); }
+
+    eq(tForm.row.al_calc_status, "Failed", "còn lỗi phụ kiện ⇒ ⛔ Success");
+    eq(tForm.row.al_calc_error,
+        RESULT_ACCESSORY_MISSING.errors.bom_items["phu_kien_thieu_lua_chon:ACC-CDMQ-2C-DRAHO"]);
+    eq(tForm.row.al_gia_ban, ROW_STALE.al_gia_ban, "⛔ ghi al_gia_ban thiếu phụ kiện");
+    eq(tForm.row.al_gia_vat, ROW_STALE.al_gia_vat, "⛔ ghi al_gia_vat thiếu phụ kiện");
+    eq(tForm.row.rate, ROW_STALE.rate, "⛔ ghi rate thiếu phụ kiện");
+    eq(JSON.parse(tForm.row.al_bom_result).errors.bom_items,
+        RESULT_ACCESSORY_PRICE.errors.bom_items, "vẫn giữ al_bom_result để thấy lỗi");
+    eq(dlg._preview_unsaved, false, "⛔ đánh dấu kết quả preview chưa lưu thành công");
+    eq(dlg._last_result, RESULT_ACCESSORY_PRICE);
+});
+
+check("(27f) F3 — preview async (realtime) trong dialog còn lỗi phụ kiện ⇒ Failed, ⛔ ghi giá/toast thành công", () => {
+    const tForm = makeCountedRowWith(RESULT_FIELDS,
+        Object.assign(FORM_ROW_CTX(), ROW_STALE));
+    const localsRow = Object.assign(FORM_ROW_CTX(), ROW_STALE);
+    const dlgRow = Object.assign(FORM_ROW_CTX(), ROW_STALE);
+    const dlg = makePreviewDialog({ frm: { doc: { items: [tForm.row] } }, child_doc: dlgRow });
+    let handler = null;
+    const oldRealtime = global.frappe.realtime;
+    global.frappe.realtime = { on(ev, fn) { handler = fn; }, off() {} };
+    const setv = withSetValueRecorder(localsRow);
+    const getDoc = withGetDocSpy(() => localsRow);
+    const alerts = withAlertSpy();
+    try {
+        dlg._listen_realtime("JOB-F3", fakeContainer(), null);
+        assert(handler, "phải đăng ký listener realtime");
+        handler({ job_id: "JOB-F3", status: "Success", result: RESULT_ACCESSORY_PRICE });
+    } finally {
+        setv.restore(); getDoc.restore(); alerts.restore();
+        global.frappe.realtime = oldRealtime;
+    }
+
+    eq(tForm.row.al_calc_status, "Failed");
+    eq(tForm.row.al_calc_error,
+        RESULT_ACCESSORY_MISSING.errors.bom_items["phu_kien_thieu_lua_chon:ACC-CDMQ-2C-DRAHO"]);
+    eq(tForm.row.al_gia_ban, ROW_STALE.al_gia_ban, "⛔ ghi al_gia_ban");
+    eq(tForm.row.al_gia_vat, ROW_STALE.al_gia_vat, "⛔ ghi al_gia_vat");
+    eq(tForm.row.rate, ROW_STALE.rate, "⛔ ghi rate");
+    eq(dlg._preview_unsaved, false);
+    eq(alerts.alerts.some((a) => String(a.message).indexOf("Tính giá xong") >= 0), false,
+        "⛔ báo 'Tính giá xong' khi còn lỗi phụ kiện");
+});
+
+checkAsync("(27g) F3 — bulk sync còn lỗi phụ kiện ⇒ Failed, ⛔ ghi giá, báo rõ dòng", async () => {
+    const row = makeBulkRow();
+    const frm = { doc: { items: [row] }, dirty() {}, refresh_field() {} };
+    const alerts = withAlertSpy();
+    const msgs = [];
+    const oldMsgprint = global.frappe.msgprint;
+    global.frappe.msgprint = (m) => msgs.push(m);
+    try {
+        await runBulkCalc(frm, (o) => o.callback({ message: RESULT_ACCESSORY_PRICE }));
+    } finally {
+        global.frappe.msgprint = oldMsgprint;
+        alerts.restore();
+    }
+
+    eq(row.al_calc_status, "Failed");
+    eq(row.al_calc_error,
+        RESULT_ACCESSORY_MISSING.errors.bom_items["phu_kien_thieu_lua_chon:ACC-CDMQ-2C-DRAHO"]);
+    eq(row.al_gia_ban, ROW_STALE.al_gia_ban, "⛔ ghi al_gia_ban");
+    eq(row.al_gia_vat, ROW_STALE.al_gia_vat, "⛔ ghi al_gia_vat");
+    eq(row.rate, ROW_STALE.rate, "⛔ ghi rate");
+    const lastAlert = alerts.alerts[alerts.alerts.length - 1];
+    eq(lastAlert.indicator, "red");
+    if (String(lastAlert.message).indexOf("Bấm Lưu để ghi lại") >= 0) {
+        throw new Error("toast còn lỗi mà vẫn mời Bấm Lưu: " + lastAlert.message);
+    }
+    if (String(lastAlert.message).indexOf("Sửa các dòng lỗi") < 0) {
+        throw new Error("toast thiếu hướng dẫn sửa lỗi: " + lastAlert.message);
+    }
+    assert(msgs.some((m) => String(m.message).indexOf("SP-01") >= 0
+        && String(m.message).indexOf("cần chọn") >= 0),
+        "msgprint phải nêu rõ dòng nào và lỗi gì: " + JSON.stringify(msgs));
+});
+
+checkAsync("(27h) F3 — bulk async kết quả về còn lỗi phụ kiện ⇒ Failed, ⛔ ghi giá, báo rõ dòng", async () => {
+    const row = makeBulkRow();
+    const frm = { doc: { name: "SAL-QTN-F3", items: [row] }, dirty() {}, refresh_field() {} };
+    const handlers = {};
+    const old_realtime = global.frappe.realtime;
+    global.frappe.realtime = {
+        on(event, fn) { handlers[event] = fn; },
+        off(event) { if (handlers[event]) delete handlers[event]; },
+    };
+    const call = withCallSpy((o) => o.callback({
+        message: { async: true, job_id: "job-f3", message: "đang tính" },
+    }));
+    const getDoc = withGetDocSpy(() => row);
+    const setv = withSetValueRecorder(row);
+    const alerts = withAlertSpy();
+    const msgs = [];
+    const oldMsgprint = global.frappe.msgprint;
+    global.frappe.msgprint = (m) => msgs.push(m);
+    try {
+        quotation.quotation._calc_all_items(frm);
+        await flush();
+    } finally {
+        setv.restore(); getDoc.restore(); call.restore(); alerts.restore();
+    }
+    eq(row.al_calc_status, "Queued");
+    const handler = handlers["alumglass_bom_calc_done"];
+    assert(typeof handler === "function", "phải nghe realtime cho job nền");
+    try {
+        handler({ job_id: "job-f3", qi_name: row.name, status: "Success",
+            result: RESULT_ACCESSORY_PRICE });
+    } finally {
+        global.frappe.msgprint = oldMsgprint;
+        if (old_realtime === undefined) delete global.frappe.realtime;
+        else global.frappe.realtime = old_realtime;
+    }
+
+    eq(row.al_calc_status, "Failed");
+    eq(row.al_calc_error,
+        RESULT_ACCESSORY_MISSING.errors.bom_items["phu_kien_thieu_lua_chon:ACC-CDMQ-2C-DRAHO"]);
+    eq(row.al_gia_ban, ROW_STALE.al_gia_ban, "⛔ ghi al_gia_ban");
+    eq(row.al_gia_vat, ROW_STALE.al_gia_vat, "⛔ ghi al_gia_vat");
+    eq(row.rate, ROW_STALE.rate, "⛔ ghi rate");
+    assert(msgs.some((m) => String(m.message).indexOf("SP-01") >= 0
+        && String(m.message).indexOf("cần chọn") >= 0),
+        "msgprint phải nêu rõ dòng nào và lỗi gì: " + JSON.stringify(msgs));
+});
+
 function printSummary() {    console.log("\n" + "=".repeat(60));
     console.log("  TOTAL: " + (passed + failed.length) + "  PASS: " + passed +
         "  FAIL: " + failed.length);

@@ -185,6 +185,12 @@ Khai ô **Type** thế nào thì ô giá trị ở bộ biến hiện đúng ki�
 | `installation_height_m` | Chiều cao lắp đặt (m) | Float | 3 | 15 |
 | `glass_master` | Loại kính | Link → `AL Glass Master` | (trống) | KINH-LOWE-24 |
 | `accessory_set` | Bộ phụ kiện | Link → `AL Accessory Set` | (trống) | ACC-CDMQ-4C |
+| `loai_khoa` | Loại khóa | Select `Khóa đơn điểm` / `Khóa đa điểm` | (trống, bắt buộc chọn khi tính) | — (chỉ bản 2 cánh) |
+| `loai_ban_le` | Loại bản lề | Select `Bản lề Cối` / `Bản lề 3D` | (trống, bắt buộc chọn khi tính) | — (chỉ bản 2 cánh) |
+| `loai_tay_nam` | Loại tay nắm | Select `Tay nắm cửa đi` / `Tay nắm chữ D` | (trống, bắt buộc chọn khi tính) | — (chỉ bản 2 cánh) |
+
+> Ba biến lựa chọn phụ kiện (`loai_khoa`, `loai_ban_le`, `loai_tay_nam`) nằm trong `VS-CDMQ`
+> (bản 2 cánh) và **bắt buộc chọn** trước khi tính giá — xem §6.
 
 ### 3.5 Biến hệ thống — tích "System Variable?" rồi khai nguồn
 
@@ -231,7 +237,7 @@ phẩm) ⇒ khi tính giá có **cảnh báo "Thiếu giá trị cho biến …"
 Bộ biến là **danh sách chọn từ Thư viện biến**: mỗi dòng chọn một biến, đặt **giá trị mặc định**, có
 **bắt buộc** hay không, và **thứ tự hiện** trong dialog.
 
-### 4.1 `VS-CDMQ` — 11 dòng (bản 2 cánh)
+### 4.1 `VS-CDMQ` — 14 dòng (bản 2 cánh)
 
 | # | Biến | Mặc định | Bắt buộc |
 |---|---|---|---|
@@ -246,6 +252,9 @@ Bộ biến là **danh sách chọn từ Thư viện biến**: mỗi dòng chọ
 | 90 | `glass_master` | (trống) | |
 | 100 | `accessory_set` | (trống) | |
 | 110 | `installation_height_m` | 3 | |
+| 120 | `loai_khoa` | (trống) | ✔ |
+| 130 | `loai_ban_le` | (trống) | ✔ |
+| 140 | `loai_tay_nam` | (trống) | ✔ |
 
 ### 4.2 `VS-CDMQ-4C` — 14 dòng (bản 4 cánh)
 
@@ -345,9 +354,10 @@ DON → keo thường).
    **Variable Set** (§4), **Default Accessory Set** (§6).
 2. Bảng **Items** → **Add Row**: chọn **Slug** → **Material Category** tự điền.
 3. **Item Selection Mode** = `Fixed` ⇒ chọn **Item Code**; = `Rule` ⇒ chọn **Quy tắc chọn mã**, rồi:
-   · quy tắc tra theo dữ liệu **của một dòng khác** ⇒ bấm **Chọn dòng lấy dữ liệu** và chọn dòng nguồn
-     (ví dụ dòng kính). Đây là đường chính — ô **Rule Input Expression** khi đó **bị bỏ qua**;
-   · quy tắc không gắn dòng nào ⇒ mới điền **Rule Input Expression** (`items.<slug>.<field>`).
+   · quy tắc tra theo dữ liệu **của một dòng khác** ⇒ mở dòng trong bộ BOM, chọn dòng nguồn
+     ở ô **Lấy dữ liệu từ dòng** (ví dụ dòng kính) rồi lưu lại; lưu bộ BOM không tự tạo phiên bản —
+     nếu BOM đang dùng phiên bản đã phát hành thì mở BOM → **Tạo BOM Version mới** rồi **xuất bản** lại;
+   · quy tắc lấy thông số **toàn cục** của lượt tính ⇒ không cần chọn dòng.
 4. Điền **Width / Height / Qty Formula**.
 5. Chọn **Calc Pattern** đúng đơn vị (nhôm/kg, kính/m², keo/m, vít/cái).
 6. **Lưu** — hệ thống kiểm công thức và **cảnh báo** nếu dùng biến mà engine không có.
@@ -360,7 +370,54 @@ DON → keo thường).
 
 ## 6. Bộ phụ kiện — tay nắm, khóa, bản lề
 
-**Mở:** `AL Accessory Set` → `ACC-CDMQ-2C` / `ACC-CDMQ-4C`.
+**Mở:** `AL Accessory Set` → `ACC-CDMQ-2C-DRAHO` (bộ mặc định của `BS-CDMQ-2C`) / `ACC-CDMQ-4C`.
+Bộ cũ `ACC-CDMQ-2C` vẫn còn trong dữ liệu mẫu (không xoá); hướng dẫn chi tiết bộ theo lựa chọn:
+[Bộ phụ kiện theo lựa chọn](bo-phu-kien-theo-lua-chon.vi.md).
+
+### 6.1 Bộ mặc định Draho `ACC-CDMQ-2C-DRAHO` — 14 dòng
+
+Gắn bộ biến `VS-CDMQ` và **3 biến lựa chọn** (bắt buộc chọn trong dialog Tham số BOM):
+
+- **Loại khóa** (`loai_khoa`): `Khóa đơn điểm` / `Khóa đa điểm`
+- **Loại bản lề** (`loai_ban_le`): `Bản lề Cối` / `Bản lề 3D`
+- **Loại tay nắm** (`loai_tay_nam`): `Tay nắm cửa đi` / `Tay nắm chữ D`
+
+| Mã dòng (slug) | Mã vật tư | SL | Nhóm lựa chọn | Lựa chọn |
+|---|---|---|---|---|
+| `than_khoa_don` | MSC28/II | 1 | Loại khóa | Khóa đơn điểm |
+| `than_khoa_da` | MSC28/I | 1 | Loại khóa | Khóa đa điểm |
+| `diem_khoa_bien` | N40 | 2 | Loại khóa | Khóa đa điểm |
+| `vau_ham` | SK37 | 2 | Loại khóa | Khóa đa điểm |
+| `ban_le_coi` | T-MJ06 | 6 | Loại bản lề | Bản lề Cối |
+| `ban_le_3d_r` | LHD63-R | 3 | Loại bản lề | Bản lề 3D |
+| `ban_le_3d_l` | LHD63-L | 3 | Loại bản lề | Bản lề 3D |
+| `tay_nam_cua_di` | MZS20 | 1 | Loại tay nắm | Tay nắm cửa đi |
+| `tay_nam_chu_d` | `T-MLS03-L\LCNH02` | 1 | Loại tay nắm | Tay nắm chữ D |
+| `mieng_khoa` | AMS26-9A | 1 | (trống) | (trống) |
+| `loi_khoa` | KIL3247/T | 1 | (trống) | (trống) |
+| `chot_canh_phu_1` | SCX500B | 1 | (trống) | (trống) |
+| `chot_canh_phu_2` | SCX220B | 1 | (trống) | (trống) |
+| `ham_chot` | SK30A | 1 | (trống) | (trống) |
+
+- Dòng có **Nhóm lựa chọn + Lựa chọn** chỉ được tính khi người dùng chọn đúng giá trị đó.
+  Chưa chọn đủ 3 nhóm thì **chặn tính giá** và **không cho áp dụng** vào dòng; dialog báo tên nhóm
+  còn thiếu ở mục «Tham số phụ kiện». Chọn đủ rồi tính lại thì áp dụng bình thường.
+- Nếu kết quả tính còn lỗi lựa chọn phụ kiện thì mọi đường (Preview trong dialog, kết quả nền,
+  nút **Tính giá** hàng loạt) đều **không ghi giá** xuống dòng — dòng chuyển trạng thái **Lỗi** kèm
+  câu cần xử lý; Lưu báo giá còn dòng lỗi phụ kiện cũng bị chặn, báo rõ dòng nào.
+- Dòng để trống cả hai cột thì **luôn** được tính (5 dòng cố định: miếng khóa, lõi khóa, 2 chốt cánh
+  phụ, hàm chốt). Tay nắm cửa đi MZS20 là dòng **theo lựa chọn** «Loại tay nắm», không phải dòng luôn có.
+- Tổng phụ kiện (`VL_PK`) theo tổ hợp — ví dụ **Khóa đơn điểm + Bản lề Cối + Tay nắm cửa đi**:
+
+  ```
+  5 dòng cố định (miếng khóa, lõi khóa, 2 chốt cánh phụ, hàm chốt) = 121.360
+  Tay nắm cửa đi MZS20 (khi chọn «Tay nắm cửa đi»)                = 180.000
+  Khóa đơn điểm MSC28/II                                          = 117.040
+  Bản lề Cối T-MJ06 × 6                                           = 577.500
+  ⇒ VL_PK = 995.900 VND (thay bộ cũ VL_PK = 2.000.000)
+  ```
+
+### 6.2 Bộ cũ `ACC-CDMQ-2C` / `ACC-CDMQ-4C` — 3 dòng
 
 | Dòng | Mã | SL 2C | SL 4C | Ghi chú |
 |---|---|---|---|---|
@@ -368,26 +425,31 @@ DON → keo thường).
 | `khoa` | `KL-KHOA-01` | 1 | 1 | |
 | `ban_le` | `KL-T-MJ06` | công thức | công thức | `lookup_rule('RULE-BANLE-QTY', H_mm) * n_panel` |
 
-### 6.1 Làm theo từng bước
+### 6.3 Làm theo từng bước
 
-1. **New** → **Set Code** (vd `ACC-MOI-01`), **Set Name**, **Product Type** (`DOOR`).
-2. **Variable Set** — 🔴 chọn **đúng bộ biến của sản phẩm** (`VS-CDMQ` / `VS-CDMQ-4C`). Công thức số
-   lượng ở đây dùng `H_mm`, `n_panel` — hai biến này chỉ có khi bộ biến đã gắn.
-3. Bảng **Items** → **Add Row**: chọn **Slug** (`tay_nam`, `khoa`, `ban_le` — xem §1).
-4. Chọn **Item Code**, điền **Qty** (số cố định) **hoặc** **Qty Formula** (công thức). Đã có công thức
+1. **New** → **Mã bộ phụ kiện** (vd `ACC-MOI-01`), **Tên bộ phụ kiện**, **Loại sản phẩm** (`DOOR`).
+2. **Bộ biến** — 🔴 chọn **đúng bộ biến của sản phẩm** (`VS-CDMQ` / `VS-CDMQ-4C`). Công thức số
+   lượng và biến lựa chọn ở đây chỉ có khi bộ biến đã gắn.
+3. Bảng **Phụ kiện** → **Add Row**: chọn **Slug** (`tay_nam`, `khoa`, `ban_le` — xem §1).
+4. Dòng theo lựa chọn (bộ Draho): chọn **Nhóm lựa chọn** (biến `Select`) → ô **Lựa chọn** tự nạp
+   danh sách của biến; ⛔ gõ tay. Dòng luôn tính: để trống cả hai cột.
+5. Chọn **Mã sản phẩm**, điền **Số lượng cố định** **hoặc** **Công thức số lượng**. Đã có công thức
    thì ô số lượng để trống.
-5. **Lưu**.
+6. **Lưu**.
 
-**Vì sao bản lề dùng công thức:** số bản lề phụ thuộc chiều cao cửa.
+**Vì sao bộ cũ dùng công thức cho bản lề:** số bản lề phụ thuộc chiều cao cửa.
 
 ```
 RULE-BANLE-QTY:   0–2100mm → 2/cánh · 2101–2700mm → 4/cánh · 2701mm trở lên → 4/cánh
-2C: H_mm 2600 → 4 × 2 cánh = 8 bản lề  → VL_PK = 1.440.000 (bản lề) + 210.000 + 350.000 = 2.000.000
+2C bộ cũ: H_mm 2600 → 4 × 2 cánh = 8 bản lề → VL_PK = 1.440.000 + 210.000 + 350.000 = 2.000.000
 4C: H_mm 3200 → 4 × 4 cánh = 16 bản lề
 ```
 
-> 🔴 **Mốc nhạy cảm:** bậc 2101–2700 phải là **4**, không phải 3. Đổi thành 3 là giá 2 cánh lệch
-> khoảng 581.540 đồng — và lệch đúng mốc kiểm ở §12.
+> 🔴 **Mốc nhạy cảm (bộ cũ):** bậc 2101–2700 phải là **4**, không phải 3. Đổi thành 3 là giá 2 cánh
+> lệch khoảng 581.540 đồng — và lệch đúng mốc kiểm ở §12.
+>
+> Bộ Draho `ACC-CDMQ-2C-DRAHO` dùng số lượng cố định (bản lề cối × 6), không dùng `RULE-BANLE-QTY`;
+> đổi giá so với mốc §12 là do đổi tổ hợp lựa chọn phụ kiện.
 
 ---
 
@@ -527,10 +589,11 @@ Sau khi cài/dời dữ liệu, tính thử hai sản phẩm mẫu với đúng 
 
 | Sản phẩm | Tham số tính | **GIA_VAT phải bằng** |
 |---|---|---|
-| **CDMQ-2C** | W 2400 · H 2600 · 2 cánh · ô kính 600 · WHITE · IMPORT · dày 20 · POWDER_COATED | **22.717.289** |
+| **CDMQ-2C** | W 2400 · H 2600 · 2 cánh · ô kính 600 · WHITE · IMPORT · dày 20 · POWDER_COATED · Loại khóa = Khóa đơn điểm · Loại bản lề = Bản lề Cối · Loại tay nắm = Tay nắm cửa đi | **21.095.250** |
 | **CDMQ-4C** | W 3600 · H 3200 · 4 cánh · ô trên 600 · ô dưới 400 · vách 800×2800 · DARK · IMPORT · dày 20 · POWDER_COATED · cao lắp 15 m | **47.430.808** |
 
-Lệch nhiều thì soi theo thứ tự: **VL_PK** (bản lề — §6) → **VL_NHOM** (trọng lượng riêng của mã nhôm) →
+Lệch nhiều thì soi theo thứ tự: **VL_PK** (bộ phụ kiện Draho — §6.1: tổ hợp lựa chọn đơn điểm + cối +
+tay nắm cửa đi = 995.900) → **VL_NHOM** (trọng lượng riêng của mã nhôm) →
 **VL_KINH** (diện tích kính, hệ số phụ kiện) → **% nhân công / overhead / VAT** (§3.5).
 
 ---
@@ -546,9 +609,9 @@ Lệch nhiều thì soi theo thứ tự: **VL_PK** (bản lề — §6) → **VL
 | Màu nhôm | WHITE (×1,00) | DARK (×1,08) |
 | Cao lắp đặt | 3 m (×1,0) | 15 m (×1,2) |
 | Số dòng BOM | 14 | 22 |
-| Bộ biến | `VS-CDMQ` (11) | `VS-CDMQ-4C` (14) |
-| Bộ phụ kiện | `ACC-CDMQ-2C` | `ACC-CDMQ-4C` |
-| Mốc GIA_VAT | 22.717.289 | 47.430.808 |
+| Bộ biến | `VS-CDMQ` (14) | `VS-CDMQ-4C` (14) |
+| Bộ phụ kiện | `ACC-CDMQ-2C-DRAHO` (mặc định; bộ cũ `ACC-CDMQ-2C` vẫn còn) | `ACC-CDMQ-4C` |
+| Mốc GIA_VAT | 21.095.250 (với Khóa đơn điểm · Bản lề Cối · Tay nắm cửa đi) | 47.430.808 |
 
 ---
 
@@ -561,8 +624,9 @@ Lệch nhiều thì soi theo thứ tự: **VL_PK** (bản lề — §6) → **VL
 | Cảnh báo **"Thiếu giá trị cho biến …"** khi tính | Biến hệ thống **đã khai Source Doctype/Source Field** nhưng không ra giá trị: bản ghi nguồn để trống, hoặc bộ BOM chưa gắn hệ nhôm / loại sản phẩm | Kiểm bản ghi nguồn (hệ nhôm, loại sản phẩm) và ô nguồn ở Thư viện biến (§3.5) rồi tính lại |
 | Dòng nẹp/keo có **mã hàng trống** | Quy tắc chọn mã chưa có khoảng giá trị phủ hết, hoặc đầu vào quy tắc không đọc được | Kiểm `RULE-NEP-GLASSTHICK` / `RULE-KEO-GLASSTYPE`; kiểm dòng kính có *Kính mặc định* |
 | Cảnh báo công thức *"Công thức dùng biến theo dòng không đúng dạng"* | Công thức bộ BOM viết `unit_price` thay vì `items.<slug>.unit_price` | Sửa công thức |
-| Dòng chọn mã theo quy tắc nhưng **mã hàng trống**, có câu "chưa chọn **dòng lấy dữ liệu**" | Quy tắc tra theo dữ liệu một dòng mà chưa chỉ dòng nguồn | Bấm **Chọn dòng lấy dữ liệu** (§5.5) |
-| Giá lệch vài trăm nghìn ở bản 2 cánh | Bậc `RULE-BANLE-QTY` 2101–2700 bị sửa (phải = 4) | Trả bậc về 4 (§6) |
+| Dòng chọn mã theo quy tắc nhưng **mã hàng trống**, có câu "chưa chọn **dòng nguồn**" | Quy tắc tra theo dữ liệu một dòng mà chưa chỉ dòng nguồn | Mở dòng trong bộ BOM, chọn dòng nguồn ở ô **Lấy dữ liệu từ dòng** rồi lưu lại (§5.5) |
+| Giá lệch vài trăm nghìn ở bản 2 cánh | Bộ Draho: đổi tổ hợp lựa chọn phụ kiện (khóa / bản lề / tay nắm). Bộ cũ `ACC-CDMQ-2C`: bậc `RULE-BANLE-QTY` 2101–2700 bị sửa (phải = 4) | Chọn đúng tổ hợp ở §12 (§6.1); bộ cũ trả bậc về 4 (§6.3) |
+| Tính giá báo **"Bộ phụ kiện «…» cần chọn «Loại khóa» trước khi tính giá."** | Bộ Draho có dòng theo lựa chọn mà chưa chọn đủ 3 biến lựa chọn | Chọn Loại khóa, Loại bản lề, Loại tay nắm trong dialog Tham số BOM (§6.1) |
 | Giá lệch khoảng 100 lần | Biến phần trăm **không nhận ra là phần trăm**: tên không kết thúc `_PCT/_RATE/_MARGIN` và Type chưa khai *Percent* | Đổi tên hoặc khai Type = Percent (§3.5) |
 | Cột **thành tiền** của dòng = 0 dù có số lượng | Mã vật tư chưa có **Item Price** ở bảng giá đang dùng | Thêm giá (§2) |
 | Nút **Lưu** bị từ chối, báo không có quyền | Tài khoản thiếu quyền trên DocType | Nhờ quản trị cấp quyền (§0) |
@@ -577,7 +641,8 @@ Lệch nhiều thì soi theo thứ tự: **VL_PK** (bản lề — §6) → **VL
 - [ ] Biến dùng trong bộ biến đã có trong **Thư viện biến**, đúng kiểu, đủ *Select Options* / *Link Doctype*.
 - [ ] Biến hệ thống đã khai **nguồn** và bản ghi nguồn có giá trị.
 - [ ] Bộ BOM lưu **không còn cảnh báo** về biến / công thức.
-- [ ] Bộ phụ kiện đã gắn đúng bộ biến (nếu dùng `n_panel`, `H_mm`).
+- [ ] Bộ phụ kiện đã gắn đúng bộ biến (nếu dùng `n_panel`, `H_mm`, hoặc dòng theo lựa chọn).
+- [ ] Bộ phụ kiện có dòng theo lựa chọn: đã chọn đủ **Loại khóa / Loại bản lề / Loại tay nắm** khi tính.
 - [ ] Sản phẩm đã gắn **Bộ BOM** + **Mẫu tính giá mặc định**, đã có **Phiên bản giá Published**.
 - [ ] Trang *Cấu hình sản phẩm*: 7 khối **xanh lá** (khối **xám "Chưa gắn"** là chấp nhận được nếu bạn cố ý không dùng mảnh đó).
 - [ ] Tính thử một bộ tham số và đối chiếu mốc §12 (nếu là sản phẩm mẫu).

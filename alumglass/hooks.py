@@ -51,7 +51,12 @@ app_include_js = [
     # v1.1.2 (2026-11-25d): khối điều kiện trên dòng BOM dùng tiêu đề GỌN
     # (⛔ lặp câu quy tắc phía trên), câu nhắc đổi sang ô "Quy tắc chọn mã".
     "/assets/alumglass/js/al_bom_item.js?v=1.1.2",
-    "/assets/alumglass/js/al_accessory_item.js?v=1.0.1",
+    # v1.0.3 (2026-12-15): ô «Lựa chọn» lấy danh sách theo biến ở ô «Nhóm
+    # lựa chọn» (§12.2) + lọc dropdown chỉ biến Select, xử lý lỗi mạng/biến
+    # rỗng — bump để trình duyệt nạp asset mới.
+    # v1.0.4 (2026-12-15d): hiện câu lỗi máy chủ (ưu tiên quyền) + không cache
+    # biến Select chưa khai lựa chọn.
+    "/assets/alumglass/js/al_accessory_item.js?v=1.0.4",
     # 2026-11-27 (Owner): ô giá trị trong bảng con `AL Variable Set Item` phải
     # hiện ĐÚNG KIỂU của biến (Select / Link / Float / Int / Data) — cùng lý do
     # trên (doctype con không tự eval JS). Tệp chỉ đổi kiểu ô trên bản meta
@@ -70,7 +75,10 @@ app_include_js = [
     # để trang nạp được qua /assets (doctype_js không phục vụ như asset).
     # v1.0.2: vòng sửa UX1 (nhãn kiểu Việt, nút lỗi không kẹt, cảnh báo tham
     # số đã đổi, tiêu đề Nhập/xuất Excel).
-    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.2",
+    # v1.0.3: thống nhất câu «Lấy dữ liệu từ dòng» cho lý do thiếu mã (UX1 F4).
+    # v1.0.4 (2026-12-15d): chặn ghi giá khi còn lỗi lựa chọn phụ kiện ở mọi
+    # đường (dialog sync/async, bulk) + phân biệt lỗi thiếu lựa chọn/cấu hình.
+    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.4",
     # Đèn báo mã cũ: so dấu build của quotation.js với bản mong đợi — trình
     # duyệt còn cache doctype_js cũ thì báo người dùng (xem tệp + docs/ops).
     # v0.0.7 (2026-11-25c): dấu build mong đợi đổi theo quotation.js.
@@ -78,7 +86,10 @@ app_include_js = [
     # slug + giữ cờ quy tắc) ⇒ nâng dấu build cùng lúc.
     # v0.0.9 (2026-12-15a): dialog tham số 9 vùng + trang Tính giá nhanh.
     # v0.0.10 (2026-12-15b): sửa UX1 vòng 2–3 (core + quotation + beacon cùng dấu).
-    "/assets/alumglass/js/build_beacon.js?v=0.0.10",
+    # v0.0.11 (2026-12-15c): dấu build mới + câu «Lấy dữ liệu từ dòng».
+    # v0.0.12 (2026-12-15d): sửa nốt F3/F3b/F10/F11 (chặn ghi giá khi lỗi phụ
+    # kiện, câu lỗi quyền/cấu hình, cache biến có lựa chọn).
+    "/assets/alumglass/js/build_beacon.js?v=0.0.12",
 ]
 app_include_css = [
     "/assets/alumglass/css/formula_fix.css?v=1.0.0",
@@ -144,7 +155,10 @@ doc_events = {
         # dòng lệch rồi mới ghi, ⛔ không chặn người dùng. Dòng khớp
         # `calc_meta.params_hash` ⇒ 0 lượt engine. Handler tự bỏ qua khi
         # docstatus != 0 (submit/cancel có luồng riêng, ⛔ tính lại giá).
-        "validate": "alumglass.api.preview_guard.validate_preview_freshness",
+        "validate": [
+            "alumglass.api.preview_guard.validate_preview_freshness",
+            "alumglass.api.quotation_events.validate_accessory_selection_errors",
+        ],
     },
     # V6 Phase 1d: backfill `input_vars` (biến phụ theo calc_pattern) khi save
     # AL Bom Item — line luôn có đủ key biến phụ để engine B3 truyền vào

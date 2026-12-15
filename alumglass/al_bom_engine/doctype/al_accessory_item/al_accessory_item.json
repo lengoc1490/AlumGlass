@@ -9,6 +9,8 @@
   "slug",
   "item_code",
   "qty",
+  "selection_group",
+  "selection_value",
   "qty_formula",
   "qty_formula_helper_html",
   "calc_pattern",
@@ -44,6 +46,21 @@
    "fieldtype": "Float",
    "in_list_view": 1,
    "label": "Số lượng cố định"
+  },
+  {
+   "description": "Chọn biến kiểu Danh sách chọn trong Thư viện biến để nhóm các dòng phụ kiện loại trừ lẫn nhau. Để trống cả hai ô Nhóm lựa chọn và Lựa chọn nếu dòng luôn được tính.",
+   "fieldname": "selection_group",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Nhóm lựa chọn",
+   "options": "AL Variable Library"
+  },
+  {
+   "description": "Giá trị lựa chọn của biến ở ô Nhóm lựa chọn. Dòng chỉ được tính khi người báo giá chọn đúng giá trị này.",
+   "fieldname": "selection_value",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Lựa chọn"
   },
   {
    "description": "Công thức tính số lượng, ví dụ roundup(H_mm/700,0)*n_panel. Dùng biến trong Bộ biến.",
@@ -113,7 +130,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-11-26 16:05:26.537146",
+ "modified": "2026-12-15 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "AL Bom Engine",
  "name": "AL Accessory Item",

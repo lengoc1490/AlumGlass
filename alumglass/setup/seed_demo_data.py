@@ -5,6 +5,18 @@ import frappe
 from frappe.utils import now
 
 from alumglass.formula_handlers import CALC_EXPR
+from alumglass.setup.accessory_draho import (
+    DRAHO_ACCESSORY_ROWS,
+    DRAHO_ACCESSORY_SET_CODE,
+    DRAHO_ACCESSORY_SET_NAME,
+    DRAHO_BRAND,
+    DRAHO_ITEMS,
+    DRAHO_PRICES,
+    DRAHO_PRODUCT_TYPE,
+    DRAHO_SLUGS,
+    DRAHO_VARIABLE_SET,
+    SELECTION_VARIABLES,
+)
 
 def seed_all():
     _uoms(); _global_vars(); _seed_async_threshold(); _item_groups(); _brands(); _color_standards()
@@ -14,7 +26,7 @@ def seed_all():
     _variable_set(); _calc_rules(); _items(); _item_prices()
     _dynamic_item_rules(); _pricing_dimensions(); _variable_dimension_mapping()
     _cost_template()
-    _accessory_set(); _bom_items_and_set(); _bom(); _bom_version()
+    _accessory_set(); _accessory_set_draho(); _bom_items_and_set(); _bom(); _bom_version()
     # CDMQ-4C: seed sản phẩm phức tạp (4 cánh + 2 transom + sidelite).
     # ★ 2026-08-18 FIX: trước đây seed_cdmq_4c() KHÔNG được gọi trong seed_all()
     # → run_test.test_cdmq_4c() lỗi "AL BOM BOM-CDMQ-4C not found" trên site mới.
@@ -27,7 +39,7 @@ def _ex(dt,k): return frappe.db.exists(dt,k)
 def _ins(doc): doc.insert(ignore_permissions=True)
 
 def _uoms():
-    for u in ["Kg","m2","m"]:
+    for u in ["Kg","m2","m","Nos"]:
         if not _ex("UOM",u): _ins(frappe.get_doc({"doctype":"UOM","uom_name":u}))
 
 def _global_vars():
@@ -77,7 +89,7 @@ def _item_groups():
         }))
 
 def _brands():
-    for b in ["XINGFA","ALUMIL","KINLONG"]:
+    for b in ["XINGFA","ALUMIL","KINLONG",DRAHO_BRAND]:
         if not _ex("Brand",b): _ins(frappe.get_doc({"doctype":"Brand","brand":b}))
 
 def _color_standards():
@@ -205,6 +217,9 @@ def _slug_library():
         # CDMQ-4C: 4 cánh + 2 transom + sidelite
         ("khung_dung_trai","Khung đứng trái","NHOM"),("khung_dung_phai","Khung đứng phải","NHOM"),("do_ngang_tren","Đố ngang trên","NHOM"),("do_ngang_duoi","Đố ngang dưới","NHOM"),("canh_dung_c1","Cánh đứng cánh 1","NHOM"),("canh_dung_c2","Cánh đứng cánh 2","NHOM"),("canh_dung_c3","Cánh đứng cánh 3","NHOM"),("canh_dung_c4","Cánh đứng cánh 4","NHOM"),("canh_ngang_c1","Cánh ngang cánh 1","NHOM"),("canh_ngang_c2","Cánh ngang cánh 2","NHOM"),("canh_ngang_c3","Cánh ngang cánh 3","NHOM"),("canh_ngang_c4","Cánh ngang cánh 4","NHOM"),("kinh_fixed_top","Kính cố định trên","KINH"),("kinh_fixed_bottom","Kính cố định dưới","KINH"),("kinh_canh","Kính cánh","KINH"),("kinh_sidelite","Kính vách bên","KINH"),("nep_kinh_top","Nẹp kính ô trên","NHOM"),("nep_kinh_bottom","Nẹp kính ô dưới","NHOM"),("nep_kinh_canh","Nẹp kính cánh","NHOM"),("nep_kinh_sidelite","Nẹp kính vách","NHOM"),("keo_top","Keo ô kính trên","VTP"),("keo_bottom","Keo ô kính dưới","VTP"),("keo_canh","Keo kính cánh","VTP"),("keo_sidelite","Keo kính vách","VTP")]:
         if not _ex("AL Slug Library",s): _ins(frappe.get_doc({"doctype":"AL Slug Library","slug":s,"label":l,"category":c}))
+    # Mã dòng phụ kiện Draho theo lựa chọn (§12.2) — dùng chung với patch cũ.
+    for s,l,c in DRAHO_SLUGS:
+        if not _ex("AL Slug Library",s): _ins(frappe.get_doc({"doctype":"AL Slug Library","slug":s,"label":l,"category":c}))
 
 
 def _variable_library():
@@ -261,11 +276,27 @@ def _variable_library():
             "usage": "Toàn đơn" if sys else "Người dùng nhập",
             "source_doctype": sdt or None, "source_field": sf or None,
         }))
+    # Biến Select cho bộ phụ kiện theo lựa chọn (§12.3) — nhãn «Phụ kiện» để
+    # hộp thoại báo giá đưa vào vùng «Tham số phụ kiện».
+    for spec in SELECTION_VARIABLES:
+        vn = spec["var_name"]
+        if _ex("AL Variable Library", vn): continue
+        _ins(frappe.get_doc({
+            "doctype": "AL Variable Library", "var_name": vn,
+            "var_label": spec["var_label"], "var_type": "Select",
+            "select_options": spec["select_options"], "default_value": "",
+            "group_label": "Phụ kiện", "is_system": 0, "is_input": 1,
+            "usage": "Người dùng nhập", "description": spec["description"],
+        }))
 
 def _variable_set():
     if _ex("AL Variable Set","VS-CDMQ"): return
     doc=frappe.get_doc({"doctype":"AL Variable Set","set_code":"VS-CDMQ","set_name":"Cửa đi 2 cánh mở quay + ô kính","product_type":"DOOR"})
-    for vn,dv,sr,rq in [("W_mm","2400",10,1),("H_mm","2600",20,1),("TransomHeight_mm","600",30,0),("n_panel","2",40,1),("aluminum_color","WHITE",50,1),("aluminum_origin","IMPORT",60,1),("aluminum_thickness","20",70,0),("aluminum_surface","POWDER_COATED",80,0),("glass_master","",90,0),("accessory_set","",100,0),("installation_height_m","3",110,0)]:
+    selection_items = [
+        (spec["var_name"], "", 120 + index * 10, 1)
+        for index, spec in enumerate(SELECTION_VARIABLES)
+    ]
+    for vn,dv,sr,rq in [("W_mm","2400",10,1),("H_mm","2600",20,1),("TransomHeight_mm","600",30,0),("n_panel","2",40,1),("aluminum_color","WHITE",50,1),("aluminum_origin","IMPORT",60,1),("aluminum_thickness","20",70,0),("aluminum_surface","POWDER_COATED",80,0),("glass_master","",90,0),("accessory_set","",100,0),("installation_height_m","3",110,0)] + selection_items:
         doc.append("items",{"variable":vn,"default_value":dv,"sort_order":sr,"is_required":rq})
     _ins(doc)
 
@@ -301,12 +332,17 @@ def _calc_rules():
 def _items():
     for c,n,ig,b,u,w in [("NHOM-XINGFA","Nhôm Xingfa (đại diện)","NHOM_XINGFA","XINGFA","Kg",0),("XF55-KB-20","Khung bao H55 2.0mm","NHOM_XINGFA","XINGFA","Kg",1.257),("XF55-CANH-20","Cánh mở quay 2.0mm","NHOM_XINGFA","XINGFA","Kg",1.350),("C3211-20","Nẹp kính >16mm","NHOM_XINGFA","XINGFA","Kg",0.312),("C3210-20","Nẹp kính 11-16mm","NHOM_XINGFA","XINGFA","Kg",0.245),("C3209-20","Nẹp kính <=10.38mm","NHOM_XINGFA","XINGFA","Kg",0.198),("KINH-LOWE-24","Kính Low-E 24mm","KINH","","m2",0),("KINH-DON-8","Kính dán 8mm","KINH","","m2",0),("KEO-TT-01","Keo trung tính","VTP","","m",0),("KEO-TT-02","Keo thường","VTP","","m",0),("GIO-EPDM-55","Gioăng EPDM 55","VTP","","m",0),("VIT-TK-35X16","Vít tự khoan 3.5x16","VTP","","Nos",0),("KL-MZS20","Tay nắm Kinlong MZS20","ACCESSORY","KINLONG","Nos",0),("KL-KHOA-01","Khóa Kinlong 01","ACCESSORY","KINLONG","Nos",0),("KL-T-MJ06","Bản lề cối MJ06","ACCESSORY","KINLONG","Nos",0)]:
         if not _ex("Item",c): _ins(frappe.get_doc({"doctype":"Item","item_code":c,"item_name":n,"item_group":ig,"brand":b or None,"stock_uom":u,"weight_per_unit":w,"is_stock_item":1}))
+    # Phụ kiện Draho — mã lấy từ file, hãng DRAHO, nhóm ACCESSORY, đơn vị Nos.
+    for c,n,ig,b,u in DRAHO_ITEMS:
+        if not _ex("Item",c): _ins(frappe.get_doc({"doctype":"Item","item_code":c,"item_name":n,"item_group":ig,"brand":b or None,"stock_uom":u,"weight_per_unit":0,"is_stock_item":1}))
 
 def _item_prices():
-    for c in ["NHOM-XINGFA","XF55-KB-20","XF55-CANH-20","C3211-20","C3210-20","C3209-20","KINH-LOWE-24","KINH-DON-8","KEO-TT-01","KEO-TT-02","GIO-EPDM-55","VIT-TK-35X16","KL-MZS20","KL-KHOA-01","KL-T-MJ06"]:
+    codes = ["NHOM-XINGFA","XF55-KB-20","XF55-CANH-20","C3211-20","C3210-20","C3209-20","KINH-LOWE-24","KINH-DON-8","KEO-TT-01","KEO-TT-02","GIO-EPDM-55","VIT-TK-35X16","KL-MZS20","KL-KHOA-01","KL-T-MJ06"] + [row[0] for row in DRAHO_ITEMS]
+    for c in codes:
         frappe.db.sql("DELETE FROM `tabItem Price` WHERE item_code=%s",(c,))
     frappe.db.commit()
-    for c,r in [("NHOM-XINGFA",113000),("XF55-KB-20",113000),("XF55-CANH-20",113000),("C3211-20",113000),("C3210-20",113000),("C3209-20",113000),("KINH-LOWE-24",1150000),("KINH-DON-8",550000),("KEO-TT-01",45000),("KEO-TT-02",30000),("GIO-EPDM-55",1250),("VIT-TK-35X16",850),("KL-MZS20",210000),("KL-KHOA-01",350000),("KL-T-MJ06",180000)]:
+    prices = [("NHOM-XINGFA",113000),("XF55-KB-20",113000),("XF55-CANH-20",113000),("C3211-20",113000),("C3210-20",113000),("C3209-20",113000),("KINH-LOWE-24",1150000),("KINH-DON-8",550000),("KEO-TT-01",45000),("KEO-TT-02",30000),("GIO-EPDM-55",1250),("VIT-TK-35X16",850),("KL-MZS20",210000),("KL-KHOA-01",350000),("KL-T-MJ06",180000)] + [(row[0], DRAHO_PRICES[row[0]]) for row in DRAHO_ITEMS]
+    for c,r in prices:
         _ins(frappe.get_doc({"doctype":"Item Price","item_code":c,"price_list":"Standard Selling","price_list_rate":r,"currency":"VND","buying":0,"selling":1}))
 
 def _dynamic_item_rules():
@@ -348,9 +384,26 @@ def _accessory_set():
         doc.append("items",{"slug":s,"item_code":ic,"qty":q,"qty_formula":qf})
     _ins(doc)
 
+def _accessory_set_draho():
+    """Bộ phụ kiện mẫu Draho theo lựa chọn (§12.4) — 14 dòng."""
+    if _ex("AL Accessory Set", DRAHO_ACCESSORY_SET_CODE): return
+    doc = frappe.get_doc({
+        "doctype": "AL Accessory Set",
+        "set_code": DRAHO_ACCESSORY_SET_CODE,
+        "set_name": DRAHO_ACCESSORY_SET_NAME,
+        "product_type": DRAHO_PRODUCT_TYPE,
+        "variable_set": DRAHO_VARIABLE_SET,
+    })
+    for slug, item_code, qty, group, value in DRAHO_ACCESSORY_ROWS:
+        doc.append("items", {
+            "slug": slug, "item_code": item_code, "qty": qty,
+            "selection_group": group, "selection_value": value,
+        })
+    _ins(doc)
+
 def _bom_items_and_set():
     if _ex("AL Bom Set","BS-CDMQ-2C"): return
-    doc=frappe.get_doc({"doctype":"AL Bom Set","set_code":"BS-CDMQ-2C","set_name":"Cửa đi 2 cánh mở quay + ô kính cố định","product_type":"DOOR","profile_system":"XINGFA_55","variable_set":"VS-CDMQ","default_accessory_set":"ACC-CDMQ-2C"})
+    doc=frappe.get_doc({"doctype":"AL Bom Set","set_code":"BS-CDMQ-2C","set_name":"Cửa đi 2 cánh mở quay + ô kính cố định","product_type":"DOOR","profile_system":"XINGFA_55","variable_set":"VS-CDMQ","default_accessory_set":DRAHO_ACCESSORY_SET_CODE})
     items=[("khung_ngang_tren","Fixed","XF55-KB-20","W_mm","","1","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("khung_ngang_duoi","Fixed","XF55-KB-20","W_mm","","1","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("khung_dung","Fixed","XF55-KB-20","H_mm","","2","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("do_ngang","Fixed","XF55-KB-20","W_mm - 2*OFFSET_DO_NGANG","","1","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("canh_ngang","Fixed","XF55-CANH-20","safe_div(W_mm, n_panel, 0) - OFFSET_FRAME","","2*n_panel","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("canh_dung","Fixed","XF55-CANH-20","(H_mm-TransomHeight_mm) - OFFSET_FRAME","","2*n_panel","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("kinh_tren","Fixed","KINH-LOWE-24","W_mm - 2*OFFSET_FIXED","TransomHeight_mm - OFFSET_FIXED","1","AREA","VL_KINH","Fixed",""),("kinh_duoi","Fixed","KINH-LOWE-24","safe_div(W_mm, n_panel, 0) - OFFSET_GLASS","(H_mm-TransomHeight_mm) - OFFSET_GLASS","n_panel","AREA","VL_KINH","Fixed",""),("nep_kinh_tren","Rule","","2*(items.kinh_tren.width + items.kinh_tren.height)","","2","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("nep_kinh_duoi","Rule","","2*(items.kinh_duoi.width + items.kinh_duoi.height)","","2*n_panel","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("keo_tren","Rule","","2*(items.kinh_tren.width + items.kinh_tren.height)","","1","LENGTH_ONLY","VL_VTP","Fixed",""),("keo_duoi","Rule","","2*(items.kinh_duoi.width + items.kinh_duoi.height)","","n_panel","LENGTH_ONLY","VL_VTP","Fixed",""),("gioang","Fixed","GIO-EPDM-55","items.khung_ngang_tren.width + items.khung_ngang_duoi.width + 2*items.khung_dung.width","","1","LENGTH_ONLY","VL_VTP","Fixed",""),("vit","Fixed","VIT-TK-35X16","","","10*n_panel + 8","COUNT","VL_VTP","Fixed","")]
     for s,mode,ic,w,h,q,calc,bkt,ptype,pbi in items:
         cat=frappe.db.get_value("AL Slug Library",s,"category")

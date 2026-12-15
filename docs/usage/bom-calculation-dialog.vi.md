@@ -47,6 +47,12 @@ và vùng tham số **vẽ lại ngay trong cửa sổ** (không mở cửa sổ
 Đổi bất kỳ tham số nào → hệ thống tự tính lại sau vài giây. Trong lúc chờ có dòng nhắc
 vàng: *"Tham số vừa đổi — đang tự động tính lại giá..."*.
 
+## Vùng "Tham số phụ kiện"
+
+Các biến nhóm **Phụ kiện** (ví dụ **Loại khóa**, **Loại bản lề**, **Loại tay nắm**)
+hiện ở đây thành ô chọn; bộ phụ kiện chỉ tính những dòng khớp lựa chọn. Chi tiết
+cách khai bộ phụ kiện và lựa chọn: `docs/usage/bo-phu-kien-theo-lua-chon.vi.md`.
+
 ## Vùng "Kính theo vị trí"
 
 Mỗi vị trí kính có một ô chọn kính riêng, **luôn có** — kể cả khi BOM không khai mã

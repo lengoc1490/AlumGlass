@@ -1493,6 +1493,45 @@ def _inject_variable_set_vars(variables, doctype, docname, resolved=None):
         pass
 
 
+@frappe.whitelist()
+def get_accessory_selection_variable(variable=None):
+    """Thông tin biến dùng làm «Nhóm lựa chọn» trên dòng phụ kiện (§12.2).
+
+    Trả `{var_name, var_label, var_type, select_options}` để ô «Lựa chọn»
+    dựng danh sách chọn giống ô giá trị của `AL Variable Set Item`. Biến không
+    tồn tại/đã xoá ⇒ `{}` (client báo biến không còn và bỏ nhóm/giá trị).
+    Thiếu quyền đọc biến ⇒ ném PermissionError với câu người-đọc-được, ⛔ phơi
+    tên DocType/tên bản ghi biến.
+    """
+    name = str(variable or "").strip()
+    if not name:
+        return {}
+    try:
+        allowed = _has_permission_no_throw("AL Variable Library", "read", name)
+    except frappe.DoesNotExistError:
+        return {}
+    if not allowed:
+        # Phân biệt biến đã xoá với thiếu quyền — vẫn không trả nội dung biến
+        # cho người không có quyền đọc.
+        if not frappe.db.exists("AL Variable Library", name):
+            return {}
+        frappe.throw(
+            _("Bạn không có quyền xem danh sách lựa chọn của biến này — nhờ "
+              "quản trị cấp quyền rồi chọn lại."),
+            frappe.PermissionError,
+        )
+    try:
+        doc = frappe.get_cached_doc("AL Variable Library", name)
+    except frappe.DoesNotExistError:
+        return {}
+    return {
+        "var_name": doc.get("var_name") or name,
+        "var_label": doc.get("var_label") or "",
+        "var_type": doc.get("var_type") or "",
+        "select_options": doc.get("select_options") or "",
+    }
+
+
 # ═══════════════════════════════════════════════════════════════════
 # Pha 3 — GIÁ KÍNH cho dialog: MỘT đường giá duy nhất với engine
 # ═══════════════════════════════════════════════════════════════════
@@ -2803,7 +2842,8 @@ def explain_bom_line(quotation_item_name, slug, result_json=None, parent=None):
     rule_missing = bool(line.get("rule_input_missing"))
     rule_source_missing = bool(line.get("rule_source_missing"))
     rule_trace_blank = (
-        "Chưa có dữ liệu để chọn mã — chọn dòng lấy dữ liệu trong bộ BOM.")
+        "Chưa có dữ liệu để chọn mã — chọn dòng nguồn ở ô «Lấy dữ liệu từ "
+        "dòng» trên dòng BOM.")
     # Báo giá tính trước bản vá: KHÔNG có căn cứ nào (cả chuỗi hiển thị lẫn
     # bản kỹ thuật). Chỉ thiếu `*_raw` mà vẫn có chuỗi hiển thị thì KHÔNG phải
     # dữ liệu cũ — bước 3 vẫn giải thích được.

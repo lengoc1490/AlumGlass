@@ -5,7 +5,9 @@ Kiểm chứng:
    (snapshot BOM Set + Cost Template + Pricing Dimension)
 2. current_version được set trên AL BOM
 3. al_bom_version được pin vào Quotation Item
-4. Kết quả GIA_VAT khớp BOM gốc (cùng Bom Set) ≈ 22,717,289 (dung sai <1000)
+4. Kết quả GIA_VAT khớp BOM gốc (cùng Bom Set) ≈ 21,095,250 (dung sai <1000)
+   — bộ phụ kiện Draho ACC-CDMQ-2C-DRAHO, tổ hợp «Khóa đơn điểm + Bản lề Cối +
+   Tay nắm cửa đi» = 995.900 VND (thay bộ cũ VL_PK = 2.000.000)
 5. Backward-compat: BOM đã có version Published → giữ nguyên, không tạo lại
 """
 import json
@@ -68,6 +70,9 @@ class TestBomVersionAutoCreate(FrappeTestCase):
                  "TransomHeight_mm": 600, "aluminum_color": "WHITE",
                  "aluminum_origin": "IMPORT", "aluminum_thickness": 20,
                  "aluminum_surface": "POWDER_COATED",
+                 "loai_khoa": "Khóa đơn điểm",
+                 "loai_ban_le": "Bản lề Cối",
+                 "loai_tay_nam": "Tay nắm cửa đi",
              })))
         frappe.db.commit()
         return QI_NAME
@@ -99,10 +104,10 @@ class TestBomVersionAutoCreate(FrappeTestCase):
             frappe.db.get_value("AL BOM", bom_name, "current_version"), ver_name)
 
         # 3) Kết quả khớp BOM gốc (cùng Bom Set → cùng GIA_VAT)
-        delta = abs(gia_vat - 22717289)
+        delta = abs(gia_vat - 21095250)
         self.assertLess(
             delta, 1000,
-            f"GIA_VAT={gia_vat:,.0f} lệch {delta:,.0f} so với expected 22,717,289")
+            f"GIA_VAT={gia_vat:,.0f} lệch {delta:,.0f} so với expected 21,095,250")
 
         # 4) Chạy lại lần 2 → KHÔNG tạo version mới (version đã Published)
         version_count_before = frappe.db.count(

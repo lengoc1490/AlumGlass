@@ -1668,7 +1668,7 @@
     }
 
     /**
-     * Danh sách "dòng lấy dữ liệu" của quy tắc ROW:
+     * Danh sách "dòng nguồn" của quy tắc ROW:
      *   [{slug, line_name, value: "items.<slug>.<var>", label, sample_value}]
      * `value` rỗng khi slug không dựng được biểu thức hợp lệ.
      * Quy tắc chưa khai biến ⇒ [] (caller rơi về đường cũ).
@@ -2798,7 +2798,7 @@
             }
             var isRow = plan.scope === "ROW";
             var label = isRow
-                ? translate("Dòng lấy dữ liệu") : translate("Dữ liệu đem tra");
+                ? translate("Dòng nguồn") : translate("Dữ liệu đem tra");
             var html = '<div class="form-group"><label class="control-label">'
                 + escapeHtml(label) + "</label>"
                 + '<select class="form-control input-sm" data-role="input">'
@@ -3324,198 +3324,6 @@
         if (!isBlank(state.input)) run(state.input);
     }
 
-    // ── 10b. Hộp thoại "Chọn dòng lấy dữ liệu" (chặng 3) ──────────────
-    /**
-     * Quy tắc khai biến THEO DÒNG ⇒ dòng BOM chỉ chọn DÒNG NGUỒN (ghi slug
-     * vào `rule_input_row`). Danh sách = các dòng có biến của quy tắc, nhãn
-     * "Kính trên — Độ dày kính (mm)". ⛔ mời cột khác: cột do quy tắc quyết
-     * định, người dùng không chọn.
-     *
-     * `opts.rule` — metadata quy tắc (đã có `input_variable`/`input_scope`);
-     * thiếu thì dùng `opts.rule_code` để đọc, hoặc suy từ `rule_input_row`
-     * của dòng (chế độ cũ) — hết cách thì báo chưa đọc được quy tắc.
-     */
-    function openRuleRowPicker(opts) {
-        opts = opts || {};
-        var frm = opts.frm;
-        var table = opts.child_table;
-        var cdn = opts.cdn;
-        var fieldname = opts.fieldname || "rule_input_row";
-        if (!frm || !table || !cdn) return;
-        if (!_hasFrappe() || !frappe.ui || !frappe.ui.Dialog) return;
-
-        var items = _itemsOf(frm, table);
-        var row = _gridRow(frm, table, cdn);
-        var current = row && row.doc ? trim(row.doc[fieldname]) : "";
-        var rule = opts.rule || null;
-
-        var dlg = new frappe.ui.Dialog({
-            title: translate("Chọn dòng lấy dữ liệu"),
-            size: "large",
-            fields: [{ fieldtype: "HTML", fieldname: "picker_body" }],
-            primary_action_label: translate("Dùng dòng này"),
-            primary_action: function () {
-                apply();
-            },
-        });
-        dlg.show();
-        var $w = dlg.fields_dict.picker_body.$wrapper;
-
-        function paint(state) {
-            $w.html(buildHtml(state));
-            $w.off(".alrule");
-            $w.on("change.alrule", "select[data-role='row']", function () {
-                state.slug = String($(this).val() || "");
-                $w.find("[data-role='run']").prop("disabled", !trim(state.slug));
-            });
-            $w.on("click.alrule", "[data-role='run']", function () {
-                apply();
-            });
-        }
-
-        function apply() {
-            // Quy tắc đã TẮT ⇒ chọn dòng cũng không ra kết quả. Nói việc cần
-            // làm (đổi quy tắc) thay vì ghi một cấu hình vô dụng (#12).
-            if (rule && !isRuleActive(rule)) {
-                frappe.show_alert({
-                    message: ruleStateNoticeText("inactive"),
-                    indicator: "orange",
-                }, 6);
-                return;
-            }
-            var $value = $w.find("select[data-role='row']");
-            if ($value.length) state.slug = String($value.val() || "");
-            var slug = trim(state.slug);
-            if (!slug) {
-                frappe.show_alert({
-                    message: translate("Chọn một dòng rồi bấm Dùng dòng này."),
-                    indicator: "orange",
-                }, 4);
-                return;
-            }
-            frappe.model.set_value(cdt, cdn, fieldname, slug);
-            if (typeof frm.dirty === "function") frm.dirty();
-            frappe.show_alert({
-                message: translate("Đã chọn dòng lấy dữ liệu"),
-                indicator: "green",
-            }, 3);
-            if (typeof opts.on_applied === "function") opts.on_applied(slug);
-            dlg.hide();
-        }
-
-        var state = { slug: "", variables: cachedInputVariables(), rule_state: "" };
-
-        function buildHtml(currentState) {
-            if (!rule) {
-                // Không đọc được metadata ⇒ nói đúng mức hiểu biết: đã xoá,
-                // hay chưa kiểm tra được — ⛔ bịa "không tồn tại" (#12).
-                var lostText = ruleStateNoticeText(currentState.rule_state)
-                    || translate("Chưa đọc được thông tin quy tắc — mở «Xem quy tắc» kiểm tra, hoặc chọn lại quy tắc cho dòng này.");
-                return '<div style="font-size:12px;color:#b45309;background:#fffbeb;'
-                    + 'border:1px solid #fde68a;border-radius:4px;padding:6px 8px;'
-                    + 'line-height:1.45;">⚠ ' + escapeHtml(lostText)
-                    + "</div>";
-            }
-            var options = buildRuleRowOptions(rule, items, {
-                variables: currentState.variables,
-            });
-            var variable = ruleInputVariable(rule);
-            var computedNote = ruleRowComputedNote(rule, {
-                variables: currentState.variables,
-            });
-
-            var out = "";
-            if (!isRuleActive(rule)) {
-                // Quy tắc đã bị tắt: chọn dòng cũng không ra kết quả ⇒ cảnh
-                // báo TRƯỚC, vẫn cho đóng hộp thoại chọn quy tắc khác (#12).
-                out += '<div style="font-size:12px;color:#b45309;background:#fffbeb;'
-                    + 'border:1px solid #fde68a;border-radius:4px;padding:6px 8px;'
-                    + 'margin-bottom:8px;line-height:1.45;">⚠ '
-                    + escapeHtml(ruleStateNoticeText("inactive")) + "</div>";
-            }
-            out += '<div style="font-size:13px;color:#475569;margin-bottom:8px;">'
-                + escapeHtml(translate("Chọn dòng chứa dữ liệu quy tắc đọc."))
-                + "</div>";
-            if (variable && ruleInputScope(rule) !== "") {
-                out += '<div style="font-size:12px;color:#0f172a;margin-bottom:8px;">'
-                    + ruleRowSentenceHtml(rule, "")
-                    + "</div>";
-            }
-            if (computedNote) {
-                out += '<div style="font-size:12px;color:#047857;margin-bottom:8px;'
-                    + 'line-height:1.45;">' + escapeHtml(computedNote) + "</div>";
-            }
-            if (!options.length) {
-                out += '<div style="font-size:12px;color:#b45309;padding:6px 8px;'
-                    + 'border:1px dashed #fcd34d;border-radius:6px;">'
-                    + escapeHtml(translate("Bộ này chưa có dòng nào chứa dữ liệu quy tắc cần — chọn dữ liệu ở dòng nguồn (vd dòng kính) trước."))
-                    + "</div>";
-                return out;
-            }
-            var selected = findRuleRowOption(options, currentState.slug) ? currentState.slug : "";
-            if (!selected && findRuleRowOption(options, current)) selected = current;
-            currentState.slug = selected;
-            out += '<div class="form-group"><select class="form-control input-sm" data-role="row">'
-                + '<option value="">' + escapeHtml(translate("— Chọn dòng —")) + "</option>";
-            options.forEach(function (option) {
-                out += '<option value="' + escapeHtml(option.slug) + '"'
-                    + (option.slug === selected ? " selected" : "") + ">"
-                    + escapeHtml(option.label) + "</option>";
-            });
-            out += "</select></div>";
-            if (!selected) {
-                out += '<div style="font-size:11px;color:#64748b;">'
-                    + escapeHtml(translate("Dòng này chưa chọn nguồn — chọn một dòng rồi bấm Dùng dòng này."))
-                    + "</div>";
-            } else {
-                var chosen = findRuleRowOption(options, selected);
-                if (chosen && !isBlank(chosen.sample_value)) {
-                    out += '<div style="font-size:11px;color:#64748b;">'
-                        + escapeHtml(translate("Giá trị hiện tại") + ": "
-                            + formatNumberRaw(chosen.sample_value))
-                        + "</div>";
-                }
-            }
-            out += '<div style="margin-top:8px;"><button type="button" '
-                + 'class="btn btn-sm btn-primary" data-role="run"'
-                + (selected ? "" : " disabled") + ">"
-                + escapeHtml(translate("Dùng dòng này")) + "</button></div>";
-            return out;
-        }
-
-        function loadInputVariables() {
-            if (state.variables.length) return;
-            fetchInputVariables().then(function (rows) {
-                state.variables = rows || [];
-                paint(state);
-            });
-        }
-
-        // Chưa có metadata quy tắc ⇒ đọc theo mã trước rồi mới vẽ.
-        if (!rule) {
-            var code = trim(opts.rule_code);
-            if (!code && row && row.doc) code = trim(row.doc.item_rule);
-            $w.html('<div style="font-size:12px;color:#94a3b8;">'
-                + escapeHtml(translate("Đang đọc thông tin quy tắc…")) + "</div>");
-            fetchRuleForCode(code).then(function (meta) {
-                rule = meta;
-                if (rule) {
-                    paint(state);
-                    loadInputVariables();
-                    return;
-                }
-                // Không đọc được ⇒ hỏi trạng thái thật (đã xoá / chưa kiểm
-                // tra được) để hộp thoại không im lặng vô cớ.
-                return fetchRuleState(code).then(function (info) {
-                    state.rule_state = info && info.state ? info.state : "unknown";
-                    paint(state);
-                });
-            });
-            return;
-        }
-        paint(state);
-        loadInputVariables();
-    }
 
     // ── 11. Xuất API ──────────────────────────────────────────────────
     var api = {
@@ -3603,7 +3411,6 @@
         rowFieldWrapper: rowFieldWrapper,
         openInsert: openInsert,
         openRulePreview: openRulePreview,
-        openRuleRowPicker: openRuleRowPicker,
     };
 
     if (root) root.AlumGlassRuleHelper = api;

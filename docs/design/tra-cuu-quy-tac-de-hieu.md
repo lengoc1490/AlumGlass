@@ -310,13 +310,13 @@ Phân loại biến theo dòng hay toàn cục: đọc `AL Variable Library.cate
 > **Vì sao có mục này:** vòng UX thứ 2 chấm **CHẶN**. Dòng chọn mã theo quy tắc
 > ROW nhưng chưa chọn dòng nguồn bị giải thích *"không có mã nào khớp"* — người
 > dùng hiểu là **bảng quy tắc không phủ giá trị**, nên đi sửa bảng quy tắc trong
-> khi việc thật là **chưa chọn dòng lấy dữ liệu**. Ba trạng thái khác nhau, ba
+> khi việc thật là **chưa chọn dòng nguồn**. Ba trạng thái khác nhau, ba
 > câu khác nhau, ba hành động khác nhau:
 
 | Tình huống | `input_missing` | Câu cho người dùng (rút gọn) | Cảnh báo engine |
 |---|---|---|---|
-| Quy tắc ROW, chưa chọn dòng nguồn | `no_source_row` | `Chọn mã theo quy tắc "…" nhưng chưa chọn dòng lấy <nhãn> — chọn dòng chứa dữ liệu trong bộ BOM.` | `dynamic_rule_thieu_nguon:<rule>:<slug>` |
-| Dòng nguồn đã chọn không còn trong BOM | `row_gone` | `Dòng đã chọn để lấy <nhãn> không còn trong bộ BOM — chọn lại dòng lấy dữ liệu.` | như trên |
+| Quy tắc ROW, chưa chọn dòng nguồn | `no_source_row` | `Chọn mã theo quy tắc "…" nhưng chưa chọn dòng lấy <nhãn> — chọn dòng nguồn ở ô «Lấy dữ liệu từ dòng» trên dòng BOM.` | `dynamic_rule_thieu_nguon:<rule>:<slug>` |
+| Dòng nguồn đã chọn không còn trong BOM | `row_gone` | `Dòng đã chọn để lấy <nhãn> không còn trong bộ BOM — chọn lại dòng nguồn ở ô «Lấy dữ liệu từ dòng» trên dòng BOM.` | như trên |
 | Dòng nguồn có, nhưng không mang dữ liệu đó | `row_no_data` | `Dòng "<tên dòng>" không có <nhãn> — chọn dòng khác hoặc bổ sung dữ liệu cho dòng đó.` | như trên |
 | Quy tắc GLOBAL, lượt tính thiếu giá trị | `no_global_value` | `Chưa có <nhãn> cho lượt tính này nên chưa chọn được mã — kiểm tra thông số đầu vào của báo giá.` | như trên |
 | **Đã có giá trị**, bảng quy tắc không phủ | `""` | `… → không có mã nào khớp · theo quy tắc "…"` | `dynamic_rule_khong_khop:<rule>` (đã có) |

@@ -263,9 +263,12 @@ công thức hay tên ô kỹ thuật nào**.
    *“4 điều kiện · 0–30 mm”* kèm 3 dòng đầu (*0–10 mm → Nẹp 10*, *10–20 mm →
    Nẹp 20*, …). Nút **Xem tất cả** mở quy tắc ở tab mới khi cần xem đủ. Có khoảng
    trống hay dải chồng lấn, hệ thống ghi rõ bằng câu cảnh báo ngay trên danh sách.
-4. Chưa có dòng nguồn ⇒ bấm **Chọn dòng lấy dữ liệu** và chọn đúng dòng (ví dụ
-   *Kính trên* / *Kính dưới*). Danh sách **chỉ gồm những dòng có dữ liệu quy tắc
-   đọc** — bạn không phải chọn “độ dày” hay “loại kính”, quy tắc đã quyết định.
+4. Chưa có dòng nguồn ⇒ mở dòng trong bộ BOM, chọn dòng nguồn ở ô **Lấy dữ liệu
+   từ dòng** (ví dụ *Kính trên* / *Kính dưới*) rồi lưu lại. Lưu bộ BOM **không tự
+   tạo phiên bản**: nếu BOM đang dùng phiên bản đã phát hành thì mở BOM → **Tạo BOM
+   Version mới** rồi **xuất bản** để báo giá mới lấy snapshot mới. Danh sách **chỉ
+   gồm những dòng có dữ liệu quy tắc đọc** — bạn không phải chọn “độ dày” hay
+   “loại kính”, quy tắc đã quyết định.
    Khi chưa chọn, dòng hàng **chưa có mã vật tư** và câu trên nói đúng việc cần
    làm (không phải “không có mã nào khớp”).
 5. **Xem quy tắc** mở bảng quy tắc ở tab mới (không làm mất thay đổi đang sửa).
@@ -338,9 +341,9 @@ Form quy tắc đọc **liền một mạch từ trên xuống**, đúng thứ t
      tra** của quy tắc.
 4. **Quản trị** — phiên bản hiện tại, đang dùng.
 
-Quy tắc **chưa khai** “Tra theo” vẫn chạy như trước; phần biểu thức cũ nằm dưới
-mục **Nâng cao** của dòng BOM và được đánh dấu **không còn hiệu lực** khi quy tắc
-đã khai “Tra theo” (dành cho người kỹ thuật).
+Quy tắc **chưa khai** “Tra theo” thì dòng chọn mã theo quy tắc sẽ không ra mã vật
+tư — báo quản trị khai ô **Tra theo** trong quy tắc. Dòng BOM không còn ô biểu thức
+cũ; dữ liệu tra theo dòng chọn ở ô **Lấy dữ liệu từ dòng**.
 
 Khi quy tắc tra theo dữ liệu **theo dòng** mà dòng BOM chưa chọn dòng nguồn, hệ
 thống ghi cảnh báo ngay trong kết quả tính (*chưa có mã vật tư, thành tiền chưa

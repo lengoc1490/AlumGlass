@@ -29,7 +29,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-15b";
+alumglass.__build__ = "2026-12-15d";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 
@@ -379,6 +379,13 @@ alumglass.BOMDialog = class BOMDialog {
         // CHƯA có kết quả / thiếu đích ⇒ ⛔ làm gì (nút đã bị disable; đóng cửa
         // sổ im lặng ở đây từng khiến người dùng tưởng đã áp dụng xong).
         if (!result || !frm || !cdn) return;
+        // F3: kết quả còn lỗi lựa chọn phụ kiện ⇒ ⛔ áp dụng ghi giá thành công;
+        // báo lý do và giữ cửa sổ mở để người dùng thấy lỗi.
+        const blockMsg = alumglass.quotation._accessory_selection_block_message(result);
+        if (blockMsg) {
+            frappe.show_alert({ message: blockMsg, indicator: "orange" }, 7);
+            return;
+        }
         const rows = (frm.doc && frm.doc.items) || [];
         const row = rows.find((r) => r && r.name === cdn) || null;
         alumglass.quotation._apply_result_to_row(
@@ -879,12 +886,32 @@ function _calc_all_items(frm) {
             const target = pending_jobs[data.job_id];
             delete pending_jobs[data.job_id];
             const cdn = (target && target.name) || data.qi_name || "";
+            const rowLabel = (target && (target.item_code || target.item_name || target.name)) || cdn;
             if (data.status === "Success") {
+                // F3: kết quả nền còn lỗi phụ kiện ⇒ `_apply_result_to_row` đặt
+                // Failed và ⛔ ghi giá; vẫn gom lỗi để báo rõ dòng nào.
+                const accIssue = alumglass.quotation._accessory_selection_issue(data.result || null);
+                const newIssues = [];
+                alumglass.collect_calc_errors(data.result && data.result.errors).forEach((it) => {
+                    newIssues.push({
+                        severity: it.severity,
+                        message: `${rowLabel}: ${it.message}`,
+                    });
+                });
+                if (accIssue) {
+                    failed++;
+                    const rowError = alumglass.quotation._accessory_selection_row_error(data.result);
+                    if (rowError && !newIssues.some((it) => it.message.indexOf(rowError) !== -1)) {
+                        newIssues.push({ severity: "error", message: `${rowLabel}: ${rowError}` });
+                    }
+                }
+                newIssues.forEach((it) => calc_issues.push(it));
                 alumglass.quotation._apply_result_to_row(
                     frm, "Quotation Item", cdn, data.result || null,
                     { row: target });
                 alumglass.quotation._refresh_totals(frm);
                 if (typeof frm.dirty === "function") frm.dirty();
+                if (newIssues.length) show_calc_issues(newIssues);
             } else {
                 alumglass.quotation._apply_result_to_row(
                     frm, "Quotation Item", cdn, null, {
@@ -908,19 +935,24 @@ function _calc_all_items(frm) {
         if (failed) msg += ` · ${__("{0} dòng lỗi", [failed])}`;
         // 🔴3 (UX1 2026-11-21): preview ⛔ ghi DB ⇒ xanh lá (đã ghi thật) là
         // NÓI SAI. Xanh dương + nói rõ chưa lưu + việc cần làm; đỏ khi có lỗi.
-        msg += __(" — chưa lưu vào báo giá. Bấm Lưu để ghi lại.");
-        frappe.show_alert({ message: msg, indicator: failed ? "red" : "blue" }, 7);
-        if (calc_issues.length) {
-            const has_error = calc_issues.some((it) => it.severity === "error");
-            const body = calc_issues.map((it) => `<li style="margin-bottom:4px;">${it.severity === "warning" ? "⚠️" : "⛔"} ${alumglass.esc(it.message)}</li>`).join("");
-            frappe.msgprint({
-                title: has_error
-                    ? __("Tính giá có lỗi — cần xử lý trước khi chốt báo giá")
-                    : __("Cảnh báo tính giá — cần xác nhận lại trước khi chốt báo giá"),
-                message: `<ul style="padding-left:18px;margin:0;">${body}</ul>`,
-                indicator: has_error ? "red" : "orange",
-            });
-        }
+        const has_error = calc_issues.some((it) => it.severity === "error");
+        msg += has_error || failed
+            ? __(" — chưa lưu vào báo giá. Sửa các dòng lỗi rồi tính lại trước khi Lưu.")
+            : __(" — chưa lưu vào báo giá. Bấm Lưu để ghi lại.");
+        frappe.show_alert({ message: msg, indicator: (failed || has_error) ? "red" : "blue" }, 7);
+        if (calc_issues.length) show_calc_issues(calc_issues);
+    };
+    const show_calc_issues = (issues) => {
+        if (!issues.length) return;
+        const has_error = issues.some((it) => it.severity === "error");
+        const body = issues.map((it) => `<li style="margin-bottom:4px;">${it.severity === "warning" ? "⚠️" : "⛔"} ${alumglass.esc(it.message)}</li>`).join("");
+        frappe.msgprint({
+            title: has_error
+                ? __("Tính giá có lỗi — cần xử lý trước khi chốt báo giá")
+                : __("Cảnh báo tính giá — cần xác nhận lại trước khi chốt báo giá"),
+            message: `<ul style="padding-left:18px;margin:0;">${body}</ul>`,
+            indicator: has_error ? "red" : "orange",
+        });
     };
     // Tham số gửi `preview_bom` cho 1 dòng — đúng thứ đang có trên FORM.
     // ⛔ Không gửi tiền tệ/bảng giá/khách hàng: server lấy từ Quotation cha.
@@ -985,6 +1017,31 @@ function _calc_all_items(frm) {
                     apply(null, {
                         status: "Queued",
                         job_id: job_id,
+                    });
+                    next(i + 1);
+                    return;
+                }
+                // F3: kết quả đồng bộ còn lỗi lựa chọn phụ kiện ⇒ ⛔ Success,
+                // ⛔ ghi giá; đếm lỗi và báo rõ dòng nào.
+                const accIssue = alumglass.quotation._accessory_selection_issue(r.message);
+                if (accIssue) {
+                    failed++;
+                    const rowLabel = row.item_code || row.item_name || realName;
+                    const rowError = alumglass.quotation._accessory_selection_row_error(r.message);
+                    const issues = [];
+                    alumglass.collect_calc_errors(r.message.errors).forEach((it) => {
+                        issues.push({
+                            severity: it.severity,
+                            message: `${rowLabel}: ${it.message}`,
+                        });
+                    });
+                    if (rowError && !issues.some((it) => it.message.indexOf(rowError) !== -1)) {
+                        issues.push({ severity: "error", message: `${rowLabel}: ${rowError}` });
+                    }
+                    issues.forEach((it) => calc_issues.push(it));
+                    apply(r.message, {
+                        status: "Failed",
+                        error: rowError || __("Bộ phụ kiện còn lỗi lựa chọn — chưa tính được giá."),
                     });
                     next(i + 1);
                     return;

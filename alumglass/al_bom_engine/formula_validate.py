@@ -227,10 +227,6 @@ def validate_lookup_rule_codes(expr, expect_result_type="NUMBER",
     # Tên nút/hộp THẬT trên form công thức (đổi 2026-11-25 theo UX1):
     # nút "🧩 Chọn công thức" → nhánh "Tra quy tắc theo giá trị".
     how_to_fix = "<b>Chọn công thức</b> → <b>Tra quy tắc theo giá trị</b>"
-    # Hướng dẫn theo THAO TÁC, ⛔ dạy viết code: quy tắc tra theo dữ liệu TỪNG
-    # DÒNG thì phải CHỌN DÒNG lấy dữ liệu, ⛔ gõ biểu thức `items.…`.
-    how_to_pick_row = (
-        "%s → <b>Chọn dòng lấy dữ liệu</b>" % how_to_fix)
     one_arg_codes = rule_input.one_arg_rule_codes(expr)
 
     warnings = []
@@ -283,12 +279,14 @@ def validate_lookup_rule_codes(expr, expect_result_type="NUMBER",
             # trường hợp chưa khai) nên không đụng hành vi legacy.
             input_label = rule_input.readable_input_label(
                 rule.get("input_label"), input_variable)
+            # Hướng dẫn MỘT câu theo THAO TÁC: công thức đã có lookup_rule
+            # nên ⛔ dẫn lại hộp «Chọn công thức → Tra quy tắc theo giá trị».
             warnings.append(
-                "lookup_rule('%s'): quy tắc %s tra theo %s của TỪNG DÒNG nên "
-                "phải chọn dòng lấy dữ liệu; nếu bỏ qua, dòng này sẽ không "
-                "có mã vật tư. Bấm %s."
-                % (code, _rule_warning_label(rule, code), input_label,
-                   how_to_pick_row))
+                "lookup_rule('%s'): quy tắc %s tra theo %s của TỪNG DÒNG; "
+                "mở dòng này trong bộ BOM, chọn dòng nguồn ở ô "
+                "<b>Lấy dữ liệu từ dòng</b> rồi lưu lại — nếu bỏ qua, dòng "
+                "này sẽ không có mã vật tư."
+                % (code, _rule_warning_label(rule, code), input_label))
     return warnings
 
 

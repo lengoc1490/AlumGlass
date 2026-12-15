@@ -164,7 +164,8 @@ def test_canh_bao_nhan_rong_khong_lo_ten_bien():
     assert "Nẹp theo độ dày" in message, (
         "câu vẫn phải nêu TÊN quy tắc để người dùng biết sửa cái nào: %s"
         % message)
-    assert "chưa chọn dòng lấy dữ liệu" in message, message
+    assert "chưa chọn dòng nguồn" in message, message
+    assert "dòng lấy dữ liệu" not in message, message
     _assert_readable(message, "BOM Set — nhãn rỗng")
 
 
@@ -183,7 +184,8 @@ def test_canh_bao_global_nhan_rong_khong_lo_ten_bien():
         _rule_row(label="", scope="GLOBAL"), row_slug="nep_doc")
     assert "dữ liệu quy tắc đọc" in message, message
     assert VAR not in message, message
-    assert "không cần chọn dòng lấy dữ liệu" in message, message
+    assert "không cần chọn dòng nguồn" in message, message
+    assert "dòng lấy dữ liệu" not in message, message
 
 
 def test_canh_bao_giu_nhan_that_khi_co():
@@ -239,7 +241,7 @@ RULE_LINE = {
     "width": 0, "height": 0, "qty": 0,
     "unit_qty": 0, "total_qty": 0, "unit_price": 0, "line_total": 0,
     "cost_bucket": "",
-    "rule_trace": "Quy tắc tra theo Độ dày kính: chưa chọn dòng lấy dữ liệu.",
+    "rule_trace": "Quy tắc tra theo Độ dày kính: chưa chọn dòng nguồn.",
     "rule_input_label": "Độ dày kính",
     "rule_input_found": 0,
     "rule_input_missing": 0,
@@ -617,7 +619,8 @@ def test_lookup_rule_row_nhan_da_luu_la_ten_bien_khong_lot():
     assert "dữ liệu quy tắc đọc" in message, message
     assert VAR not in message, "câu cảnh báo phơi tên biến: %s" % message
     assert "TỪNG DÒNG" in message, message
-    assert "<b>Chọn dòng lấy dữ liệu</b>" in message, message
+    assert "<b>Lấy dữ liệu từ dòng</b>" in message, message
+    assert "Chọn dòng lấy dữ liệu" not in message, message
 
 
 def test_lookup_rule_row_nhan_rong_dung_cau_chung():

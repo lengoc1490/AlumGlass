@@ -16,7 +16,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-15b";
+alumglass.__build__ = "2026-12-15d";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -101,13 +101,13 @@ alumglass.var_type_label = function (value) {
 alumglass.bom_nocode_reason = function (reason) {
     const r = String(reason || "").trim();
     if (r === "no_source_row") {
-        return __("Quy tắc cần dữ liệu từ một dòng khác nhưng dòng đó chưa được chọn — mở dòng này trong BOM để chọn dòng lấy dữ liệu.");
+        return __("Quy tắc cần dữ liệu từ một dòng khác nhưng dòng đó chưa được chọn — mở dòng này trong bộ BOM, chọn dòng nguồn ở ô «Lấy dữ liệu từ dòng» rồi lưu lại.");
     }
     if (r === "row_gone") {
-        return __("Dòng lấy dữ liệu của quy tắc đã bị xoá — chọn lại dòng lấy dữ liệu trong BOM.");
+        return __("Dòng nguồn của quy tắc đã bị xoá — mở dòng này trong bộ BOM, chọn lại dòng nguồn ở ô «Lấy dữ liệu từ dòng» rồi lưu lại.");
     }
     if (r === "row_no_data") {
-        return __("Dòng lấy dữ liệu chưa có số liệu quy tắc cần — nhập số liệu cho dòng đó rồi tính lại.");
+        return __("Dòng nguồn chưa có số liệu quy tắc cần — nhập số liệu cho dòng đó rồi tính lại.");
     }
     if (r === "no_global_value") {
         return __("Lượt tính chưa có giá trị cho dữ liệu quy tắc đọc — kiểm tra tham số báo giá (chiều cao, số cánh…).");
@@ -1280,6 +1280,60 @@ alumglass.quotation._write_field_to_targets = function (cdt, cdn, targets, field
     return wrote;
 };
 
+// F3/F3b — nhận diện lỗi lựa chọn phụ kiện dùng CHUNG cho mọi đường ghi
+// kết quả (dialog sync/async, bulk sync/async) và guard nút Áp dụng.
+// Trả null nếu không có lỗi `phu_kien_*`; ngược lại:
+//   { missingText, messages, configError }
+// `missingText` chỉ có khi lỗi thuộc `phu_kien_thieu_lua_chon` (cần chọn ở
+// mục «Tham số phụ kiện»); các lỗi cấu hình bộ (`thieu_cot`, `khong_ton_tai`,
+// `khong_phai_select`...) đi nhánh cấu hình lỗi.
+alumglass.quotation._accessory_selection_issue = function (result) {
+    const errors = result && result.errors && result.errors.bom_items;
+    if (!errors) return null;
+    const entries = Array.isArray(errors)
+        ? errors.map((value, index) => ["item_" + index, value])
+        : (typeof errors === "object"
+            ? Object.keys(errors).map((key) => [key, errors[key]])
+            : []);
+    let hasAccessoryError = false;
+    let missingText = "";
+    const messages = [];
+    entries.forEach(([key, raw]) => {
+        const k = String(key);
+        if (k.indexOf("phu_kien_") !== 0) return;
+        hasAccessoryError = true;
+        const text = String(raw == null ? "" : raw).trim();
+        if (text) messages.push(text);
+        if (missingText) return;
+        if (k.indexOf("phu_kien_thieu_lua_chon") === 0) {
+            const match = text.match(/cần chọn\s+(.+?)\s+ở mục «Tham số phụ kiện»/);
+            if (match && match[1]) missingText = match[1].trim();
+        }
+    });
+    if (!hasAccessoryError) return null;
+    return {
+        missingText: missingText,
+        messages: messages,
+        configError: !missingText,
+    };
+};
+
+alumglass.quotation._accessory_selection_block_message = function (result) {
+    const issue = alumglass.quotation._accessory_selection_issue(result);
+    if (!issue) return "";
+    if (issue.missingText) {
+        return __("Chưa áp dụng được — bộ phụ kiện đang thiếu lựa chọn. Mở mục «Tham số phụ kiện», chọn {0} rồi tính lại.", [issue.missingText]);
+    }
+    return __("Chưa áp dụng được — bộ phụ kiện đang cấu hình lỗi. Mở bộ phụ kiện sửa dòng được báo (hoặc chọn lại biến) rồi tính lại.");
+};
+
+alumglass.quotation._accessory_selection_row_error = function (result) {
+    const issue = alumglass.quotation._accessory_selection_issue(result);
+    if (!issue) return "";
+    if (issue.messages.length) return issue.messages[0];
+    return alumglass.quotation._accessory_selection_block_message(result) || "";
+};
+
 // Áp một kết quả tính giá (hoặc CHỈ trạng thái) xuống dòng Quotation Item.
 //
 //   frm, cdt, cdn : báo giá đang mở + dòng đích
@@ -1300,6 +1354,15 @@ alumglass.quotation._apply_result_to_row = function (frm, cdt, cdn, result, opts
     const status = opts.status || "Success";
     const job_id = opts.job_id === undefined ? "" : opts.job_id;
     const error = opts.error === undefined ? "" : opts.error;
+    // Kết quả còn lỗi lựa chọn phụ kiện ⇒ ⛔ ghi giá/rate thành Success; chuyển
+    // trạng thái dòng sang Failed kèm câu lỗi để người dùng thấy khi mở lại.
+    const accessoryIssue = result
+        ? alumglass.quotation._accessory_selection_issue(result) : null;
+    const accessoryBlocked = !!(accessoryIssue && status === "Success");
+    const effectiveStatus = accessoryBlocked ? "Failed" : status;
+    const effectiveError = accessoryBlocked
+        ? alumglass.quotation._accessory_selection_row_error(result)
+        : error;
 
     // Ba nơi có thể là BA OBJECT KHÁC NHAU và cả ba đều phải nhận giá trị:
     //   · bản trong `locals` — `frappe.get_doc(cdt, cdn)` (nguồn dialog mở lại),
@@ -1347,15 +1410,15 @@ alumglass.quotation._apply_result_to_row = function (frm, cdt, cdn, result, opts
     const gia_vat = pick(result.gia_vat, pick(result.GIA_VAT, ct.GIA_VAT));
 
     write("al_bom_result", JSON.stringify(result));
-    write("al_calc_status", status);
-    write("al_calc_error", status === "Failed" ? error : "");
+    write("al_calc_status", effectiveStatus);
+    write("al_calc_error", effectiveStatus === "Failed" ? effectiveError : "");
     write("al_calc_job_id", job_id);
     // Ghi dấu "kết quả này CHƯA lưu DB" lên chính các object dòng (client-only)
     // — mở lại dialog trong phiên vẫn hiện nhắc, và ⛔ cần thêm field DB.
     // `__al_preview_json` = NỘI DUNG đã ghi: dùng để so sánh khi đọc lại dấu
     // (xem `_is_preview_unsaved`). Định nghĩa ⛔ enumerable để `JSON.stringify`
     // của payload Lưu báo giá ⛔ mang theo bản sao JSON này.
-    if (status === "Success") {
+    if (effectiveStatus === "Success") {
         const result_json = JSON.stringify(result);
         targets.forEach((target) => {
             try {
@@ -1374,12 +1437,16 @@ alumglass.quotation._apply_result_to_row = function (frm, cdt, cdn, result, opts
             } catch (e) { /* bỏ qua */ }
         });
     }
-    if (gia_ban !== null) write("al_gia_ban", gia_ban);
-    if (gia_vat !== null) write("al_gia_vat", gia_vat);
-    // `rate` = giá trước VAT — CÙNG giá trị máy chủ ghi trong `b7_save_results`.
-    // Chỉ ghi khi > 0 (0 thường là "chưa có giá" — ⛔ không xoá đơn giá người
-    // dùng đã nhập tay).
-    if (gia_ban !== null && gia_ban > 0) write("rate", gia_ban);
+    // Còn lỗi phụ kiện ⇒ ⛔ ghi al_gia_ban/al_gia_vat/rate (kể cả giá trị cũ
+    // đang có trên dòng được giữ nguyên — trạng thái Failed nói rõ chưa tin).
+    if (!accessoryIssue) {
+        if (gia_ban !== null) write("al_gia_ban", gia_ban);
+        if (gia_vat !== null) write("al_gia_vat", gia_vat);
+        // `rate` = giá trước VAT — CÙNG giá trị máy chủ ghi trong `b7_save_results`.
+        // Chỉ ghi khi > 0 (0 thường là "chưa có giá" — ⛔ không xoá đơn giá người
+        // dùng đã nhập tay).
+        if (gia_ban !== null && gia_ban > 0) write("rate", gia_ban);
+    }
     return true;
 };
 
@@ -3425,6 +3492,30 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         if (!this._primary_waiting) this._set_primary_busy(false);
     }
 
+    // F3 — kết quả tính giá gần nhất còn lỗi lựa chọn phụ kiện (khoá
+    // `phu_kien_*` trong `errors.bom_items`) ⇒ chặn "Áp dụng vào dòng" để
+    // ⛔ ghi giá thiếu phụ kiện xuống dòng; người dùng sửa ở mục «Tham số
+    // phụ kiện» rồi tính lại.
+    _accessory_selection_block_message(result) {
+        return alumglass.quotation._accessory_selection_block_message(result) || null;
+    }
+
+    _accessory_selection_result_for_guard() {
+        if (this._last_result) return this._last_result;
+        const raw = this.child_doc && this.child_doc.al_bom_result;
+        if (!raw) return null;
+        if (typeof raw === "object") return raw;
+        try { return JSON.parse(raw); } catch (e) { return null; }
+    }
+
+    _block_accessory_apply(result) {
+        const message = this._accessory_selection_block_message(
+            result || this._accessory_selection_result_for_guard());
+        if (!message) return false;
+        frappe.show_alert({ message: message, indicator: "orange" }, 8);
+        return true;
+    }
+
     _on_primary_action() {
         if (this.standalone) return this._on_primary_action_standalone();
         const bom = this._bom_for_apply();
@@ -3445,6 +3536,13 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         // tham số mới xuống dòng, và đường ghi kết quả xoá dấu — đọc sau sẽ
         // mất dấu đúng lúc cần nhất.
         const wasStale = this._is_result_stale();
+        // F3: kết quả hiện có còn lỗi lựa chọn phụ kiện ⇒ chặn TRƯỚC khi ghi
+        // tham số/kết quả xuống dòng. Kết quả đã cũ thì để lượt tính lại bên
+        // dưới quyết định (sửa lựa chọn xong bấm Áp dụng phải tính lại được).
+        if (!wasStale
+                && this._block_accessory_apply(this._accessory_selection_result_for_guard())) {
+            return Promise.resolve();
+        }
         const saved = this._save({ notify: true }) || {};
         // `_save()` ghi qua `frappe.model.set_value`; object trong
         // `frm.doc.items` có thể là object KHÁC ⇒ ghi lại tường minh để lưới
@@ -3518,6 +3616,10 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 self._alert_recalc_failed();
                 return;
             }
+            if (self._block_accessory_apply(self._accessory_selection_result_for_guard())) {
+                self._set_primary_busy(false);
+                return;
+            }
             self._set_primary_busy(false);
             if (self.dialog) self.dialog.hide();
             // Báo SAU khi đóng — nhánh này có thể đã chờ preview tới 20s nên
@@ -3548,6 +3650,10 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             return Promise.resolve();
         }
         const wasStale = this._is_result_stale();
+        if (!wasStale
+                && this._block_accessory_apply(this._accessory_selection_result_for_guard())) {
+            return Promise.resolve();
+        }
         const saved = this._save({ notify: true }) || {};
         const current = this._glass_current_signature();
         const staleInflight = !!(this._glass_controls && this._glass_controls.length)
@@ -3572,6 +3678,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 }, 8);
                 return;
             }
+            if (this._block_accessory_apply(result)) return;
             const payload = this._build_apply_payload(saved, result);
             if (typeof this.options.onApply === "function") {
                 try { this.options.onApply(payload); } catch (e) { console.error(e); }
@@ -4165,13 +4272,22 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 return false;
             }
             const totals = alumglass.quotation.extract_preview_totals(result);
+            const accessoryIssue = alumglass.quotation._accessory_selection_issue(result);
+            const accessoryBlocked = !!(accessoryIssue && status === "Success");
+            const effectiveStatus = accessoryBlocked ? "Failed" : status;
+            const effectiveError = accessoryBlocked
+                ? alumglass.quotation._accessory_selection_row_error(result)
+                : (extra.error || "");
             src.al_bom_result = JSON.stringify(result);
-            src.al_calc_status = status;
-            src.al_calc_error = status === "Failed" ? (extra.error || "") : "";
+            src.al_calc_status = effectiveStatus;
+            src.al_calc_error = effectiveStatus === "Failed" ? effectiveError : "";
             src.al_calc_job_id = extra.job_id || "";
-            src.al_gia_ban = totals.gia_ban;
-            src.al_gia_vat = totals.gia_vat;
-            if (totals.gia_ban > 0) src.rate = totals.gia_ban;
+            // Lỗi phụ kiện ⇒ ⛔ ghi al_gia_ban/al_gia_vat/rate.
+            if (!accessoryIssue) {
+                src.al_gia_ban = totals.gia_ban;
+                src.al_gia_vat = totals.gia_vat;
+                if (totals.gia_ban > 0) src.rate = totals.gia_ban;
+            }
             try { alumglass.quotation._clear_row_result_stale(src); } catch (e) { /* bỏ qua */ }
             this._last_result = result;
             return true;
@@ -4282,10 +4398,11 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 // (al_bom_result, al_gia_ban, al_gia_vat, rate, trạng thái).
                 // Server ⛔ không ghi DB cho preview nên đây là nguồn duy nhất;
                 // lần Lưu báo giá sau đọc từ dòng này.
+                const accessoryIssue = alumglass.quotation._accessory_selection_issue(data.result || null);
                 self._write_result_to_row(data.result || null, {
                     status: "Success", job_id: job_id,
                 });
-                self._preview_unsaved = true;
+                self._preview_unsaved = !accessoryIssue;
                 alumglass.quotation._refresh_totals(self.frm);
                 // Kết quả mới vừa về → force = true để cảnh báo (vượt khổ kính...)
                 // hiện ngay, không bị dedupe chặn.
@@ -4297,7 +4414,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 // Kính đã đổi giữa lúc job chạy ⇒ ⛔ không gắn "Đã áp dụng"
                 // (kết quả là của mã cũ) mà tính lại NGAY cho mã mới.
                 const applied = self._finish_preview_with_glass(capturedSig);
-                if (applied) {
+                if (applied && !accessoryIssue) {
                     // Preview ⛔ ghi DB ⇒ XANH DƯƠNG + nói rõ chưa lưu
                     // (xanh lá = đã ghi thật trong sản phẩm này).
                     alumglass.quotation._show_preview_toast(
@@ -4503,8 +4620,9 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                         // Kết quả đồng bộ — ghi ĐỦ bộ xuống dòng TRÊN FORM
                         // (al_bom_result + al_gia_ban + al_gia_vat + rate + trạng
                         // thái); DB chỉ đổi khi người dùng bấm Lưu báo giá.
+                        const accessoryIssue = alumglass.quotation._accessory_selection_issue(r.message);
                         self._write_result_to_row(r.message, { status: "Success" });
-                        self._preview_unsaved = true;
+                        self._preview_unsaved = !accessoryIssue;
                         // `rate` vừa đổi ⇒ tổng tiền trên màn hình phải tính lại
                         // (server không còn ghi tổng giúp).
                         alumglass.quotation._refresh_totals(self.frm);

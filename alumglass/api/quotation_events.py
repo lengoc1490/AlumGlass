@@ -18,6 +18,45 @@ import json
 import frappe
 
 
+def validate_accessory_selection_errors(doc, method=None):
+    """F3 — chặn Lưu báo giá còn dòng mang lỗi lựa chọn phụ kiện.
+
+    Kết quả engine `al_bom_result.errors.bom_items` có khoá bắt đầu
+    `phu_kien_` nghĩa là bộ phụ kiện thiếu lựa chọn hoặc cấu hình lỗi — giá
+    của dòng đó KHÔNG đáng tin (client đã ngăn ghi giá thành Success, nhưng
+    dữ liệu cũ/gọi API có thể lọt). Chỉ chặn đúng khoá `phu_kien_*`; các lỗi
+    cảnh báo khác giữ nguyên.
+    """
+    rows = doc.get("items") or []
+    if not rows:
+        return
+    bad_rows = []
+    for idx, row in enumerate(rows, 1):
+        raw = row.get("al_bom_result")
+        if not raw:
+            continue
+        try:
+            payload = json.loads(raw) if isinstance(raw, str) else raw
+        except Exception:
+            continue
+        errors = ((payload or {}).get("errors") or {}).get("bom_items") or {}
+        keys = errors.keys() if isinstance(errors, dict) else []
+        if not any(str(key).startswith("phu_kien_") for key in keys):
+            continue
+        label = (row.get("item_code") or row.get("item_name") or "").strip()
+        where = ("Dòng %s (%s)" % (idx, label)) if label else ("Dòng %s" % idx)
+        bad_rows.append(where)
+    if not bad_rows:
+        return
+    frappe.throw(
+        "Không lưu được báo giá — bộ phụ kiện còn lỗi lựa chọn ở %s. "
+        "Mở «Tham số BOM» chọn đủ lựa chọn ở mục «Tham số phụ kiện» "
+        "(hoặc sửa bộ phụ kiện đang cấu hình lỗi) rồi tính lại trước khi Lưu."
+        % ", ".join(bad_rows),
+        frappe.ValidationError,
+    )
+
+
 def on_submit(doc, method=None):
     """Tạo ConfigSnapshot cho từng Quotation Item đã có kết quả BOM khi submit.
 

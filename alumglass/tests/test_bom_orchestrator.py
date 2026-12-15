@@ -52,7 +52,12 @@ class TestBomOrchestratorCDMQ2C(FrappeTestCase):
         return qi_name
 
     def test_cdmq_2c_gia_vat_matches_expected(self):
-        """CDMQ-2C: GIA_VAT ≈ 22,717,289 VND (dung sai <1,000 VND)."""
+        """CDMQ-2C: GIA_VAT ≈ 21,095,250 VND (dung sai <1,000 VND).
+
+        Bộ BOM `BS-CDMQ-2C` dùng mặc định bộ phụ kiện Draho `ACC-CDMQ-2C-DRAHO`
+        (14 dòng); tổ hợp phụ kiện chọn «Khóa đơn điểm + Bản lề Cối + Tay nắm
+        cửa đi» có tổng VL_PK = 995.900 VND (thay bộ cũ VL_PK = 2.000.000).
+        """
         from alumglass.api import calculate_bom
 
         qi_name = self._create_quotation_item("BOM-CDMQ-2C", "CDMQ-2C",
@@ -61,12 +66,15 @@ class TestBomOrchestratorCDMQ2C(FrappeTestCase):
                 "TransomHeight_mm": 600, "aluminum_color": "WHITE",
                 "aluminum_origin": "IMPORT", "aluminum_thickness": 20,
                 "aluminum_surface": "POWDER_COATED",
+                "loai_khoa": "Khóa đơn điểm",
+                "loai_ban_le": "Bản lề Cối",
+                "loai_tay_nam": "Tay nắm cửa đi",
             })
 
         result = calculate_bom(qi_name)
         ct = result.get("cost_template", {})
         gia_vat = ct.get("GIA_VAT", 0)
-        expected = 22717289
+        expected = 21095250
 
         delta = abs(gia_vat - expected)
         self.assertLess(

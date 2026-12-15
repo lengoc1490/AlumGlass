@@ -1280,12 +1280,23 @@ class BomOrchestrator:
         Bộ phụ kiện: bom_vars.accessory_set (ưu tiên) → Bom Set.default_accessory_set.
         Accessory items append vào bom_items như row COUNT — b3/b4/b5 xử lý
         giống Bom Item thường (qty_formula resolve qua FormulaEngine, lookup_rule
-        đã có trong safe_funcs). Golden CDMQ-2C kỳ vọng VL_PK = tay_nam + khoa
-        + ban_le ≈ 1,640,000 (bước engine v28.7 THIẾU sau 7-phase rewrite).
+        đã có trong safe_funcs).
+
+        §12.2 — dòng phụ kiện theo lựa chọn:
+          · Cả `selection_group` lẫn `selection_value` trống ⇒ luôn tính.
+          · Có lựa chọn ⇒ đọc giá trị người dùng đã chọn trong `self.inputs`
+            (khoá = tên biến, do b1 gom từ `al_bom_vars` của báo giá / dialog);
+            khớp `selection_value` mới append, khác thì bỏ dòng + ghi lý do vào
+            `self.accessory_selection_trace`.
+          · Thiếu lựa chọn / dữ liệu bộ sai ⇒ ghi lỗi vào `bom_engine_errors`
+            (cơ chế lỗi structured hiện có — hiện banner "Tính giá có lỗi" ở
+            dialog) và bỏ dòng để B4/B5 không tính tiền.
         """
         acc_code = self.accessory_set_code
         if not acc_code and bom_set:
             acc_code = bom_set.get("default_accessory_set")
+        trace = []
+        self.accessory_selection_trace = trace
         if not acc_code:
             return
         try:
@@ -1294,11 +1305,95 @@ class BomOrchestrator:
             return
         from alumglass.al_bom_engine.fb_config import get_named_constant
         accessory_color_group_category = get_named_constant("DEFAULT_ACCESSORY_CATEGORY", default="")
+        acc_name = str(acc_doc.get("set_name") or "bộ phụ kiện này").strip()
+        inputs = self.inputs if isinstance(getattr(self, "inputs", None), dict) else {}
+        var_cache = {}
+
+        def _variable_info(var_name):
+            """`{var_label, var_type}` của biến lựa chọn; thiếu ⇒ None."""
+            if var_name in var_cache:
+                return var_cache[var_name]
+            info = None
+            try:
+                var_doc = frappe.get_cached_doc("AL Variable Library", var_name)
+                info = {
+                    "var_label": str(var_doc.get("var_label") or "").strip(),
+                    "var_type": str(var_doc.get("var_type") or "").strip(),
+                }
+            except Exception:
+                info = None
+            var_cache[var_name] = info
+            return info
+
+        def _selected_value(var_name):
+            value = inputs.get(var_name)
+            if value is None:
+                return ""
+            return str(value).strip()
+
         # ← Resolve 1 LẦN trước vòng lặp (không phải per-accessory-row).
+        missing_selection = {}
         for acc in (acc_doc.get("items") or []):
             slug = acc.get("slug", "")
             if not slug:
                 continue
+            group = str(acc.get("selection_group") or "").strip()
+            selected_required = str(acc.get("selection_value") or "").strip()
+            row_label = str(acc.get("item_code") or slug).strip()
+            if group or selected_required:
+                if not group or not selected_required:
+                    missing = "Nhóm lựa chọn" if not group else "Lựa chọn"
+                    self.bom_engine_errors[
+                        f"phu_kien_lua_chon_thieu_cot:{acc_code}:{slug}"
+                    ] = (
+                        "Bộ phụ kiện «%s» có dòng «%s» thiếu «%s» — hai ô "
+                        "«Nhóm lựa chọn» và «Lựa chọn» phải cùng trống hoặc "
+                        "cùng điền. Sửa bộ phụ kiện rồi tính lại."
+                        % (acc_name, row_label, missing)
+                    )
+                    continue
+                info = _variable_info(group)
+                if not info:
+                    self.bom_engine_errors[
+                        f"phu_kien_nhom_khong_ton_tai:{acc_code}:{slug}"
+                    ] = (
+                        "Bộ phụ kiện «%s»: biến ở ô «Nhóm lựa chọn» của dòng "
+                        "«%s» không còn trong Thư viện biến — mở bộ phụ kiện "
+                        "chọn lại biến." % (acc_name, row_label)
+                    )
+                    continue
+                var_label = info.get("var_label") or ""
+                if info.get("var_type") != "Select":
+                    who = ("biến «%s»" % var_label) if var_label else (
+                        "biến ở ô «Nhóm lựa chọn»")
+                    self.bom_engine_errors[
+                        f"phu_kien_nhom_khong_phai_select:{acc_code}:{group}"
+                    ] = (
+                        "Bộ phụ kiện «%s» dùng %s làm nhóm lựa chọn nhưng "
+                        "biến này không phải kiểu Danh sách chọn — sửa bộ "
+                        "phụ kiện rồi tính lại." % (acc_name, who)
+                    )
+                    continue
+                chosen = _selected_value(group)
+                if not chosen:
+                    label_phrase = ("«%s»" % var_label) if var_label else (
+                        "biến ở ô «Nhóm lựa chọn»")
+                    missing_selection.setdefault(group, label_phrase)
+                    trace.append(
+                        "Bộ phụ kiện «%s»: bỏ dòng «%s» (%s) vì chưa chọn %s."
+                        % (acc_name, slug, row_label, label_phrase)
+                    )
+                    continue
+                if chosen != selected_required:
+                    trace.append(
+                        "Bộ phụ kiện «%s»: bỏ dòng «%s» (%s) — %s đang chọn "
+                        "«%s», dòng yêu cầu «%s»."
+                        % (acc_name, slug, row_label,
+                           ("«%s»" % var_label) if var_label
+                           else "biến ở ô «Nhóm lựa chọn»",
+                           chosen, selected_required)
+                    )
+                    continue
             qty_formula = str(acc.get("qty_formula") or "").strip()
             self.bom_items.append({
                 "slug": slug,
@@ -1328,6 +1423,24 @@ class BomOrchestrator:
                 "cut_angle": "",
                 "note": acc.get("note", ""),
             })
+        if missing_selection:
+            labels = list(missing_selection.values())
+            if len(labels) == 1:
+                need = labels[0]
+            elif len(labels) == 2:
+                need = labels[0] + " (và " + labels[1] + ")"
+            else:
+                need = ", ".join(labels[:-1]) + " (và " + labels[-1] + ")"
+            self.bom_engine_errors[f"phu_kien_thieu_lua_chon:{acc_code}"] = (
+                "Bộ phụ kiện «%s» cần chọn %s ở mục «Tham số phụ kiện» "
+                "trước khi tính giá." % (acc_name, need)
+            )
+        if trace:
+            try:
+                frappe.logger("alumglass").info(
+                    "Chọn phụ kiện theo lựa chọn: " + " | ".join(trace))
+            except Exception:
+                pass
 
     # ══════════════════════════════════════════════════════════════════
     # B2: Pre-fetch Master Data — batch query từ DB
@@ -3083,13 +3196,36 @@ class BomOrchestrator:
                 return value, True
         return None, False
 
+    def _rule_input_row_slug_for(self, item):
+        """Slug dòng nguồn dùng cho dòng `item` — chịu được dữ liệu cũ.
+
+        Thứ tự: `rule_input_row` → biểu thức cũ `rule_input_expr` (snapshot
+        cũ còn khoá này) → suy từ slug khi DUY NHẤT một dòng ứng viên trong
+        `self.bom_items` (kể cả snapshot). Không thấy ⇒ "" ⇒ `no_source_row`.
+        """
+        row_slug = str(item.get("rule_input_row") or "").strip()
+        if row_slug:
+            return row_slug
+        legacy_slug = rule_input_lib.input_row_from_legacy_expr(
+            item.get("rule_input_expr"))
+        if legacy_slug:
+            return legacy_slug
+        candidates = [
+            row.get("slug") or ""
+            for row in (getattr(self, "bom_items", None) or [])
+            if isinstance(row, dict)
+        ]
+        return rule_input_lib.infer_input_row_from_slug(
+            item.get("slug"), candidates)
+
     def _describe_rule_input(self, item, glass_data=None):
         """Phân giải đầu vào tra quy tắc cho ĐÚNG dòng `item` — §7.2.
 
         Một mô hình khai duy nhất (bỏ hẳn biểu thức `rule_input_expr` cũ):
           - ROW: đọc `rule_input_row` của dòng BOM rồi lấy `input_variable`
             từ dòng nguồn (alias độ dày kính `glass_thick` ↔ `total_thick_mm`
-            do `rule_input.read_row_value` xử lý);
+            do `rule_input.read_row_value` xử lý); thiếu `rule_input_row`
+            thì lùi về `rule_input_expr` cũ/suy slug như `_rule_input_row_slug_for`;
           - GLOBAL: đọc `inputs` của lượt tính, thiếu thì dữ liệu chính dòng.
 
         §7.6 — THIẾU NGUỒN ⛔ gộp với "không khớp": khi quy tắc CÓ khai biến
@@ -3115,7 +3251,7 @@ class BomOrchestrator:
             return self._rule_input_parts("", "", "", None, False, "")
 
         if scope == rule_input_lib.ROW_SCOPE:
-            row_slug = str(item.get("rule_input_row") or "").strip()
+            row_slug = self._rule_input_row_slug_for(item)
             if row_slug:
                 value, found = self._rule_input_from_row(
                     row_slug, var_name, glass_data)
@@ -3189,12 +3325,14 @@ class BomOrchestrator:
             label = self._rule_missing_reader_label(parts)
             if reason == "no_source_row":
                 detail = ("chưa chọn dòng lấy %s nên chưa chọn được mã vật tư. "
-                          'Bấm "Chọn dòng lấy dữ liệu" rồi chọn dòng chứa dữ '
-                          "liệu trong bộ BOM." % label)
+                          "Mở dòng này trong bộ BOM, chọn dòng nguồn ở ô "
+                          "«Lấy dữ liệu từ dòng» rồi lưu lại; nếu BOM đang "
+                          "dùng phiên bản đã phát hành, tạo phiên bản mới rồi "
+                          "xuất bản lại." % label)
             elif reason == "row_gone":
                 detail = ("dòng đã chọn để lấy %s không còn trong bộ BOM nên "
-                          "chưa chọn được mã vật tư. Chọn lại dòng lấy dữ liệu."
-                          % label)
+                          "chưa chọn được mã vật tư. Chọn lại dòng nguồn ở ô "
+                          "«Lấy dữ liệu từ dòng» trên dòng BOM." % label)
             elif reason == "row_no_data":
                 source_name = self._rule_ref_line_name(parts.get("ref_slug"))
                 where = ('dòng "%s"' % source_name) if source_name \
@@ -3940,7 +4078,7 @@ class BomOrchestrator:
             không biến) ⇒ câu "chưa khai báo quy tắc";
           - `rule_source_missing` = 1: quy tắc ĐÃ khai nhưng lượt tính thiếu
             nguồn (`no_source_row` / `row_gone` / `row_no_data` /
-            `no_global_value`) ⇒ câu "chưa chọn dòng lấy dữ liệu…";
+            `no_global_value`) ⇒ câu "chưa chọn dòng nguồn…";
           - `rule_missing_reason` = lý do cụ thể (rỗng khi không thiếu);
           - `rule_input_found` = đã có giá trị đem tra hay chưa;
           - `rule_input_label` = nhãn dữ liệu đem tra (client hiển thị).
@@ -3988,10 +4126,12 @@ class BomOrchestrator:
             else "quy tắc"
         if missing == "no_source_row":
             return ('Chọn mã theo %s nhưng chưa chọn dòng lấy %s — chọn dòng '
-                    "chứa dữ liệu trong bộ BOM." % (rule_phrase, label))
+                    "nguồn ở ô «Lấy dữ liệu từ dòng» trên dòng BOM."
+                    % (rule_phrase, label))
         if missing == "row_gone":
             return ("Dòng đã chọn để lấy %s không còn trong bộ BOM — chọn lại "
-                    "dòng lấy dữ liệu." % label)
+                    "dòng nguồn ở ô «Lấy dữ liệu từ dòng» trên dòng BOM."
+                    % label)
         if missing == "row_no_data":
             source_name = (parts.get("ref_line_name") or "").strip() \
                 or self._rule_ref_line_name(parts.get("ref_slug"))
@@ -4017,7 +4157,7 @@ class BomOrchestrator:
 
         §7.6: THIẾU NGUỒN ⛔ được giải thích bằng "không có mã nào khớp" —
         người dùng sẽ đi sửa bảng quy tắc trong khi việc thật là chưa chọn
-        dòng lấy dữ liệu. Câu riêng theo `input_missing`, chỉ nêu việc phải
+        dòng nguồn. Câu riêng theo `input_missing`, chỉ nêu việc phải
         làm (⛔ mã rule / slug / tên field kỹ thuật).
         """
         if not parts:

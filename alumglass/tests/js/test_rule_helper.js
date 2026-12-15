@@ -673,7 +673,7 @@ function testRuleInputModel(api) {
     // ── ROW: vẫn hỏi, nhưng chỉ hỏi DÒNG ──
     const rplan = api.ruleInsertPlan(ROW_RULE);
     eq([rplan.declared, rplan.scope, rplan.needs_input, rplan.single_arg],
-        [true, "ROW", true, false], "ROW hỏi dòng lấy dữ liệu");
+        [true, "ROW", true, false], "ROW hỏi dòng nguồn");
 
     // ── Chưa khai: giữ nguyên hành vi cũ ──
     const lplan = api.ruleInsertPlan(LEGACY_RULE);
@@ -805,7 +805,7 @@ function testRuleRowOptions(api) {
     eq(api.buildRuleRowOptions(typeRule, items).map((o) => o.slug),
         ["kinh_tren", "kinh_canh"]);
 
-    // Chưa khai biến ⇒ không có "dòng lấy dữ liệu".
+    // Chưa khai biến ⇒ không có "dòng nguồn".
     eq(api.buildRuleRowOptions(LEGACY_RULE, items), []);
     eq(api.buildRuleRowOptions(null, items), []);
     eq(api.buildRuleRowOptions(ROW_RULE, []), []);
@@ -1134,7 +1134,7 @@ check("Xuất API — đủ hàm cho AL Bom Item / AL Accessory Item / AL Rule",
         "ruleInsertPlan", "ruleGlobalSentenceHtml", "ruleRowSentenceHtml",
         "ruleCurrentValueHtml", "rowVariableValue", "rowSupportsVariable",
         "ruleRowOptionExpr", "buildRuleRowOptions", "findRuleRowOption",
-        "buildRuleInsertOptions", "openRuleRowPicker",
+        "buildRuleInsertOptions",
         "resolveItemValue", "findEquivalentOption", "fetchNumberRules",
         "fetchRuleForCode", "fetchOptionSample", "fetchVariableSample",
         "callPreviewRule",
@@ -1146,6 +1146,8 @@ check("Xuất API — đủ hàm cho AL Bom Item / AL Accessory Item / AL Rule",
     });
     assert(global.AlumGlassRuleHelper === helper,
         "phải gắn window.AlumGlassRuleHelper cho doctype_js dùng");
+    assert(helper.openRuleRowPicker === undefined,
+        "hộp thoại cũ Chọn dòng lấy dữ liệu đã bỏ — ⛔ xuất lại API");
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

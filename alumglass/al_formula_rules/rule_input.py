@@ -80,6 +80,56 @@ def is_row_variable_resolvable(var_name):
     return (var_name or "").strip() in ROW_RESOLVABLE_VARIABLES
 
 
+#: Biểu thức cũ `rule_input_expr` phải khớp TOÀN BỘ dạng
+#: `items.<dòng>.<cột>` — dùng chung cho engine, patch và migrate.
+ITEM_INPUT_EXPR_RE = re.compile(
+    r"^items\.([A-Za-z_][\w-]*)\.([A-Za-z_]\w*)$")
+
+
+def input_row_from_legacy_expr(expr):
+    """Slug dòng nguồn trong `rule_input_expr` cũ; "" nếu rỗng/sai dạng."""
+    text = str(expr or "").strip()
+    if not text:
+        return ""
+    match = ITEM_INPUT_EXPR_RE.match(text)
+    return match.group(1) if match else ""
+
+
+def infer_input_row_from_slug(item_slug, candidate_slugs):
+    """Suy dòng nguồn từ slug cho dữ liệu cũ thiếu `rule_input_row`.
+
+    Hai mức ứng viên (loại trừ chính dòng đó):
+      1. "khớp chặt" — slug ứng viên là hậu tố/tiền tố theo đoạn `_` của
+         slug dòng (`nep_kinh_tren` ← `kinh_tren`);
+      2. "khớp lá" — segment cuối (tách `_`) trùng segment cuối slug dòng
+         và ứng viên không nhiều đoạn hơn dòng cần tra (`keo_tren` ←
+         `kinh_tren`, ⛔ kéo `nep_kinh_tren`/`khung_ngang_tren`).
+
+    Mỗi mức chỉ nhận khi ĐÚNG MỘT ứng viên; mức chặt thắng mức lá. Mơ hồ
+    (0 hoặc ≥2 ứng viên) ⇒ "" để caller vẫn báo thiếu nguồn như cũ.
+    Hàm THUẦN, không đọc DB.
+    """
+    target = str(item_slug or "").strip()
+    if not target:
+        return ""
+    target_parts = target.split("_")
+    target_last = target_parts[-1]
+    strong, weak = set(), set()
+    for raw in candidate_slugs or ():
+        slug = str(raw or "").strip()
+        if not slug or slug == target:
+            continue
+        if target.endswith("_" + slug) or target.startswith(slug + "_"):
+            strong.add(slug)
+            continue
+        parts = slug.split("_")
+        if parts[-1] == target_last and len(parts) <= len(target_parts):
+            weak.add(slug)
+    if strong:
+        return next(iter(strong)) if len(strong) == 1 else ""
+    return next(iter(weak)) if len(weak) == 1 else ""
+
+
 #: Nhãn người-đọc DỰ PHÒNG khi quy tắc không có nhãn cho dữ liệu đem tra.
 #: ⛔ KHÔNG bao giờ lấy tên biến kỹ thuật (`input_variable`) làm nhãn — câu
 #: cảnh báo/lỗi sẽ phơi `total_thick_mm` ra người dùng.

@@ -175,8 +175,8 @@ def test_row_alias_nguoc_lai():
     assert orch._resolve_rule_input_for_item(item) == 8
 
 
-def test_row_thieu_rule_input_row_khong_lui_ve_bieu_thuc_cu():
-    """Bỏ hẳn đường lùi `rule_input_expr`: thiếu dòng nguồn ⇒ None + báo thiếu."""
+def test_row_thieu_rule_input_row_doc_duong_lui_bieu_thuc_cu():
+    """Dữ liệu cũ còn `rule_input_expr` ⇒ lùi về biểu thức cũ, đọc đúng dòng."""
     _register_rule(
         "RULE-NEP", result_type="ITEM", input_variable="glass_thick",
         input_scope="ROW")
@@ -187,11 +187,11 @@ def test_row_thieu_rule_input_row_khong_lui_ve_bieu_thuc_cu():
             "kinh_duoi": {"glass_thick": 6},
         })
     item = dict(ITEM_ROW, rule_input_expr="items.kinh_duoi.glass_thick")
-    assert orch._resolve_rule_input_for_item(item, orch._glass_data) is None, (
-        "bỏ biểu thức cũ ⇒ ⛔ tự đoán dòng từ expr")
+    assert orch._resolve_rule_input_for_item(item, orch._glass_data) == 6
     parts = orch._describe_rule_input(item, orch._glass_data)
-    assert parts["input_missing"] == "no_source_row", parts
-    assert parts["ref_slug"] == "", parts
+    assert parts["input_missing"] == "", parts
+    assert parts["ref_slug"] == "kinh_duoi", parts
+    assert parts["input_found"] is True, parts
 
 
 def test_row_thieu_ca_hai_khong_co_dau_vao():
@@ -538,10 +538,13 @@ def test_validate_mot_tham_so_rule_row_canh_bao_kem_cach_sua():
     # "Độ dày kính hoặc Loại kính" (biến theo dòng không chỉ có 2 loại đó).
     assert "Độ dày kính" in message, message
     assert "Loại kính" not in message, message
-    # Hướng dẫn theo THAO TÁC, ⛔ dạy viết code (`items.…`).
-    assert "<b>Chọn công thức</b>" in message, message
-    assert "<b>Tra quy tắc theo giá trị</b>" in message, message
-    assert "<b>Chọn dòng lấy dữ liệu</b>" in message, message
+    # Hướng dẫn MỘT câu theo THAO TÁC, ⛔ dạy viết code (`items.…`) và ⛔ dẫn
+    # lại hộp «Chọn công thức» khi công thức đã có lookup_rule.
+    assert "<b>Chọn công thức</b>" not in message, message
+    assert "<b>Tra quy tắc theo giá trị</b>" not in message, message
+    assert "<b>Lấy dữ liệu từ dòng</b>" in message, message
+    assert "Chọn dòng lấy dữ liệu" not in message, message
+    assert message.count("Lấy dữ liệu từ dòng") == 1, message
     assert "items." not in message and "&lt;" not in message, message
     # Nêu HẬU QUẢ nếu bỏ qua.
     assert "không có mã vật tư" in message, message
@@ -692,7 +695,8 @@ def test_bom_set_rule_global_co_chon_dong_canh_bao_du():
          "category": "VL_KINH"},
     ])
     assert len(messages) == 1, messages
-    assert "không cần chọn dòng lấy dữ liệu" in messages[0]["message"], messages
+    assert "không cần chọn dòng nguồn" in messages[0]["message"], messages
+    assert "dòng lấy dữ liệu" not in messages[0]["message"], messages
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -1355,7 +1359,8 @@ def _missing_parts(item_extra=None, rule=None, **orch_kwargs):
     }
     kwargs.update(orch_kwargs)
     orch = _orch(**kwargs)
-    item = dict(ITEM_ROW)
+    # Slug dòng cần tra không mang đuôi trùng dòng nguồn ⇒ không suy slug.
+    item = dict(ITEM_ROW, slug="nep_giua")
     item.update(item_extra or {})
     return orch, orch._rule_trace_parts(item)
 
@@ -1371,7 +1376,8 @@ def test_missing_no_source_row_cau_va_co():
     text = orch._rule_trace_text(parts)
     assert text == (
         'Chọn mã theo quy tắc "Chọn nẹp" nhưng chưa chọn dòng lấy Độ dày '
-        "kính — chọn dòng chứa dữ liệu trong bộ BOM."), text
+        "kính — chọn dòng nguồn ở ô «Lấy dữ liệu từ dòng» trên dòng BOM."), \
+        text
     assert "không có mã nào khớp" not in text, text
 
 
@@ -1382,7 +1388,7 @@ def test_missing_no_source_row_rule_chua_dat_ten():
     text = orch._rule_trace_text(parts)
     assert text == (
         "Chọn mã theo quy tắc nhưng chưa chọn dòng lấy Độ dày kính — chọn "
-        "dòng chứa dữ liệu trong bộ BOM."), text
+        "dòng nguồn ở ô «Lấy dữ liệu từ dòng» trên dòng BOM."), text
     assert '""' not in text, text
 
 
@@ -1394,7 +1400,7 @@ def test_missing_row_gone_cau_va_co():
     text = orch._rule_trace_text(parts)
     assert text == (
         "Dòng đã chọn để lấy Độ dày kính không còn trong bộ BOM — chọn lại "
-        "dòng lấy dữ liệu."), text
+        "dòng nguồn ở ô «Lấy dữ liệu từ dòng» trên dòng BOM."), text
     assert "kinh_duoi" not in text, text
 
 
@@ -1459,8 +1465,8 @@ def test_missing_khong_nhan_nao_lo_ky_thuat():
         assert "(chưa có nguồn)" in raw, raw
 
 
-def test_missing_khong_con_duong_lui_bieu_thuc_cu():
-    """Bỏ đường lùi: dòng chỉ còn biểu thức cũ (đã gỡ) ⇒ vẫn là thiếu nguồn."""
+def test_missing_dung_lai_bieu_thuc_cu_khi_con():
+    """Dữ liệu cũ còn biểu thức ⇒ dùng lại dòng nguồn, ⛔ còn thiếu nguồn."""
     _register_rule(
         "RULE-NEP", result_type="ITEM", input_variable="glass_thick",
         input_scope="ROW", input_label="Độ dày kính", rule_name="Chọn nẹp")
@@ -1469,10 +1475,10 @@ def test_missing_khong_con_duong_lui_bieu_thuc_cu():
         glass_data={"kinh_tren": {"glass_thick": 10}})
     parts = orch._rule_trace_parts(dict(
         ITEM_ROW, rule_input_expr="items.kinh_tren.glass_thick"))
-    assert parts["input_missing"] == "no_source_row", parts
-    assert parts["input_found"] is False, parts
-    text = orch._rule_trace_text(parts)
-    assert "chưa chọn dòng lấy" in text, text
+    assert parts["input_missing"] == "", parts
+    assert parts["input_found"] is True, parts
+    assert parts["input_value"] == 10, parts
+    assert parts["ref_slug"] == "kinh_tren", parts
 
 
 def test_co_gia_tri_nhung_bang_quy_tac_khong_phu_van_la_khong_khop():
@@ -1658,7 +1664,8 @@ def test_b2_canh_bao_dynamic_rule_thieu_nguon():
     message = warnings[key]
     assert "Nẹp kính" in message, message          # tên DÒNG
     assert "Độ dày kính" in message, message       # nhãn dữ liệu thiếu
-    assert "Chọn dòng lấy dữ liệu" in message, message
+    assert "Lấy dữ liệu từ dòng" in message, message
+    assert "Chọn dòng lấy dữ liệu" not in message, message
     assert "thành tiền chưa đúng" in message, message
     for bad in ("nep\"", "RULE-NEP", "glass_thick", "rule_input_row"):
         assert bad not in message, (bad, message)
@@ -1713,7 +1720,7 @@ def test_b4_dong_chua_khai_gi_ca_thi_co_rule_input_missing():
 # ═══════════════════════════════════════════════════════════════════
 EXPLAIN_TRACE = (
     'Chọn mã theo quy tắc "Chọn nẹp" nhưng chưa chọn dòng lấy Độ dày kính '
-    "— chọn dòng chứa dữ liệu trong bộ BOM.")
+    "— chọn dòng nguồn ở ô «Lấy dữ liệu từ dòng» trên dòng BOM.")
 
 
 def _explain(line_extra):

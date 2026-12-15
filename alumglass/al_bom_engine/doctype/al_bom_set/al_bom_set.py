@@ -287,9 +287,9 @@ class ALBomSet(Document):
                 if not row_slug:
                     warnings.append(
                         "%s: quy tắc %s tra theo %s của từng dòng nhưng chưa "
-                        "chọn dòng lấy dữ liệu — dòng này sẽ không có mã vật "
-                        "tư, thành tiền chưa đúng. Chọn dòng chứa dữ liệu ở "
-                        "ô <b>Lấy dữ liệu từ dòng</b>."
+                        "chọn dòng nguồn — dòng này sẽ không có mã vật tư, "
+                        "thành tiền chưa đúng. Chọn dòng nguồn ở ô "
+                        "<b>Lấy dữ liệu từ dòng</b>."
                         % (row_reference_label(item), rule_label, label))
                     continue
                 source = rows_by_slug.get(row_slug)
@@ -322,7 +322,7 @@ class ALBomSet(Document):
             elif row_slug:
                 warnings.append(
                     "%s: quy tắc %s tự lấy %s khi tính nên không cần chọn "
-                    "dòng lấy dữ liệu — bỏ trống ô <b>Lấy dữ liệu từ dòng</b> "
+                    "dòng nguồn — bỏ trống ô <b>Lấy dữ liệu từ dòng</b> "
                     "cho khỏi nhầm."
                     % (row_reference_label(item), rule_label, label))
         if warnings:
