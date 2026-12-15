@@ -80,7 +80,10 @@ app_include_js = [
     # đường (dialog sync/async, bulk) + phân biệt lỗi thiếu lựa chọn/cấu hình.
     # v1.0.5 (2026-12-15e): mở dialog không tự cảnh báo thiếu lựa chọn phụ kiện
     # (hoãn auto-preview, panel nhắc trung tính, vẫn chặn Áp dụng/Preview rõ).
-    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.5",
+    # v1.0.6 (2026-12-15f): BOMDialog («Kết quả tính giá») cũng chỉ nhắc nhẹ khi
+    # thiếu lựa chọn phụ kiện; giữ cảnh báo cho lỗi cấu hình/«Tính giá» toàn bộ;
+    # fallback nhận vùng phụ kiện theo nhãn «Loại khóa».
+    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.6",
     # Đèn báo mã cũ: so dấu build của quotation.js với bản mong đợi — trình
     # duyệt còn cache doctype_js cũ thì báo người dùng (xem tệp + docs/ops).
     # v0.0.7 (2026-11-25c): dấu build mong đợi đổi theo quotation.js.
@@ -92,7 +95,8 @@ app_include_js = [
     # v0.0.12 (2026-12-15d): sửa nốt F3/F3b/F10/F11 (chặn ghi giá khi lỗi phụ
     # kiện, câu lỗi quyền/cấu hình, cache biến có lựa chọn).
     # v0.0.13 (2026-12-15e): dấu build mới theo quotation_dialog_core v1.0.5.
-    "/assets/alumglass/js/build_beacon.js?v=0.0.13",
+    # v0.0.14 (2026-12-15f): dấu build mới theo quotation_dialog_core v1.0.6.
+    "/assets/alumglass/js/build_beacon.js?v=0.0.14",
 ]
 app_include_css = [
     "/assets/alumglass/css/formula_fix.css?v=1.0.0",

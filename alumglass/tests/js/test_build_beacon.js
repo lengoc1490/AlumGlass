@@ -61,7 +61,7 @@ global.frappe = {
 // 2026-11-25d: vòng UX1 thứ 3 (mapper raw_to_display giữ cờ quy tắc + nhãn
 // thay slug) — nâng cùng `alumglass.__build__` (quotation.js) + beacon
 // (`?v=0.0.8`) theo docs/ops/cap-nhat-ma-va-cache.md.
-const EXPECTED_BUILD = "2026-12-15e";
+const EXPECTED_BUILD = "2026-12-15f";
 
 function resetEnv(opts) {
     opts = opts || {};

@@ -45,14 +45,16 @@
 > `bench build` (`al_accessory_item.js?v=1.0.2`). Chi tiết ở §4 đợt
 > 2026-12-15c bên dưới.
 >
-> **2026-12-15e (dấu build mới, đi cùng đợt 2026-12-15c):** mở dialog Tham số
-> BOM không tự cảnh báo thiếu lựa chọn phụ kiện; auto-preview hoãn tới khi chọn
-> đủ lựa chọn, chỉ «Preview tính giá»/«Áp dụng vào dòng» chủ động mới cảnh
-> báo/chặn. Asset: `quotation_dialog_core.js?v=1.0.5`,
-> `build_beacon.js?v=0.0.13`; dấu `__build__` / `alumglass_build_expected` =
-> `2026-12-15e` (quotation_dialog_core.js, quotation.js, build_beacon.js cùng
-> nhau). Sau khi kéo mã: `bench build --app alumglass` + hard reload (không cần
-> migrate thêm cho thay đổi này).
+> **2026-12-15e → 2026-12-15f (dấu build mới, đi cùng đợt 2026-12-15c):** mở
+> dialog Tham số BOM (và từ `2026-12-15f` cả dialog Kết quả tính giá — BOMDialog)
+> không tự cảnh báo thiếu lựa chọn phụ kiện; auto-preview hoãn tới khi chọn đủ
+> lựa chọn, chỉ «Preview tính giá»/«Áp dụng vào dòng» chủ động mới cảnh báo/chặn;
+> nút «Tính giá» toàn bộ và Lưu/Submit vẫn báo lỗi như cũ. Asset:
+> `quotation_dialog_core.js?v=1.0.6`, `build_beacon.js?v=0.0.14`; dấu
+> `__build__` / `alumglass_build_expected` = `2026-12-15f`
+> (quotation_dialog_core.js, quotation.js, build_beacon.js cùng nhau). Sau khi
+> kéo mã: `bench build --app alumglass` + hard reload (không cần migrate thêm
+> cho thay đổi này).
 
 ---
 
@@ -363,7 +365,7 @@ lưới, không phải dialog.
 | Schema `AL Accessory Item` | +2 field `selection_group` (Link `AL Variable Library`) · `selection_value` (Select) | **bắt buộc `bench migrate`**; cả hai trống = dòng luôn tính; chỉ điền một cột ⇒ chặn lưu/chặn tính |
 | Biến lựa chọn | `loai_khoa` · `loai_ban_le` · `loai_tay_nam` (Select, bắt buộc, không mặc định) gắn vào `VS-CDMQ` | Nhóm hiển thị «Phụ kiện» ⇒ dialog đưa vào vùng **Tham số phụ kiện** |
 | Bộ mẫu | `ACC-CDMQ-2C-DRAHO` 14 dòng, trỏ mặc định cho `BS-CDMQ-2C`; bộ cũ `ACC-CDMQ-2C` giữ nguyên | Seed: `alumglass/setup/accessory_draho.py`; site cũ: patch `v1_0.seed_accessory_selection_draho` (`[post_model_sync]`, idempotent; chỉ trỏ nếu bộ đang trống hoặc đang là bộ cũ) |
-| Asset | `public/js/al_accessory_item.js?v=1.0.2` · `public/js/quotation_dialog_core.js?v=1.0.5` · `public/js/build_beacon.js?v=0.0.13` · dấu build `2026-12-15e` | **cần `bench build --app alumglass`** + hard reload; ô «Lựa chọn» tự nạp danh sách theo biến ở «Nhóm lựa chọn»; dialog không tự cảnh báo thiếu lựa chọn khi mở (chỉ khi bấm Preview/Áp dụng) |
+| Asset | `public/js/al_accessory_item.js?v=1.0.2` · `public/js/quotation_dialog_core.js?v=1.0.6` · `public/js/build_beacon.js?v=0.0.14` · dấu build `2026-12-15f` | **cần `bench build --app alumglass`** + hard reload; ô «Lựa chọn» tự nạp danh sách theo biến ở «Nhóm lựa chọn»; dialog Tham số BOM + Kết quả tính giá không tự cảnh báo thiếu lựa chọn khi mở (chỉ báo khi «Tính giá» toàn bộ, Lưu/Submit hoặc Preview/Áp dụng chủ động) |
 | Mốc giá | CDMQ-2C với «Khóa đơn điểm + Bản lề Cối + Tay nắm cửa đi»: `VL_PK` = 995.900, `GIA_VAT` ≈ **21.095.250** (dung sai <1.000); CDMQ-4C giữ 47.430.808 | Giá mới do bộ phụ kiện mặc định đổi, không phải đổi công thức |
 | Giá mẫu Draho | Suy từ tổng tiền §12.5; **tay nắm chữ D** (`T-MLS03-L\LCNH02`) tạm lấy bằng giá MZS20 (180.000) | **Khóa sò** chưa có mã vật tư/giá — chờ Owner; chi tiết bảng giá ở `docs/usage/bo-phu-kien-theo-lua-chon.vi.md` |
 | Tài liệu | `docs/usage/bo-phu-kien-theo-lua-chon.vi.md`; cập nhật §3.4/§4.1/§6/§12/§13 `huong-dan-setting-a-z-cdmq.vi.md` | |

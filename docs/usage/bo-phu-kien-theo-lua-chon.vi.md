@@ -91,17 +91,21 @@ Khi chọn **Nhóm lựa chọn** trên dòng phụ kiện, ô **Lựa chọn** 
 Người dùng mở dialog **Tham số BOM** → vùng **Tham số phụ kiện** có 3 ô chọn:
 **Loại khóa**, **Loại bản lề**, **Loại tay nắm**.
 
-- **Mở dialog không tự cảnh báo**: nếu còn thiếu lựa chọn phụ kiện bắt buộc, dialog **không** tự
-  gọi tính giá (tự tính lại ngầm) và **không** hiện popup/banner đỏ; mục **Kết quả Preview** chỉ
-  hiện lời nhắc trung tính, ví dụ `Chọn «Loại khóa» và «Loại bản lề» ở mục «Tham số phụ kiện» để tính giá.`
-  Tương tự, mở lại dialog với dòng đang mang lỗi **Chờ tính giá** do thiếu lựa chọn cũng chỉ hiện
-  lời nhắc trung tính này (trạng thái lỗi trên dòng vẫn giữ để chặn áp dụng/lưu). Chọn đủ lựa chọn
-  ⇒ dialog tự tính lại bình thường.
-- Chỉ khi người dùng **chủ động** bấm **Preview tính giá** hoặc **Áp dụng vào dòng** (kể cả trang
-  Tính giá nhanh) mà còn thiếu lựa chọn mới hiện cảnh báo/chặn:
-  - **Preview tính giá** vẫn gọi máy chủ và hiện lỗi đỏ:
+- **Mở dialog chỉ nhắc nhẹ, không dội cảnh báo đỏ**: áp dụng cho cả dialog **Tham số BOM** lẫn
+  dialog **Kết quả tính giá** (nút 🖥️ «Preview tính giá» / nút «Preview tính giá» ở form con). Nếu
+  còn thiếu lựa chọn phụ kiện bắt buộc, dialog **không** tự gọi tính giá (tự tính lại ngầm) và
+  **không** hiện popup/banner đỏ; khu kết quả chỉ hiện lời nhắc trung tính, ví dụ
+  `Chọn «Loại khóa» và «Loại bản lề» ở mục «Tham số phụ kiện» để tính giá.` Tương tự, mở lại dialog
+  với dòng đang mang lỗi **Chờ tính giá** do thiếu lựa chọn cũng chỉ hiện lời nhắc trung tính này
+  (trạng thái lỗi trên dòng vẫn giữ để chặn áp dụng/lưu). Chọn đủ lựa chọn ⇒ dialog tính lại bình
+  thường.
+- Cảnh báo đỏ chỉ xuất hiện khi người dùng **chủ động tính/lưu**:
+  - Bấm **«Tính giá»** toàn bộ (hoặc **Lưu/Submit** báo giá) khi còn thiếu lựa chọn ⇒ vẫn báo lỗi đỏ
+    và chặn như cũ (Lưu/Submit do máy chủ kiểm).
+  - **Preview tính giá** thủ công trong dialog Tham số BOM vẫn gọi máy chủ và hiện lỗi đỏ:
     `Bộ phụ kiện «…» cần chọn «Loại khóa» (và «Loại bản lề») ở mục «Tham số phụ kiện» trước khi tính giá.`
-  - **Áp dụng vào dòng** bị chặn ngay kèm toast cam và không ghi gì xuống dòng:
+  - **Áp dụng vào dòng** (cả dialog Tham số BOM, dialog Kết quả tính giá và trang Tính giá nhanh)
+    bị chặn ngay kèm toast cam và không ghi gì xuống dòng:
     `Chưa áp dụng được — bộ phụ kiện đang thiếu lựa chọn. Mở mục «Tham số phụ kiện», chọn «Loại khóa» và «Loại bản lề» rồi tính lại.`
 - Nếu kết quả tính gần nhất còn lỗi lựa chọn phụ kiện ⇒ bấm áp dụng **không** ghi giá thiếu phụ kiện
   xuống dòng; dialog báo cùng câu toast cam ở trên. Chọn đủ lựa chọn rồi tính lại ⇒ áp dụng bình
@@ -218,15 +222,18 @@ không có giá nào tự bịa ngoài các tổng đó:
   `_accessory_selection_block_message` / `_accessory_selection_row_error` trong
   `alumglass/public/js/quotation_dialog_core.js`; phân nhánh `phu_kien_thieu_lua_chon` (báo chọn ở
   mục «Tham số phụ kiện» kèm tên nhóm) với lỗi cấu hình `phu_kien_*` khác (báo mở bộ phụ kiện sửa).
-- Không làm phiền khi mở dialog (`quotation_dialog_core.js`, build `2026-12-15e`):
+- Không làm phiền khi mở dialog (`quotation_dialog_core.js` + `quotation.js`, build `2026-12-15f`):
   `_missing_accessory_selections()` tìm biến phụ kiện bắt buộc (`is_required`, nhóm «Phụ kiện»,
-  không phải hệ thống) còn trống từ control dialog; `_run_preview(false)` hoãn auto-preview và
-  panel chỉ hiện lời nhắc trung tính; `_on_primary_action`/`_on_primary_action_standalone` chặn
-  ngay kèm toast cam. `split_accessory_missing_selection_errors` /
-  `is_accessory_missing_selection_message` / `result_has_accessory_config_error` lọc riêng nhóm
-  thiếu lựa chọn khi hiển thị kết quả đã lưu — giữ nguyên cảnh báo lỗi cấu hình phụ kiện khác và
-  không xoá trạng thái `Failed` trên dòng. `get_variable_set_for_bom` trả thêm `group_label` và
-  `usage` của biến để phân loại chắc chắn theo nhóm thật.
+  không phải hệ thống) còn trống từ control dialog; fallback nhận vùng phụ kiện theo nhãn/tên kể
+  cả «Loại khóa» (nhãn `khóa`); `_run_preview(false)` hoãn auto-preview và panel chỉ hiện lời nhắc
+  trung tính; `_on_primary_action`/`_on_primary_action_standalone` chặn ngay kèm toast cam.
+  `split_accessory_missing_selection_errors` / `is_accessory_missing_selection_message` /
+  `result_has_accessory_config_error` lọc riêng nhóm thiếu lựa chọn khi hiển thị kết quả đã lưu —
+  giữ nguyên cảnh báo lỗi cấu hình phụ kiện khác và không xoá trạng thái `Failed` trên dòng;
+  `BOMDialog` (`render_results`, `_render_raw`, realtime, `_render_error`) dùng cùng helper nên mở
+  «Kết quả tính giá» cũng chỉ nhắc nhẹ, còn `_calc_all_items` («Tính giá» toàn bộ) giữ nguyên báo
+  lỗi đỏ. `get_variable_set_for_bom` trả thêm `group_label` và `usage` của biến để phân loại chắc
+  chắn theo nhóm thật.
 - Chặn ở mọi đường ghi kết quả: `_apply_result_to_row` (dùng chung cho Preview trong dialog, kết quả
   nền, nút **Tính giá** hàng loạt) và nhánh `standalone` của `_write_result_to_row` — có lỗi
   `phu_kien_*` thì đặt `al_calc_status = Failed`, ghi `al_calc_error`, **không** ghi
@@ -251,4 +258,4 @@ không có giá nào tự bịa ngoài các tổng đó:
   - `python3 standalone_tests/test_accessory_selection.py` (validate, cảnh báo, engine, seed, patch, giá mẫu)
   - `node alumglass/tests/js/test_accessory_selection.js` (ô chọn, lỗi mạng/quyền/biến rỗng, lọc biến Select, cache)
   - `node alumglass/tests/js/test_quotation_glass_pick.js` (chặn áp dụng khi thiếu lựa chọn, câu lỗi cấu hình, 4 đường preview/bulk không ghi giá, cho phép khi đủ)
-  - `node alumglass/tests/js/test_quotation_open_no_accessory_warn.js` (mở dialog không tự cảnh báo/không auto-preview khi thiếu lựa chọn, panel nhắc trung tính, vẫn chặn Áp dụng và Preview thủ công, lỗi cấu hình vẫn hiện)
+  - `node alumglass/tests/js/test_quotation_open_no_accessory_warn.js` (mở dialog Tham số BOM và Kết quả tính giá không tự cảnh báo/không auto-preview khi thiếu lựa chọn, fallback nhận «Loại khóa» không cần `group_label`, panel nhắc trung tính, vẫn chặn Áp dụng, lỗi cấu hình và «Tính giá» toàn bộ vẫn báo lỗi)

@@ -16,7 +16,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-15e";
+alumglass.__build__ = "2026-12-15f";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1422,6 +1422,24 @@ alumglass.quotation.result_has_accessory_missing_selection = function (result) {
         || alumglass.quotation.is_accessory_missing_selection_message(errors[key]));
 };
 
+// Rút tên ô cần chọn từ câu lỗi engine (VD: «Loại khóa» (và «Loại bản lề»)).
+alumglass.quotation.accessory_missing_text_from_error = function (error) {
+    const match = String(error == null ? "" : error)
+        .match(/cần chọn\s+(.+?)\s+ở mục «Tham số phụ kiện»/);
+    return match && match[1] ? match[1].trim() : "";
+};
+
+// Lời nhắc TRUNG TÍNH (xám nhạt, ⛔ đỏ, ⛔ icon ⛔) dùng chung cho dialog
+// Tham số BOM và dialog Kết quả tính giá khi còn thiếu lựa chọn phụ kiện.
+alumglass.quotation.accessory_missing_hint_html = function (namesText) {
+    const text = namesText
+        ? __("Chọn {0} ở mục «Tham số phụ kiện» để tính giá.", [namesText])
+        : __("Chọn các lựa chọn phụ kiện ở mục «Tham số phụ kiện» để tính giá.");
+    return `<div class="al-zone-hint al-missing-accessory-hint" style="padding:12px;text-align:center;color:#64748b;background:#f8fafc;border:1px dashed #d1d5db;border-radius:6px;">
+        <span style="font-size:13px;">${alumglass.esc(text)}</span>
+    </div>`;
+};
+
 alumglass.quotation._accessory_selection_block_message = function (result) {
     const issue = alumglass.quotation._accessory_selection_issue(result);
     if (!issue) return "";
@@ -2046,7 +2064,7 @@ alumglass.quotation.classify_variable_zone = function (v, var_meta) {
         return "input";
     }
     if (usage === "người dùng nhập" && isMeasurement) return "size";
-    if (/(^|\s)(phukien|accessory|tay ?nam|handle|tay ?nắm|khoá|khoa|lock|bản lề|ban le|hinge|bánh xe|banh xe|wheel|vít|vit|screw|ốc|gioăng|gioang|seal|keo|silicone|đệm)/.test(text)) {
+    if (/(^|\s)(phukien|accessory|tay ?nam|handle|tay ?nắm|khóa|khoá|khoa|lock|bản lề|ban le|hinge|bánh xe|banh xe|wheel|vít|vit|screw|ốc|gioăng|gioang|seal|keo|silicone|đệm)/.test(text)) {
         return "accessory";
     }
     if (isMeasurement) return "size";
@@ -3683,12 +3701,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
     // chọn phụ kiện — dùng cho panel preview lúc mở dialog / auto-preview
     // bị hoãn vì thiếu lựa chọn.
     _missing_accessory_hint_html(namesText) {
-        const text = namesText
-            ? __("Chọn {0} ở mục «Tham số phụ kiện» để tính giá.", [namesText])
-            : __("Chọn các lựa chọn phụ kiện ở mục «Tham số phụ kiện» để tính giá.");
-        return `<div class="al-zone-hint al-missing-accessory-hint" style="padding:12px;text-align:center;color:#64748b;background:#f8fafc;border:1px dashed #d1d5db;border-radius:6px;">
-            <span style="font-size:13px;">${this._esc_html(text)}</span>
-        </div>`;
+        return alumglass.quotation.accessory_missing_hint_html(namesText);
     }
 
     // Chặn «Áp dụng vào dòng» khi còn thiếu lựa chọn phụ kiện — cùng câu cam
@@ -3727,8 +3740,8 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
 
     _saved_missing_selection_text() {
         const error = String((this.child_doc && this.child_doc.al_calc_error) || "");
-        const match = error.match(/cần chọn\s+(.+?)\s+ở mục «Tham số phụ kiện»/);
-        if (match && match[1]) return match[1].trim();
+        const fromError = alumglass.quotation.accessory_missing_text_from_error(error);
+        if (fromError) return fromError;
         const raw = this.child_doc && this.child_doc.al_bom_result;
         let result = null;
         if (raw) {

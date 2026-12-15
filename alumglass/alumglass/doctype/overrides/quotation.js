@@ -29,7 +29,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-15e";
+alumglass.__build__ = "2026-12-15f";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 
@@ -148,6 +148,13 @@ alumglass.BOMDialog = class BOMDialog {
                     return;
                 }
                 if (r.al_calc_status === "Failed") {
+                    // Lỗi đã lưu chỉ vì thiếu lựa chọn phụ kiện ⇒ nhắc trung
+                    // tính thay khung đỏ; vẫn giữ trạng thái Failed trên dòng.
+                    if (this._saved_failure_is_missing_selection(r)) {
+                        this._show_missing_accessory_hint(
+                            this._saved_failure_missing_text(r));
+                        return;
+                    }
                     this._render_error(r.al_calc_error || "");
                     return;
                 }
@@ -204,8 +211,14 @@ alumglass.BOMDialog = class BOMDialog {
                 // Preview ⛔ ghi DB ⇒ XANH DƯƠNG + nói rõ chưa lưu.
                 // ⛔ chèn `quotation_item_name` vào câu: đó là docname dòng con
                 // (Frappe sinh hash `7f3a91c0d2…`) — người dùng ⛔ đọc được.
-                alumglass.quotation._show_preview_toast(
-                    __("Tính giá xong — chưa lưu vào báo giá."));
+                // Kết quả còn lỗi phụ kiện ⇒ ⛔ báo "Tính giá xong" (gây hiểu
+                // nhầm là đã có giá); render_results/màn hình nói trạng thái.
+                const accessoryIssue = alumglass.quotation
+                    ._accessory_selection_issue(data.result || null);
+                if (!accessoryIssue) {
+                    alumglass.quotation._show_preview_toast(
+                        __("Tính giá xong — chưa lưu vào báo giá."));
+                }
                 self.render_results(data.result);
             } else {
                 self._render_error(data.error || "");
@@ -219,6 +232,57 @@ alumglass.BOMDialog = class BOMDialog {
             frappe.realtime.off("alumglass_bom_calc_done", this._realtime_handler);
             this._realtime_handler = null;
         }
+    }
+
+    // Tách nhóm lỗi THIẾU LỰA CHỌN phụ kiện khỏi `errors` trước khi vẽ
+    // banner/popup: chỉ hiện lời nhắc trung tính (xám nhạt), lỗi khác (cấu
+    // hình bộ phụ kiện, vượt khổ kính, lỗi công thức…) giữ nguyên cảnh báo.
+    _split_calc_errors(errors) {
+        const split = alumglass.quotation
+            .split_accessory_missing_selection_errors(errors);
+        if (!split.removed) return { errors: errors, hint: "" };
+        return {
+            errors: split.errors,
+            hint: alumglass.quotation.accessory_missing_hint_html(
+                split.missingText || ""),
+        };
+    }
+
+    _show_missing_accessory_hint(namesText) {
+        this._set_html(
+            alumglass.quotation.accessory_missing_hint_html(namesText || ""));
+    }
+
+    _parse_saved_result(r) {
+        const raw = r && r.al_bom_result;
+        if (!raw) return null;
+        if (typeof raw === "object") return raw;
+        try { return JSON.parse(raw); } catch (e) { return null; }
+    }
+
+    _saved_failure_is_missing_selection(r) {
+        const error = String((r && r.al_calc_error) || "");
+        const result = this._parse_saved_result(r);
+        if (result && alumglass.quotation.result_has_accessory_config_error(result)) {
+            return false;
+        }
+        if (alumglass.quotation.is_accessory_missing_selection_message(error)) {
+            return true;
+        }
+        return !!(result && alumglass.quotation
+            .result_has_accessory_missing_selection(result));
+    }
+
+    _saved_failure_missing_text(r) {
+        const error = String((r && r.al_calc_error) || "");
+        const fromError = alumglass.quotation
+            .accessory_missing_text_from_error(error);
+        if (fromError) return fromError;
+        const result = this._parse_saved_result(r);
+        if (!result) return "";
+        const split = alumglass.quotation
+            .split_accessory_missing_selection_errors(result.errors || null);
+        return split.removed ? (split.missingText || "") : "";
     }
 
     // ── Loading / Async / Error states ──────────────────────────────
@@ -244,6 +308,14 @@ alumglass.BOMDialog = class BOMDialog {
     // render thẳng ra màn hình; trace chỉ nằm trong khối <details> ẩn.
     _render_error(error) {
         const info = alumglass.sanitize_calc_error(error);
+        // Câu lỗi chỉ vì thiếu lựa chọn phụ kiện ⇒ nhắc trung tính, ⛔ khung
+        // đỏ (người dùng chưa chọn ở mục «Tham số phụ kiện», không phải hỏng).
+        if (alumglass.quotation
+                .is_accessory_missing_selection_message(info.message)) {
+            this._show_missing_accessory_hint(
+                alumglass.quotation.accessory_missing_text_from_error(info.message));
+            return;
+        }
         const safe_error = info.message ? frappe.utils.escape_html(info.message) : "";
         const trace_html = info.trace
             ? `<details style="margin-top:8px;"><summary style="cursor:pointer;font-size:11px;color:#94a3b8;">${__("Chi tiết kỹ thuật (gửi cho quản trị khi cần)")}</summary>
@@ -298,8 +370,11 @@ alumglass.BOMDialog = class BOMDialog {
                 if (r.message && r.message.summary && r.message.summary.calculated) {
                     // F2: lỗi/cảnh báo engine trả kèm (`errors`) → banner trên
                     // kết quả + popup (force: user vừa chủ động mở/tính).
+                    // Lỗi nhóm thiếu lựa chọn phụ kiện ⇒ chỉ nhắc trung tính.
+                    const shown = self._split_calc_errors(r.message.errors);
                     self._set_html(self._preview_note_html()
-                        + alumglass.calc_errors_banner(r.message.errors)
+                        + shown.hint
+                        + alumglass.calc_errors_banner(shown.errors)
                         + alumglass.render_bom_result_display(r.message, {
                             collapsible: true,
                             show_trace: true,
@@ -310,7 +385,7 @@ alumglass.BOMDialog = class BOMDialog {
                             explain_result_json: data ? JSON.stringify(data) : "",
                             explain_parent: self._explain_parent(),
                         }));
-                    alumglass.notify_calc_errors(r.message.errors, {
+                    alumglass.notify_calc_errors(shown.errors, {
                         dedupe_key: name, force: true,
                     });
                     return;
@@ -327,9 +402,12 @@ alumglass.BOMDialog = class BOMDialog {
     // Render kết quả THÔ bằng renderer dùng chung (fallback / dòng mới).
     _render_raw(data) {
         if (data) this._result = data;
-        // F2: raw data cũng có thể mang `errors` → vẫn phải dán banner
+        // F2: raw data cũng có thể mang `errors` → vẫn phải dán banner; riêng
+        // nhóm thiếu lựa chọn phụ kiện thay bằng lời nhắc trung tính.
+        const shown = this._split_calc_errors((data || {}).errors);
         this._set_html(this._preview_note_html()
-            + alumglass.calc_errors_banner((data || {}).errors)
+            + shown.hint
+            + alumglass.calc_errors_banner(shown.errors)
             + alumglass.render_bom_result_display(
                 alumglass.raw_to_display(data || {}), {
                     collapsible: true,

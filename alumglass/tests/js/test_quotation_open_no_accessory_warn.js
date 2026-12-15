@@ -43,6 +43,38 @@ const ALERTS = [];
 const MSGPRINT = [];
 let CALL_HANDLER = null;
 const CALLS = [];
+const DIALOG_INSTANCES = [];
+
+function fakeWrapper() {
+    const jq = {
+        length: 1,
+        _html: "",
+        html(v) {
+            if (v === undefined) return this._html;
+            this._html = String(v);
+            return this;
+        },
+        on() { return jq; }, off() { return jq; },
+        find() { return makeEmptyJq(); }, first() { return jq; },
+        append() { return jq; }, prepend() { return jq; },
+        attr() { return ""; }, css() { return jq; },
+        text() { return jq; }, val() { return ""; }, empty() { return jq; },
+    };
+    return jq;
+}
+
+function makeEmptyJq() {
+    const jq = {
+        length: 0,
+        on() { return jq; }, off() { return jq; },
+        find() { return jq; }, first() { return jq; },
+        append() { return jq; }, prepend() { return jq; },
+        attr() { return ""; }, css() { return jq; },
+        text() { return jq; }, html() { return jq; },
+        val() { return ""; }, empty() { return jq; },
+    };
+    return jq;
+}
 
 global.frappe = {
     provide(ns) {
@@ -66,9 +98,27 @@ global.frappe = {
                 };
             },
         },
-        Dialog: function (opts) { this.opts = opts || {}; },
+        Dialog: function (opts) {
+            this.opts = opts || {};
+            this.values = {};
+            this.hidden = 0;
+            this.shown = 0;
+            this.primary_disabled = false;
+            this.fields_dict = {};
+            (this.opts.fields || []).forEach((f) => {
+                this.fields_dict[f.fieldname] = { $wrapper: fakeWrapper() };
+            });
+            this.$wrapper = fakeWrapper();
+            DIALOG_INSTANCES.push(this);
+        },
     },
-    utils: {},
+    utils: {
+        escape_html(s) {
+            return String(s === undefined || s === null ? "" : s)
+                .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        },
+    },
+    db: { get_value() {}, set_value() {} },
     show_alert(payload) { ALERTS.push(payload); },
     msgprint(payload) { MSGPRINT.push(payload); },
     call(opts) {
@@ -79,8 +129,13 @@ global.frappe = {
     get_doc() { return {}; },
     realtime: { on() {}, off() {} },
 };
-global.frappe.ui.Dialog.prototype.show = function () {};
-global.frappe.ui.Dialog.prototype.hide = function () {};
+global.frappe.ui.Dialog.prototype.show = function () { this.shown += 1; };
+global.frappe.ui.Dialog.prototype.hide = function () { this.hidden += 1; };
+global.frappe.ui.Dialog.prototype.set_value = function (f, v) { this.values[f] = v; };
+global.frappe.ui.Dialog.prototype.disable_primary_action = function () { this.primary_disabled = true; };
+global.frappe.ui.Dialog.prototype.enable_primary_action = function () { this.primary_disabled = false; };
+global.frappe.ui.Dialog.prototype.add_custom_action = function () {};
+global.frappe.ui.Dialog.prototype.set_primary_action = function () {};
 
 global.$ = function () {
     const jq = {
@@ -192,7 +247,8 @@ function makeAccessoryDialog(opts) {
     dlg._current_vars = opts.vars || ACCESSORY_VARS;
     dlg._var_meta = opts.var_meta || {};
     const values = opts.values || {};
-    dlg._var_controls = opts.controls || ACCESSORY_VARS.map((v) => ({
+    const controlVars = opts.vars || ACCESSORY_VARS;
+    dlg._var_controls = opts.controls || controlVars.map((v) => ({
         var_name: v.var_name,
         ctrl: makeCtrl(values[v.var_name] === undefined ? "" : values[v.var_name]),
     }));
@@ -309,6 +365,67 @@ check("(1c) bỏ qua biến không bắt buộc / không phải phụ kiện / b
 check("(1d) `_current_vars` rỗng ⇒ không xác định (rỗng), ⛔ chặn oan", () => {
     const dlg = makeAccessoryDialog({ vars: [], values: {} });
     eq(dlg._missing_accessory_selections(), []);
+});
+
+check("(1e) không có group_label/_var_meta ⇒ fallback tên/nhãn vẫn nhận biến phụ kiện", () => {
+    const vars = [
+        { var_name: "loai_khoa", var_label: "Loại khóa", is_required: 1 },
+        { var_name: "loai_ban_le", var_label: "Loại bản lề", is_required: 1 },
+        { var_name: "loai_tay_nam", var_label: "Loại tay nắm", is_required: 1 },
+    ];
+    vars.forEach((v) => {
+        eq(alumglass.quotation.classify_variable_zone(v, {}), "accessory",
+            "nhãn/tên " + v.var_label + " phải rơi về vùng phụ kiện");
+    });
+    const dlg = makeAccessoryDialog({ vars: vars, values: {}, var_meta: {} });
+    eq(dlg._missing_accessory_selections().map((v) => v.var_name),
+        ["loai_khoa", "loai_ban_le", "loai_tay_nam"]);
+    const call = withCallSpy();
+    try { dlg._run_preview(false); } finally { call.restore(); }
+    eq(call.calls.length, 0, "API cũ không trả group_label ⇒ vẫn hoãn auto-preview");
+    assert(dlg.$container._html.indexOf("Loại khóa") >= 0, dlg.$container._html);
+});
+
+check("(1f) `_on_version_change` lúc mở vẫn đi qua guard hoãn auto-preview", () => {
+    const vars = [
+        { var_name: "loai_khoa", var_label: "Loại khóa", is_required: 1 },
+        { var_name: "loai_ban_le", var_label: "Loại bản lề", is_required: 1 },
+    ];
+    const dlg = makeAccessoryDialog({
+        vars: vars,
+        values: {},
+        var_meta: {},
+        dialog_field_value: (f) => (f === "al_bom" ? "BOM-1"
+            : (f === "al_bom_version" ? "V1" : "")),
+    });
+    dlg._dialog_ready = true;
+    dlg._version_default = "V1";
+    const call = withCallSpy();
+    const alerts = withAlertSpy();
+    const msgs = withMsgprintSpy();
+    const realSet = global.setTimeout;
+    const realClear = global.clearTimeout;
+    let timers = [];
+    global.setTimeout = (fn) => { timers.push(fn); return timers.length; };
+    global.clearTimeout = () => {};
+    try {
+        dlg._on_version_change();
+        let guard = 0;
+        while (timers.length && guard++ < 10) {
+            const fn = timers.shift();
+            fn();
+        }
+    } finally {
+        global.setTimeout = realSet;
+        global.clearTimeout = realClear;
+        call.restore(); alerts.restore(); msgs.restore();
+    }
+    eq(call.calls.length, 0, "⛔ gọi preview_bom khi mở do onchange version");
+    eq(dlg._save_calls, 0, "⛔ ghi dòng");
+    eq(alerts.alerts.length, 0, "⛔ toast/cảnh báo");
+    eq(msgs.msgs.length, 0, "⛔ popup");
+    assert(dlg.$container._html.indexOf("al-missing-accessory-hint") >= 0,
+        "panel phải là lời nhắc trung tính: " + dlg.$container._html);
 });
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -625,6 +742,255 @@ check("(6e) trộn thiếu lựa chọn + lỗi cấu hình ⇒ chỉ ẩn nhóm
     eq(msgs.msgs.length, 1);
     assert(String(msgs.msgs[0].message).indexOf("cần chọn «Loại khóa»") < 0,
         "popup ⛔ chứa lỗi thiếu lựa chọn");
+});
+
+// ═════════════════════════════════════════════════════════════════════════
+// (7) BOMDialog ("Kết quả tính giá") — mở dialog không dội cảnh báo đỏ
+// ═════════════════════════════════════════════════════════════════════════
+const MISSING_MSG = RESULT_MISSING.errors.bom_items[
+    "phu_kien_thieu_lua_chon:ACC-CDMQ-2C-DRAHO"];
+
+function makeBomDialogForTest(name) {
+    const bom = new quotation.BOMDialog(
+        name || "new-bom-dialog-1", { al_bom: "BOM-1" }, null);
+    bom.dialog = new global.frappe.ui.Dialog({
+        fields: [{ fieldname: "result_html", fieldtype: "HTML" }],
+    });
+    bom._dialog_open = true;
+    return bom;
+}
+
+function withRealtime(fn) {
+    const old = global.frappe.realtime;
+    const handlers = {};
+    global.frappe.realtime = {
+        on(event, handler) { handlers[event] = handler; },
+        off(event) { delete handlers[event]; },
+    };
+    try { return fn(handlers); } finally { global.frappe.realtime = old; }
+}
+
+check("(7a) BOMDialog render_results raw chỉ lỗi thiếu lựa chọn ⇒ hint trung tính", () => {
+    const bom = makeBomDialogForTest("new-bom-raw-7a");
+    const msgs = withMsgprintSpy();
+    try { bom.render_results(RESULT_MISSING); } finally { msgs.restore(); }
+    const html = String(bom.dialog.values["result_html"] || "");
+    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("Loại khóa") >= 0 && html.indexOf("Loại bản lề") >= 0, html);
+    assert(html.indexOf("Tính giá có lỗi") < 0, "⛔ banner đỏ: " + html);
+    assert(html.indexOf("alert-danger") < 0, "⛔ khung đỏ: " + html);
+    assert(html.indexOf("⛔") < 0, "⛔ icon đỏ: " + html);
+    eq(msgs.msgs.length, 0, "⛔ popup đỏ");
+});
+
+check("(7b) BOMDialog show() với params tính ra lỗi thiếu lựa chọn ⇒ hint, ⛔ popup", () => {
+    DIALOG_INSTANCES.length = 0;
+    const bom = new quotation.BOMDialog(
+        "new-bom-open-7b", { al_bom: "BOM-1" }, null);
+    const call = withCallSpy((opts) => {
+        if (opts.method === "alumglass.api.preview_bom") {
+            opts.callback({ message: RESULT_MISSING });
+        }
+    });
+    const msgs = withMsgprintSpy();
+    try { bom.show(); } finally { call.restore(); msgs.restore(); }
+    eq(call.calls.length, 1);
+    const dlg = DIALOG_INSTANCES[DIALOG_INSTANCES.length - 1];
+    const html = String((dlg && dlg.values["result_html"]) || "");
+    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("Tính giá có lỗi") < 0, "⛔ banner đỏ khi mở dialog: " + html);
+    assert(html.indexOf("⛔") < 0, "⛔ icon đỏ: " + html);
+    eq(msgs.msgs.length, 0, "⛔ popup khi mở dialog");
+});
+
+check("(7c) BOMDialog dòng đã lưu (get_result_display) lỗi thiếu lựa chọn ⇒ hint, ⛔ popup", () => {
+    alumglass._calc_err_sig = {};
+    const bom = makeBomDialogForTest("QTN-ITEM-BOM-7C");
+    const msgs = withMsgprintSpy();
+    const call = withCallSpy((opts) => {
+        if (opts.method === "alumglass.api.get_result_display") {
+            opts.callback({ message: {
+                summary: { calculated: true, gia_ban: 0, gia_vat: 0, line_count: 1 },
+                lines: [], buckets: [], cost_template: [],
+                errors: RESULT_MISSING.errors,
+            } });
+        }
+    });
+    try { bom.render_results(RESULT_MISSING); }
+    finally { call.restore(); msgs.restore(); }
+    const html = String(bom.dialog.values["result_html"] || "");
+    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("Tính giá có lỗi") < 0, "⛔ banner đỏ: " + html);
+    eq(msgs.msgs.length, 0, "⛔ popup đỏ");
+});
+
+check("(7d) BOMDialog lỗi cấu hình phụ kiện khác ⇒ vẫn banner + popup đỏ như cũ", () => {
+    alumglass._calc_err_sig = {};
+    const bom = makeBomDialogForTest("QTN-ITEM-BOM-7D");
+    const msgs = withMsgprintSpy();
+    const call = withCallSpy((opts) => {
+        if (opts.method === "alumglass.api.get_result_display") {
+            opts.callback({ message: {
+                summary: { calculated: true, gia_ban: 0, gia_vat: 0, line_count: 1 },
+                lines: [], buckets: [], cost_template: [],
+                errors: RESULT_CONFIG.errors,
+            } });
+        }
+    });
+    try { bom.render_results(RESULT_CONFIG); }
+    finally { call.restore(); msgs.restore(); }
+    const html = String(bom.dialog.values["result_html"] || "");
+    assert(html.indexOf("Tính giá có lỗi") >= 0, "phải còn banner đỏ: " + html);
+    assert(html.indexOf("không còn trong Thư viện biến") >= 0, html);
+    assert(html.indexOf("⛔") >= 0, "phải còn icon lỗi");
+    eq(msgs.msgs.length, 1);
+    eq(msgs.msgs[0].indicator, "red");
+});
+
+check("(7e) BOMDialog render_results raw trộn lỗi cấu hình ⇒ giữ banner lỗi cấu hình", () => {
+    const raw = {
+        buckets: {}, cost_template: { GIA_BAN: 0, GIA_VAT: 0 },
+        lines: [{ slug: "pk", line_total: 0 }],
+        errors: { bom_items: Object.assign({},
+            RESULT_MISSING.errors.bom_items, RESULT_CONFIG.errors.bom_items) },
+    };
+    const bom = makeBomDialogForTest("new-bom-mixed-7e");
+    bom.render_results(raw);
+    const html = String(bom.dialog.values["result_html"] || "");
+    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("Tính giá có lỗi") >= 0, "lỗi cấu hình vẫn banner: " + html);
+    assert(html.indexOf("không còn trong Thư viện biến") >= 0, html);
+    assert(html.indexOf("cần chọn «Loại khóa»") < 0,
+        "nhóm thiếu lựa chọn ⛔ lọt vào banner đỏ: " + html);
+});
+
+check("(7f) BOMDialog async realtime chỉ lỗi thiếu lựa chọn ⇒ hint, ⛔ popup đỏ/⛔ toast xong", () => {
+    const bom = makeBomDialogForTest("new-bom-realtime-7f");
+    const alerts = withAlertSpy();
+    const msgs = withMsgprintSpy();
+    try {
+        withRealtime((handlers) => {
+            bom._listen_realtime("JOB-7F");
+            assert(typeof handlers["alumglass_bom_calc_done"] === "function",
+                "phải đăng ký realtime");
+            handlers["alumglass_bom_calc_done"]({
+                job_id: "JOB-7F", status: "Success", result: RESULT_MISSING,
+            });
+        });
+    } finally { alerts.restore(); msgs.restore(); }
+    const html = String(bom.dialog.values["result_html"] || "");
+    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("Tính giá có lỗi") < 0, "⛔ banner đỏ: " + html);
+    eq(msgs.msgs.length, 0, "⛔ popup đỏ async");
+    assert(!alerts.alerts.some((a) => String(a.message).indexOf("Tính giá xong") >= 0),
+        "⛔ báo 'Tính giá xong' khi còn thiếu lựa chọn: " + JSON.stringify(alerts.alerts));
+});
+
+check("(7g) BOMDialog _load_existing_state Failed thiếu lựa chọn ⇒ hint; cấu hình lỗi ⇒ đỏ", () => {
+    const oldDb = global.frappe.db;
+    const makeBom = (r) => {
+        global.frappe.db = {
+            get_value(dt, name, fields, cb) { cb(r); },
+        };
+        DIALOG_INSTANCES.length = 0;
+        const bom = new quotation.BOMDialog("QTN-ITEM-BOM-7G", null, null);
+        bom.show();
+        return bom.dialog;
+    };
+    try {
+        const dlgMissing = makeBom({
+            al_calc_status: "Failed", al_calc_job_id: "",
+            al_calc_error: MISSING_MSG,
+            al_bom_result: JSON.stringify(RESULT_MISSING),
+        });
+        const html1 = String(dlgMissing.values["result_html"] || "");
+        assert(html1.indexOf("al-missing-accessory-hint") >= 0, html1);
+        assert(html1.indexOf("alert-danger") < 0 && html1.indexOf("Tính giá thất bại") < 0,
+            "lỗi thiếu lựa chọn ⛔ hiện khung đỏ: " + html1);
+
+        const dlgConfig = makeBom({
+            al_calc_status: "Failed", al_calc_job_id: "",
+            al_calc_error: RESULT_CONFIG.errors.bom_items[
+                "phu_kien_nhom_khong_ton_tai:ACC-X:loai_khoa"],
+            al_bom_result: JSON.stringify(RESULT_CONFIG),
+        });
+        const html2 = String(dlgConfig.values["result_html"] || "");
+        assert(html2.indexOf("alert-danger") >= 0 && html2.indexOf("Tính giá thất bại") >= 0,
+            "lỗi cấu hình vẫn khung đỏ: " + html2);
+        assert(html2.indexOf("không còn trong Thư viện biến") >= 0, html2);
+    } finally { global.frappe.db = oldDb; }
+});
+
+check("(7h) BOMDialog _render_error câu thiếu lựa chọn ⇒ hint, ⛔ khung đỏ", () => {
+    const bom = makeBomDialogForTest("QTN-ITEM-BOM-7H");
+    bom._render_error(MISSING_MSG);
+    const html = String(bom.dialog.values["result_html"] || "");
+    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("Loại khóa") >= 0, html);
+    assert(html.indexOf("alert-danger") < 0 && html.indexOf("Tính giá thất bại") < 0, html);
+
+    bom._render_error("Máy chủ không phản hồi");
+    const html2 = String(bom.dialog.values["result_html"] || "");
+    assert(html2.indexOf("alert-danger") >= 0 && html2.indexOf("Tính giá thất bại") >= 0, html2);
+});
+
+check("(7i) BOMDialog _apply_to_form_row vẫn chặn khi còn lỗi phụ kiện (toast cam)", () => {
+    const row = {
+        name: "new-bom-apply-7i", doctype: "Quotation Item", idx: 1,
+        al_bom: "BOM-1", al_calc_status: "Success", al_bom_result: '{"lines":[]}',
+    };
+    const frm = {
+        doc: { items: [row] }, dirty() {}, refresh_field() {},
+    };
+    const bom = new quotation.BOMDialog(
+        row.name, { al_bom: "BOM-1" }, frm);
+    bom.dialog = new global.frappe.ui.Dialog({
+        fields: [{ fieldname: "result_html", fieldtype: "HTML" }],
+    });
+    bom._dialog_open = true;
+    bom._result = RESULT_MISSING;
+    const alerts = withAlertSpy();
+    try { bom._apply_to_form_row(); } finally { alerts.restore(); }
+    eq(alerts.alerts.length, 1, JSON.stringify(alerts.alerts));
+    eq(alerts.alerts[0].indicator, "orange");
+    assert(String(alerts.alerts[0].message).indexOf("thiếu lựa chọn") >= 0,
+        alerts.alerts[0].message);
+    eq(bom.dialog.hidden, 0, "⛔ đóng dialog khi chưa áp dụng được");
+    eq(row.al_bom_result, '{"lines":[]}', "⛔ ghi kết quả thiếu phụ kiện xuống dòng");
+});
+
+checkAsync("(7j) nút «Tính giá» toàn bộ (_calc_all_items) vẫn báo lỗi đỏ như cũ", async () => {
+    const row = {
+        name: "new-bulk-all-7j", doctype: "Quotation Item", idx: 1,
+        al_bom: "BOM-1", al_bom_version: "V1", al_bom_vars: "{}",
+        item_code: "SP-01", item_name: "Sản phẩm",
+    };
+    const frm = {
+        doc: { name: "QTN-7J", items: [row] },
+        dirty() {}, refresh_field() {},
+    };
+    const oldGetDoc = global.frappe.get_doc;
+    global.frappe.get_doc = () => row;
+    const alerts = withAlertSpy();
+    const msgs = withMsgprintSpy();
+    const call = withCallSpy((opts) => {
+        if (opts.method === "alumglass.api.preview_bom") {
+            opts.callback({ message: RESULT_MISSING });
+        }
+    });
+    try {
+        alumglass.quotation._calc_all_items(frm);
+        await flush();
+    } finally {
+        global.frappe.get_doc = oldGetDoc;
+        call.restore(); alerts.restore(); msgs.restore();
+    }
+    eq(msgs.msgs.length, 1, "Tính giá toàn bộ vẫn popup cảnh báo: " + JSON.stringify(msgs.msgs));
+    eq(msgs.msgs[0].indicator, "red");
+    assert(String(msgs.msgs[0].title).indexOf("Tính giá có lỗi") >= 0, msgs.msgs[0].title);
+    assert(String(msgs.msgs[0].message).indexOf("cần chọn") >= 0, msgs.msgs[0].message);
+    const redAlert = alerts.alerts.find((a) => a.indicator === "red");
+    assert(redAlert, "phải có toast đỏ ở tổng kết: " + JSON.stringify(alerts.alerts));
 });
 
 (async () => {
