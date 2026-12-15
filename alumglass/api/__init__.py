@@ -1897,6 +1897,11 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
             link_doctype = (lib.link_doctype if lib else None) or item.link_doctype or ""
             select_options = (lib.select_options if lib else None) or item.select_options or ""
             default_value = item.default_value or (lib.default_value if lib else "") or ""
+            # Nhóm hiển thị + cách dùng của biến: dialog phân vùng «Tham số phụ
+            # kiện» theo nhóm thật, ⛔ đoán qua tên biến. Trả kèm để client
+            # biết biến nào bắt buộc phải chọn trước khi tính giá.
+            group_label = (getattr(lib, "group_label", "") if lib else "") or ""
+            usage = (getattr(lib, "usage", "") if lib else "") or ""
 
             variables.append({
                 "var_name": var_name,
@@ -1905,6 +1910,8 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
                 "link_doctype": link_doctype,
                 "select_options": select_options,
                 "default_value": default_value,
+                "group_label": group_label,
+                "usage": usage,
                 "is_required": item.is_required or 0,
                 "sort_order": item.sort_order or 0,
                 "is_system": 0,
@@ -1915,7 +1922,8 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
                               filters={"is_system": 1},
                               fields=["var_name", "var_label", "var_type",
                                       "default_value", "description",
-                                      "link_doctype", "select_options"]):
+                                      "link_doctype", "select_options",
+                                      "group_label", "usage"]):
         variables.append({
             "var_name": sv["var_name"],
             "var_label": sv.get("var_label") or sv["var_name"],
@@ -1923,6 +1931,8 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
             "link_doctype": sv.get("link_doctype") or "",
             "select_options": sv.get("select_options") or "",
             "default_value": sv.get("default_value") or "",
+            "group_label": sv.get("group_label") or "",
+            "usage": sv.get("usage") or "",
             "is_required": 0,
             "sort_order": 999,
             "is_system": True,

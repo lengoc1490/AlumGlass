@@ -78,7 +78,9 @@ app_include_js = [
     # v1.0.3: thống nhất câu «Lấy dữ liệu từ dòng» cho lý do thiếu mã (UX1 F4).
     # v1.0.4 (2026-12-15d): chặn ghi giá khi còn lỗi lựa chọn phụ kiện ở mọi
     # đường (dialog sync/async, bulk) + phân biệt lỗi thiếu lựa chọn/cấu hình.
-    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.4",
+    # v1.0.5 (2026-12-15e): mở dialog không tự cảnh báo thiếu lựa chọn phụ kiện
+    # (hoãn auto-preview, panel nhắc trung tính, vẫn chặn Áp dụng/Preview rõ).
+    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.5",
     # Đèn báo mã cũ: so dấu build của quotation.js với bản mong đợi — trình
     # duyệt còn cache doctype_js cũ thì báo người dùng (xem tệp + docs/ops).
     # v0.0.7 (2026-11-25c): dấu build mong đợi đổi theo quotation.js.
@@ -89,7 +91,8 @@ app_include_js = [
     # v0.0.11 (2026-12-15c): dấu build mới + câu «Lấy dữ liệu từ dòng».
     # v0.0.12 (2026-12-15d): sửa nốt F3/F3b/F10/F11 (chặn ghi giá khi lỗi phụ
     # kiện, câu lỗi quyền/cấu hình, cache biến có lựa chọn).
-    "/assets/alumglass/js/build_beacon.js?v=0.0.12",
+    # v0.0.13 (2026-12-15e): dấu build mới theo quotation_dialog_core v1.0.5.
+    "/assets/alumglass/js/build_beacon.js?v=0.0.13",
 ]
 app_include_css = [
     "/assets/alumglass/css/formula_fix.css?v=1.0.0",
