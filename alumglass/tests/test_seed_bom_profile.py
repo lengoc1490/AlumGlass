@@ -39,7 +39,7 @@ _RULE_JSON_REL = (
     "al_variable_profile_rule.json")
 
 PROFILE_DOCTYPE = "AL Variable Profile"
-BOM_SET = "AL Bom Set"
+BOM_SET = "AL BOM"
 
 # `slug_reference` KHÔNG phải adapter biến — references xử lý riêng
 # (xem variable_sources/rules.py::active_source_kinds). Đây là ngoại lệ DUY
@@ -254,8 +254,8 @@ class TestProfileDefinition(unittest.TestCase):
             in _old_patch_module()._FORMULA_FIELDS
         }
         self.assertNotIn(
-            ("AL Bom Set", "items", "item_condition_formula"), fields)
-        self.assertNotIn(("AL Bom Set", "items", "rule_input_expr"), fields)
+            ("AL BOM", "items", "item_condition_formula"), fields)
+        self.assertNotIn(("AL BOM", "items", "rule_input_expr"), fields)
 
     def test_source_kind_la_don_vi_hop_le(self):
         allowed = _registered_adapter_kinds() | {REFERENCE_KIND}

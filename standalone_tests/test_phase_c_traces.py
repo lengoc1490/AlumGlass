@@ -1234,11 +1234,8 @@ def _setup_glass_group_case(line, saved_map=None, override=""):
         "al_bom_vars": json.dumps(vars_),
     })
     st.set_doc("AL BOM", "BOM-1", {
-        "current_version": "ALBOMV-1", "bom_set": "ALBS-1",
-        "bom_code": "BOM-1", "bom_name": "BOM kính",
-    })
-    st.set_doc("AL Bom Set", "ALBS-1", {
-        "set_code": "ALBS-1", "set_name": "Bộ BOM kính", "items": [line],
+        "current_version": "ALBOMV-1",
+        "bom_code": "BOM-1", "bom_name": "BOM kính", "items": [line],
     })
     st.has_permission = lambda *a, **k: True
     st.set_get_all("AL Glass Master", [
@@ -1456,8 +1453,9 @@ def test_get_variable_set_for_bom_accessory_does_not_shadow_translation():
     st = _setup_glass_group_case(line, saved_map={})
     # Bổ sung bộ phụ kiện — đúng nhánh đã nổ trên production (nhánh Phụ kiện
     # là nơi ĐẦU TIÊN chạm `_()` sau dòng gán đè).
-    st.set_doc("AL Bom Set", "ALBS-1", {
-        "set_code": "ALBS-1", "set_name": "Bộ BOM kính", "items": [line],
+    st.set_doc("AL BOM", "BOM-1", {
+        "current_version": "ALBOMV-1",
+        "bom_code": "BOM-1", "bom_name": "BOM kính", "items": [line],
         "default_accessory_set": "ALAS-1",
     })
     st.set_doc("AL Accessory Set", "ALAS-1", {

@@ -214,7 +214,7 @@ phần gợi ý biến chéo dòng.
 
 1. Nếu doctype **có** field Link đầu tiên trỏ thẳng `AL Variable Set` (ví dụ `AL Accessory Set.variable_set`)
    thì lấy giá trị field đó. Có field nhưng giá trị rỗng thì dừng ở đây, **không** rơi sang nhánh 2.
-2. Nếu doctype **không có** field ở nhánh 1: tìm field Link trỏ `AL Bom Set` → lấy `AL Bom Set.variable_set`.
+2. Nếu doctype **không có** field ở nhánh 1: tìm field Link trỏ `AL BOM` → lấy `AL BOM.variable_set`.
 3. Nhánh độc lập, luôn chạy thêm: nếu doctype có field `product_type` (Link `AL Product Type`) và
    field có giá trị → lấy `AL Variable Set` đang bật khớp `product_type`, chọn bản `modified` gần nhất.
    Quy tắc này **cố định**, không đổi theo dữ liệu.
@@ -534,7 +534,7 @@ Bảng nên và không nên khai:
 
 | Bảng con | Nên khai | Không nên khai | Vì sao |
 |---|---|---|---|
-| `AL Bom Set.items` | `width`, `height`, `qty`, `unit_qty`, `unit_price`, `total_qty`, `line_total`, `weight_per_unit`, `glass_thick`, `glass_type`, `calc_pattern`, `scrap_pct` | `item_condition_formula`, `rule_input_expr`, `show_condition` — có tồn tại nhưng là biến điều kiện/chuỗi, không phải đại lượng để tính; gợi ý chúng trong công thức số dễ gây nhầm | Danh sách bên trái đúng bằng tập **đại lượng** engine tạo cho mỗi dòng |
+| `AL BOM.items` | `width`, `height`, `qty`, `unit_qty`, `unit_price`, `total_qty`, `line_total`, `weight_per_unit`, `glass_thick`, `glass_type`, `calc_pattern`, `scrap_pct` | `item_condition_formula`, `rule_input_expr`, `show_condition` — có tồn tại nhưng là biến điều kiện/chuỗi, không phải đại lượng để tính; gợi ý chúng trong công thức số dễ gây nhầm | Danh sách bên trái đúng bằng tập **đại lượng** engine tạo cho mỗi dòng |
 | `AL Accessory Set.items` | `qty`, `unit_qty`, `unit_price`, `calc_pattern`, `total_qty`, `line_total` — engine tạo cả sáu | `qty_formula` — đây là **chuỗi công thức**, engine không tạo `{slug}__qty_formula` | Xem ghi chú ngay dưới bảng về các field tổng hợp |
 | `AL Cost Template.items` | Không dùng cross-row | Mọi field | Bước tính bảng giá thành không có ngữ cảnh `items.*` |
 
@@ -605,12 +605,12 @@ Field Link trỏ `AL Variable Profile` có trên **đúng bốn** doctype:
 
 | DocType | Fieldname | Có bảng con? |
 |---|---|---|
-| `AL Bom Set` | `variable_profile` | Có (`items`) |
+| `AL BOM` | `variable_profile` | Có (`items`) |
 | `AL Accessory Set` | `variable_profile` | Có (`items`) |
 | `AL Cost Template` | `variable_profile` | Có (`items`) |
 | `AL Alert Config` | `variable_profile` | Không |
 
-`AL Bom Set` còn có field `profile_system` trỏ `AL Profile System` — **khác hoàn toàn**, không liên
+`AL BOM` còn có field `profile_system` trỏ `AL Profile System` — **khác hoàn toàn**, không liên
 quan đến profile biến. Đừng chọn nhầm.
 
 **Bảng con kế thừa profile của bản ghi mẹ.** Không có profile riêng cho từng dòng. Khi đang sửa một
@@ -742,7 +742,7 @@ và chỉ gợi ý dòng trước. Đừng kết luận "preview sai" khi thấy
 ### 10.2 Ví dụ 2 — `P_BOM_DEFAULT`
 
 **Mục đích:** bộ biến cho dòng BOM, bám đúng bước engine dựng công thức cho `AL Bom Item`.
-Patch `seed_bom_profile` (2026-11-13) tạo profile này và gán cho các `AL Bom Set` đang trống.
+Patch `seed_bom_profile` (2026-11-13) tạo profile này và gán cho các `AL BOM` đang trống.
 
 `default_action = EXCLUDE_ALL`.
 
@@ -768,7 +768,7 @@ Cross Row: `table_field = items`, `id_field = slug`, `label_field = line_name`,
 | Biến của Variable Set | `SO_CANH`, `LOAI_RAY` (ví dụ) | Set tự dò theo bộ BOM hoặc product type |
 | Biến dùng chung | `TONG_M2`, `installation_height_m` | Từ Settings |
 | Hằng số | `VAT_RATE` | Chỉ hằng số đang bật |
-| Binding | biến binding áp cho `AL Bom Set` và `AL Bom Item` | Có thể mang phạm vi field riêng |
+| Binding | biến binding áp cho `AL BOM` và `AL Bom Item` | Có thể mang phạm vi field riêng |
 | Dòng khác | `items.kinh_tren.width`, `items.kinh_tren.qty`, `items.kinh_tren.line_total`… | Một mục cho mỗi field khai trong cross-row |
 
 Khi gõ ở `AL Bom Item.qty`, danh sách **gần như** giống hệt: cùng nguồn, cùng nhóm, cùng biến chéo.
@@ -782,7 +782,7 @@ dùng trong profile này: mọi biến áp cho mọi field công thức của d�
 |---|---|---|
 | `cost_bucket` | Biến hiện, lưu được, tính ra **0** ở bước dựng công thức BOM | Bucket chỉ có giá trị **sau** bước gom bucket. Công thức dòng BOM chạy trước bước đó |
 | `row_literal` | Biến trần `unit_price` hiện, lưu được, tính ra **0** | Namespace của bước đó chỉ có `{slug}__<field>`, không có literal trần. Muốn tham chiếu đúng thì dùng cross-row `items.<slug>.unit_price` |
-| `cost_template_line` | Không có gì để hiện | `AL Bom Set` không Link tới `AL Cost Template`; dòng giá thành chỉ tồn tại ở bước sau |
+| `cost_template_line` | Không có gì để hiện | `AL BOM` không Link tới `AL Cost Template`; dòng giá thành chỉ tồn tại ở bước sau |
 
 Đây là ví dụ rõ nhất cho luật "chỉ khai field/nguồn engine thật sự tạo". Patch ghi rõ trong
 docstring để người sau không "bổ sung cho đủ".
@@ -864,8 +864,8 @@ Bảng dưới ghi đủ **13 cột dữ liệu**; cột nào để `—` nghĩa
 | 3 | `source_ref = auto` (chữ thường) | `AUTO` chỉ được nhận diện khi viết HOA; `auto` bị hiểu là mã cụ thể, gần như không khớp | Viết `AUTO` |
 | 4 | `slug_reference` với `source_ref = *` | Không chỉ định bảng nào; rule không lọc được gì, rơi về hành vi mặc định | Ghi tên bảng con thật: `items` |
 | 5 | Hai rule `source_ref = *`, `only_fields` khác nhau | Cả hai cùng khớp mọi biến ⇒ phạm vi là **hợp** ⇒ không tách được | Tách bằng `source_ref` (ví dụ 4) |
-| 6 | Thêm `cost_bucket` vào profile của `AL Bom Set` | Biến hiện, lưu được, tính ra **0** không báo lỗi | Bỏ ra. Bucket chỉ có sau bước gom bucket |
-| 7 | Thêm `row_literal` vào profile của `AL Bom Set` | Biến trần `unit_price` hiện, lưu được, tính ra **0** | Dùng cross-row `items.<slug>.unit_price` |
+| 6 | Thêm `cost_bucket` vào profile của `AL BOM` | Biến hiện, lưu được, tính ra **0** không báo lỗi | Bỏ ra. Bucket chỉ có sau bước gom bucket |
+| 7 | Thêm `row_literal` vào profile của `AL BOM` | Biến trần `unit_price` hiện, lưu được, tính ra **0** | Dùng cross-row `items.<slug>.unit_price` |
 | 8 | Khai `qty_formula` vào cross-row của `AL Accessory Set` | Gợi ý chèn được nhưng Lưu báo "Biến không khai báo" | Chỉ khai `qty`, `unit_qty`, `unit_price`, `calc_pattern`, `total_qty`, `line_total` |
 | 9 | Khai `items[0].width` vào công thức | Dạng chỉ số chỉ để tra; runtime là dict theo slug nên ra 0 hoặc bị validate chặn | Dùng `items.<slug>.width` |
 | 10 | `INCLUDE_ALL` + một rule Include | Không phải "tất cả trừ nhóm đó"; các nguồn không Include **mất hẳn** | Muốn trừ bớt: giữ `INCLUDE_ALL`, chỉ thêm rule Exclude |
@@ -906,10 +906,10 @@ Câu lệnh kiểm nhanh (chi tiết tham số ở [api-reference.md](api-refere
 
 ```bash
 bench --site <dev> execute alumglass.api.variable_catalog.get_variable_profile \
-  --kwargs '{"doctype": "AL Bom Set", "docname": "<tên record>"}'
+  --kwargs '{"doctype": "AL BOM", "docname": "<tên record>"}'
 
 bench --site <dev> execute alumglass.api.variable_catalog.preview_variable_catalog \
-  --kwargs '{"profile": "P_BOM_DEFAULT", "doctype": "AL Bom Set", "child_table": "items", "fieldname": "width"}'
+  --kwargs '{"profile": "P_BOM_DEFAULT", "doctype": "AL BOM", "child_table": "items", "fieldname": "width"}'
 ```
 
 ---
@@ -934,7 +934,7 @@ Ghi lại để người sau không mất thời gian chẩn đoán những th�
 | 12 | `explain_variable` không nhận tham số `profile` | Không giải thích được profile chưa gán | Dùng preview cho profile chưa gán |
 | 13 | Hồ sơ `is_default` áp cho **cả bốn** doctype có field Link | Một default chuyên biệt có thể lan sang doctype khác | Để trống default, gán theo bản ghi |
 | 14 | Rule Include có `source_kind` rỗng (dữ liệu hỏng) | Không đóng góp nguồn nào vào tập adapter, và với `EXCLUDE_ALL` có thể làm kết quả rỗng | Sửa dữ liệu; UI bắt buộc chọn nguồn nên bình thường không xảy ra |
-| 15 | Superset validate **khác nhau theo doctype**: `AL Accessory Set` = field vô hướng của meta ∪ 3 field tổng hợp; `AL Bom Set` = `FORMULA_FIELDS` ∪ 3 field tổng hợp ∪ **tên row literal đang bật**. Đây là permissive có chủ đích | Field nằm trong superset nhưng engine không tạo `{slug}__<field>` vẫn **qua validate** rồi ra 0 lúc chạy (ví dụ `items.x.max_area_m2` trên Bom Set, `items.x.supplier_location` trên Accessory). Ngược lại, `qty_formula` là Small Text nên **không** thuộc superset ⇒ bị **chặn lưu** | Chỉ khai **đại lượng** engine thật sự nạp; đừng suy "validate qua = có giá trị", cũng đừng suy "có trong form = qua validate" |
+| 15 | Superset validate **khác nhau theo doctype**: `AL Accessory Set` = field vô hướng của meta ∪ 3 field tổng hợp; `AL BOM` = `FORMULA_FIELDS` ∪ 3 field tổng hợp ∪ **tên row literal đang bật**. Đây là permissive có chủ đích | Field nằm trong superset nhưng engine không tạo `{slug}__<field>` vẫn **qua validate** rồi ra 0 lúc chạy (ví dụ `items.x.max_area_m2` trên Bom Set, `items.x.supplier_location` trên Accessory). Ngược lại, `qty_formula` là Small Text nên **không** thuộc superset ⇒ bị **chặn lưu** | Chỉ khai **đại lượng** engine thật sự nạp; đừng suy "validate qua = có giá trị", cũng đừng suy "có trong form = qua validate" |
 
 ---
 

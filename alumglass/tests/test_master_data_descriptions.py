@@ -178,18 +178,19 @@ class TestDescriptionsKhongPhoKyThuat(unittest.TestCase):
         self.assertEqual(ps["is_active"]["label"], "Đang dùng?")
 
     def test_bom_set_va_accessory_nhan_tieng_viet(self):
-        bs = _fields_by_name(_load(_BOM, "al_bom_set", "al_bom_set.json"))
+        bs = _fields_by_name(_load(_BOM, "al_bom", "al_bom.json"))
         for name, label in {
             "section_0": "Thông tin cơ bản",
-            "set_code": "Mã bộ BOM",
-            "set_name": "Tên bộ BOM",
+            "bom_code": "Mã BOM",
+            "bom_name": "Tên BOM",
+            "representative_item": "Mã sản phẩm",
             "product_type": "Loại sản phẩm",
             "brand": "Nhãn hàng",
             "profile_system": "Hệ nhôm",
             "variable_set": "Bộ biến",
             "default_accessory_set": "Bộ phụ kiện mặc định",
             "variable_profile": "Hồ sơ biến",
-            "section_1": "Dòng vật tư",
+            "section_items": "Dòng vật tư",
             "items": "Dòng vật tư",
         }.items():
             self.assertEqual(bs[name]["label"], label)

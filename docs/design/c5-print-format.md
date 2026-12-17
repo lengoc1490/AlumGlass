@@ -63,3 +63,25 @@ cho P1 backfill):
   → kiểm tra số khớp `al_gia_vat`, không có dòng recalc.
 - Không chạy `bench migrate` trên site dev (constraint job) — Print Format chỉ
   cần patch/after_install để khởi tạo.
+
+---
+
+## Cập nhật 2026-12-17 — bản in khách hàng mới + 5 báo cáo vật tư
+
+- `templates/print_formats/bao_gia.html` viết lại thành template Jinja mỏng gọi
+  `alumglass.api.pricing_reports.render_quotation_print_html(quotation=doc.name)`
+  (dựng HTML bản in khách hàng theo mẫu `mau_mockup_baogia.html`). Dữ liệu vẫn
+  đọc từ chứng từ đã lưu — **không tính lại**.
+- Thêm 5 template in báo cáo cho Quotation: `bao_cao_vat_tu.html`,
+  `phan_tich_chi_phi.html`, `tong_hop_nhom.html`, `tong_hop_kinh.html`,
+  `tong_hop_phu_kien.html`; cùng gọi `render_quotation_report_html`.
+- `alumglass/api/pricing_reports.py`: bộ dựng dữ liệu + HTML dùng chung cho
+  Print Format và cửa sổ xem/in ở trang Pricing Center (`get_quote_report`).
+- `alumglass/setup/print_format.py`: `create_bao_gia_print_format()` nay
+  **upsert** (tạo mới hoặc cập nhật nếu nội dung đổi) và gọi
+  `setup/pricing_report_formats.py::create_pricing_report_print_formats()` để
+  đăng ký 5 mẫu báo cáo. `hooks.py` (`_after_install`/`_after_migrate`) đã gọi
+  sẵn hàm này nên không cần sửa `hooks.py`, không thêm patch.
+- Test: `standalone_tests/test_pricing_reports.py` (9 ca, không cần site).
+- Lưu ý: template dùng `frappe.call` trong Jinja (tiền lệ eupapp) và `| safe`;
+  không dùng CSS `zoom`.

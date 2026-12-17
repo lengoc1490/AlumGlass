@@ -17,7 +17,7 @@ class ALBOMVersion(Document):
     """Snapshot bất biến của BOM - quản lý qua Workflow."""
 
     def before_insert(self):
-        """Tự động snapshot BOM Set + Cost Template + Pricing Dimension khi tạo version."""
+        """Tự động snapshot AL BOM (đầy đủ) + Cost Template + Pricing Dimension khi tạo version."""
         if not self.bom_set_snapshot:
             self._take_snapshots()
         # P1: chụp pricing dimension ngay khi tạo version (cùng chỗ _take_snapshots).
@@ -92,17 +92,17 @@ class ALBOMVersion(Document):
         if not prev or prev.workflow_state != "Published":
             return
         guarded = [
-            ("bom_set_snapshot", "BOM Set"),
-            ("cost_template_snapshot", "Cost Template"),
-            ("pricing_dimension_snapshot", "Pricing Dimension"),
+            ("bom_set_snapshot", "Bộ BOM"),
+            ("cost_template_snapshot", "Mẫu chi phí"),
+            ("pricing_dimension_snapshot", "Cấu hình tra giá"),
         ]
         for fieldname, label in guarded:
             if (self.get(fieldname) or "") != (prev.get(fieldname) or ""):
                 frappe.throw(
-                    f"AL BOM Version đã ở trạng thái Published — không được sửa "
-                    f"snapshot {label} ({fieldname}). Hãy tạo 1 version mới "
-                    f"(AL Design Revision) thay vì sửa version cũ, để giữ "
-                    f"đúng lịch sử báo giá đã gửi khách hàng."
+                    f"Phiên bản đã xuất bản nên không sửa được {label}. "
+                    f"Hãy tạo phiên bản mới cho BOM rồi xuất bản lại thay vì "
+                    f"sửa phiên bản đã xuất bản, để giữ lịch sử báo giá đã "
+                    f"gửi khách hàng."
                 )
 
     def _take_snapshots(self):
@@ -113,29 +113,46 @@ class ALBOMVersion(Document):
         # ── Fieldname DỮ LIỆU của AL Bom Item (đọc từ meta) ─────────
         data_fields = self._get_bom_item_data_fields()
 
-        # Snapshot BOM Set
-        if bom.bom_set:
-            bs = frappe.get_cached_doc("AL Bom Set", bom.bom_set)
-            items_snap = []
-            for i in bs.items:
-                if not getattr(i, "is_active", True):
-                    continue
-                # D6/F4a: chụp MỌI field dữ liệu của dòng, KHÔNG chỉ 12 field
-                # cố định + field Small Text. Snapshot cũ thiếu fieldtype
-                # Link/Data/Check/Float ⇒ engine đọc `item.get("default_color")`
-                # (color_group_resolver.color_group_rep) luôn ra None ⇒ TOÀN BỘ
-                # chuỗi override giá theo màu không bao giờ chạy; kéo theo
-                # `supplier_location` / `install_position` / `cut_angle` luôn
-                # trắng ở bảng Preview.
-                items_snap.append(self._snapshot_item_row(i, data_fields))
+        # Snapshot AL BOM: chụp đầy đủ thông tin định danh/cấu hình của BOM
+        # (sản phẩm - hãng nhôm - hệ nhôm - bộ biến - bộ phụ kiện - hồ sơ
+        # biến - mẫu giá) + toàn bộ dòng AL Bom Item. AL Bom Set đã gộp vào
+        # AL BOM nên nguồn chụp là chính AL BOM.
+        items_snap = []
+        for i in (bom.get("items") or []):
+            if not getattr(i, "is_active", True):
+                continue
+            # D6/F4a: chụp MỌI field dữ liệu của dòng, KHÔNG chỉ 12 field
+            # cố định + field Small Text. Snapshot cũ thiếu fieldtype
+            # Link/Data/Check/Float ⇒ engine đọc `item.get("default_color")`
+            # (color_group_resolver.color_group_rep) luôn ra None ⇒ TOÀN BỘ
+            # chuỗi override giá theo màu không bao giờ chạy; kéo theo
+            # `supplier_location` / `install_position` / `cut_angle` luôn
+            # trắng ở bảng Preview.
+            items_snap.append(self._snapshot_item_row(i, data_fields))
 
-            self.bom_set_snapshot = json.dumps({
-                "set_code": bs.set_code,
-                "set_name": bs.set_name,
-                "product_type": bs.product_type,
-                "profile_system": bs.profile_system,
-                "items": items_snap,
-            }, indent=2, default=str)
+        bom_code = bom.get("bom_code") or bom.name
+        bom_name = bom.get("bom_name") or ""
+        self.bom_set_snapshot = json.dumps({
+            "bom_code": bom_code,
+            "bom_name": bom_name,
+            # Giữ 2 khoá cũ để bản đọc snapshot cũ / code ngoài đọc được cả 2.
+            "set_code": bom_code,
+            "set_name": bom_name,
+            "product_type": bom.get("product_type"),
+            "brand": bom.get("brand"),
+            "profile_system": bom.get("profile_system"),
+            "variable_set": bom.get("variable_set"),
+            "default_accessory_set": bom.get("default_accessory_set"),
+            "variable_profile": bom.get("variable_profile"),
+            "representative_item": bom.get("representative_item"),
+            "item_code": bom.get("representative_item"),
+            "default_cost_template": bom.get("default_cost_template"),
+            "is_active": bom.get("is_active"),
+            "requires_approval_for_new_version": bom.get(
+                "requires_approval_for_new_version"),
+            "default_installation_team": bom.get("default_installation_team"),
+            "items": items_snap,
+        }, indent=2, default=str)
 
         # Snapshot Cost Template
         if bom.default_cost_template:

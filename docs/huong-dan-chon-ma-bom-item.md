@@ -1,6 +1,6 @@
 # Hướng dẫn chọn mã vật tư cho dòng BOM
 
-Áp dụng cho cấu hình dòng vật tư trong **Bộ BOM** (`AL Bom Set`, bảng con **Dòng vật tư**) theo
+Áp dụng cho cấu hình dòng vật tư trong **Bộ BOM** (`AL BOM`, bảng con **Dòng vật tư**) theo
 yêu cầu nghiệp vụ ngày 15/12/2026: gọn lại các ô chọn mã và chọn đúng mã theo điều kiện (độ dày
 kính, loại kính, kích thước…).
 
@@ -171,11 +171,11 @@ giá… của dòng nguồn.
 ### B. Chọn mã theo quy tắc — mô hình một khai báo
 
 Quy tắc khai `input_variable` + `input_scope`; dòng BOM chọn `rule_input_row` khi `ROW`. Khi lưu
-`AL Bom Set`, `assert_item_rules_hop_le` chặn quy tắc không tồn tại / sai loại / đang tắt và nêu
+`AL BOM`, `assert_item_rules_hop_le` chặn quy tắc không tồn tại / sai loại / đang tắt và nêu
 tên quy tắc (không phơi mã nội bộ trừ khi cần định vị quy tắc không tồn tại); `_warn_rule_input_row`
 cảnh báo các trường hợp mất mã âm thầm (chưa khai Tra theo, thiếu dòng nguồn, dòng nguồn không còn
 trong bộ, biến không đọc được ở bước chọn mã, biến kính mà dòng nguồn không phải dòng kính).
-`AL Bom Set._validate_child_formulas` dùng `_cross_row_known_fields()` là superset gồm
+`AL BOM._validate_child_formulas` dùng `_cross_row_known_fields()` là superset gồm
 `FORMULA_FIELDS`, row literal đang bật và `ENGINE_SYNTHETIC_FIELDS` (`unit_qty`, `total_qty`,
 `line_total`).
 
@@ -215,7 +215,7 @@ Chạy `bench migrate` sẽ tự áp 2 patch mới:
    - patch idempotent (chạy lại không ghi thêm), chỉ điền ô đang trống, giữ khai báo quy tắc đã
      có.
 2. **`v1_0.cleanup_bom_item_formula_fields`** (`post_model_sync`): xoá bản ghi `AL Formula Field`
-   của `AL Bom Set / items` cho 2 field đã gỡ (`item_condition_formula`, `rule_input_expr`).
+   của `AL BOM / items` cho 2 field đã gỡ (`item_condition_formula`, `rule_input_expr`).
    Không đụng field công thức khác (`width`, `height`, `qty`, `show_condition`).
 
 ### E. Ghi chú vận hành còn lại

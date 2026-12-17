@@ -503,9 +503,9 @@ def _bom_set(items):
     `_validate_child_formulas` / `_warn_rule_input_expr` đã có bộ test riêng
     (test_phase_b_fbmax, test trong repo) — ở đây chốt việc GỌI cổng rule.
     """
-    from alumglass.al_bom_engine.doctype.al_bom_set.al_bom_set import ALBomSet
+    from alumglass.al_bom_engine.doctype.al_bom.al_bom import ALBOM
 
-    doc = ALBomSet()
+    doc = ALBOM()
     doc._data = {"name": "BOM-THU"}
     doc.items = list(items)
     doc._validate_child_formulas = lambda: None

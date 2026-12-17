@@ -75,7 +75,7 @@ def _item_groups():
     for n,p,ig in [("NHOM_PROFILE","",1),("NHOM_XINGFA","NHOM_PROFILE",0),("NHOM_ALUMIL","NHOM_PROFILE",0),("KINH","",0),("VTP","",0),("ACCESSORY","",0)]:
         if not _ex("Item Group",n): _ins(frappe.get_doc({"doctype":"Item Group","item_group_name":n,"parent_item_group":p or "All Item Groups","is_group":ig}))
     # SAN_PHAM: group cha cho SẢN PHẨM HOÀN CHỈNH (Item bán ra) — dùng làm filter
-    # cho field "Mã sản phẩm" (AL BOM.representative_item / AL Bom Set.item_code /
+    # cho field "Mã sản phẩm" (AL BOM.representative_item /
     # AL Accessory Set.item_code). Item Group name = "SAN_PHAM" (code dùng trong
     # get_query filter), tên tiếng Việt đặt trong description. Job này CHỈ tạo
     # group, KHÔNG seed Item sản phẩm mới (sẽ tạo ở job khác).
@@ -402,8 +402,9 @@ def _accessory_set_draho():
     _ins(doc)
 
 def _bom_items_and_set():
-    if _ex("AL Bom Set","BS-CDMQ-2C"): return
-    doc=frappe.get_doc({"doctype":"AL Bom Set","set_code":"BS-CDMQ-2C","set_name":"Cửa đi 2 cánh mở quay + ô kính cố định","product_type":"DOOR","profile_system":"XINGFA_55","variable_set":"VS-CDMQ","default_accessory_set":DRAHO_ACCESSORY_SET_CODE})
+    # AL Bom Set đã gộp vào AL BOM — tạo thẳng AL BOM kèm các dòng vật tư.
+    if _ex("AL BOM","BOM-CDMQ-2C"): return
+    doc=frappe.get_doc({"doctype":"AL BOM","bom_code":"BOM-CDMQ-2C","bom_name":"Cửa đi 2 cánh mở quay + ô kính","product_type":"DOOR","brand":"XINGFA","representative_item":"NHOM-XINGFA","profile_system":"XINGFA_55","variable_set":"VS-CDMQ","default_accessory_set":DRAHO_ACCESSORY_SET_CODE,"default_cost_template":"CT-01-STANDARD"})
     items=[("khung_ngang_tren","Fixed","XF55-KB-20","W_mm","","1","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("khung_ngang_duoi","Fixed","XF55-KB-20","W_mm","","1","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("khung_dung","Fixed","XF55-KB-20","H_mm","","2","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("do_ngang","Fixed","XF55-KB-20","W_mm - 2*OFFSET_DO_NGANG","","1","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("canh_ngang","Fixed","XF55-CANH-20","safe_div(W_mm, n_panel, 0) - OFFSET_FRAME","","2*n_panel","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("canh_dung","Fixed","XF55-CANH-20","(H_mm-TransomHeight_mm) - OFFSET_FRAME","","2*n_panel","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("kinh_tren","Fixed","KINH-LOWE-24","W_mm - 2*OFFSET_FIXED","TransomHeight_mm - OFFSET_FIXED","1","AREA","VL_KINH","Fixed",""),("kinh_duoi","Fixed","KINH-LOWE-24","safe_div(W_mm, n_panel, 0) - OFFSET_GLASS","(H_mm-TransomHeight_mm) - OFFSET_GLASS","n_panel","AREA","VL_KINH","Fixed",""),("nep_kinh_tren","Rule","","2*(items.kinh_tren.width + items.kinh_tren.height)","","2","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("nep_kinh_duoi","Rule","","2*(items.kinh_duoi.width + items.kinh_duoi.height)","","2*n_panel","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("keo_tren","Rule","","2*(items.kinh_tren.width + items.kinh_tren.height)","","1","LENGTH_ONLY","VL_VTP","Fixed",""),("keo_duoi","Rule","","2*(items.kinh_duoi.width + items.kinh_duoi.height)","","n_panel","LENGTH_ONLY","VL_VTP","Fixed",""),("gioang","Fixed","GIO-EPDM-55","items.khung_ngang_tren.width + items.khung_ngang_duoi.width + 2*items.khung_dung.width","","1","LENGTH_ONLY","VL_VTP","Fixed",""),("vit","Fixed","VIT-TK-35X16","","","10*n_panel + 8","COUNT","VL_VTP","Fixed","")]
     for s,mode,ic,w,h,q,calc,bkt,ptype,pbi in items:
         cat=frappe.db.get_value("AL Slug Library",s,"category")
@@ -416,7 +417,9 @@ def _bom_items_and_set():
     _ins(doc)
 
 def _bom():
-    if not _ex("AL BOM","BOM-CDMQ-2C"): _ins(frappe.get_doc({"doctype":"AL BOM","bom_code":"BOM-CDMQ-2C","bom_name":"Cửa đi 2 cánh mở quay + ô kính","product_type":"DOOR","brand":"XINGFA","representative_item":"NHOM-XINGFA","bom_set":"BS-CDMQ-2C","default_cost_template":"CT-01-STANDARD"}))
+    # Giữ tên hàm cho tương thích danh sách seed; BOM đã tạo kèm dòng ở trên.
+    if not _ex("AL BOM","BOM-CDMQ-2C"):
+        _ins(frappe.get_doc({"doctype":"AL BOM","bom_code":"BOM-CDMQ-2C","bom_name":"Cửa đi 2 cánh mở quay + ô kính","product_type":"DOOR","brand":"XINGFA","representative_item":"NHOM-XINGFA","profile_system":"XINGFA_55","variable_set":"VS-CDMQ","default_accessory_set":DRAHO_ACCESSORY_SET_CODE,"default_cost_template":"CT-01-STANDARD"}))
 
 def _bom_version():
     if not _ex("AL BOM Version",{"bom":"BOM-CDMQ-2C","version_name":"v1.0"}): _ins(frappe.get_doc({"doctype":"AL BOM Version","bom":"BOM-CDMQ-2C","version_name":"v1.0","valid_from":now(),"workflow_state":"Published"}))
@@ -438,7 +441,7 @@ def seed_cdmq_4c():
     _bom_version_4c()
     frappe.db.commit()
     print("Seed CDMQ-4C complete ✓")
-    print("  BOM: BOM-CDMQ-4C | BS-CDMQ-4C | VS-CDMQ-4C | ACC-CDMQ-4C")
+    print("  BOM: BOM-CDMQ-4C | VS-CDMQ-4C | ACC-CDMQ-4C")
     print("  22 Bom Items | 4 Cost Buckets | 14 Cost Template lines")
 
 def _variable_set_4c():
@@ -472,11 +475,15 @@ def _accessory_set_4c():
     _ins(doc)
 
 def _bom_items_and_set_4c():
-    if _ex("AL Bom Set","BS-CDMQ-4C"): return
-    doc = frappe.get_doc({"doctype":"AL Bom Set","set_code":"BS-CDMQ-4C",
-        "set_name":"Cửa đi 4 cánh + 2 transom + sidelite",
-        "product_type":"DOOR","profile_system":"XINGFA_55",
-        "variable_set":"VS-CDMQ-4C","default_accessory_set":"ACC-CDMQ-4C"})
+    # AL Bom Set đã gộp vào AL BOM — tạo thẳng AL BOM kèm các dòng vật tư.
+    if _ex("AL BOM","BOM-CDMQ-4C"): return
+    doc = frappe.get_doc({"doctype":"AL BOM","bom_code":"BOM-CDMQ-4C",
+        "bom_name":"Cửa đi 4 cánh mở quay + 2 ô kính + vách kính",
+        "product_type":"DOOR","brand":"XINGFA",
+        "representative_item":"NHOM-XINGFA","profile_system":"XINGFA_55",
+        "variable_set":"VS-CDMQ-4C",
+        "default_accessory_set":"ACC-CDMQ-4C",
+        "default_cost_template":"CT-01-STANDARD"})
 
     # Định nghĩa 22 Bom Items
     # Format: (slug, mode, item_code, width, height, qty, calc_pattern, cost_bucket, price_type, price_base_item)
@@ -538,12 +545,15 @@ def _bom_items_and_set_4c():
     _ins(doc)
 
 def _bom_4c():
+    # Giữ tên hàm cho tương thích danh sách seed; BOM đã tạo kèm dòng ở trên.
     if not _ex("AL BOM","BOM-CDMQ-4C"):
         _ins(frappe.get_doc({"doctype":"AL BOM","bom_code":"BOM-CDMQ-4C",
             "bom_name":"Cửa đi 4 cánh mở quay + 2 ô kính + vách kính",
             "product_type":"DOOR","brand":"XINGFA",
-            "representative_item":"NHOM-XINGFA",
-            "bom_set":"BS-CDMQ-4C","default_cost_template":"CT-01-STANDARD"}))
+            "representative_item":"NHOM-XINGFA","profile_system":"XINGFA_55",
+            "variable_set":"VS-CDMQ-4C",
+            "default_accessory_set":"ACC-CDMQ-4C",
+            "default_cost_template":"CT-01-STANDARD"}))
 
 def _bom_version_4c():
     if not _ex("AL BOM Version",{"bom":"BOM-CDMQ-4C","version_name":"v1.0"}):
@@ -554,11 +564,10 @@ def _bom_version_4c():
 def cleanup_cdmq_4c():
     """Xóa toàn bộ records CDMQ-4C để re-seed."""
     import frappe
-    # Xóa theo thứ tự: Version → BOM → Bom Set → Variable Set → Accessory Set
+    # Xóa theo thứ tự: Version → BOM → Variable Set → Accessory Set
     for dt, filters in [
         ("AL BOM Version", {"bom": "BOM-CDMQ-4C"}),
         ("AL BOM", {"bom_code": "BOM-CDMQ-4C"}),
-        ("AL Bom Set", {"set_code": "BS-CDMQ-4C"}),
         ("AL Variable Set", {"set_code": "VS-CDMQ-4C"}),
         ("AL Accessory Set", {"set_code": "ACC-CDMQ-4C"}),
     ]:

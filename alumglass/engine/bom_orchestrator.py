@@ -461,7 +461,7 @@ DEFAULT_FORMULA_FIELDS = ["width", "height", "qty", "show_condition"]
 
 # ── B1: sổ đăng ký "field nào là field công thức" ────────────────────
 # DocType + bảng con mà engine đánh giá công thức (xem `AL Formula Field`).
-FORMULA_REGISTRY_DOCTYPE = "AL Bom Set"
+FORMULA_REGISTRY_DOCTYPE = "AL BOM"
 FORMULA_REGISTRY_CHILD_TABLE = "items"
 
 #: Các field CÓ THỂ mang công thức trên dòng BOM. ⚠ CHỈ dùng để PHÁT HIỆN
@@ -675,7 +675,7 @@ class BomOrchestrator:
                 # version. Đường tính giá CỐ Ý KHÔNG tạo version (tránh sinh dữ
                 # liệu ngầm + tránh vòng qua quy trình duyệt): engine cũng
                 # không thể "tính live" khi thiếu version — b2_prefetch_master_
-                # data throw "BOM Version không có snapshot", còn _get_bom_set
+                # data throw "BOM Version không có snapshot", còn _get_bom
                 # trả None khi thiếu bom_version. Nên BOM thật sự CHƯA có
                 # version nào thì báo lỗi rõ ràng, chỉ người dùng tự tạo
                 # version qua nút "Tạo BOM Version mới" trên form BOM rồi quay
@@ -896,7 +896,7 @@ class BomOrchestrator:
 
         # ── 1.5c (V6 P4): override profile_system — resolve lại system vars
         #     từ profile system đã chọn. `_resolve_fb_context()` ở 1.4 dùng
-        #     profile MẶC ĐỊNH của Bom Set (scope AL Bom Set) → FVB không thể
+        #     profile MẶC ĐỊNH của BOM (scope AL BOM) → FVB không thể
         #     biết override → phải resolve LẠI TOÀN BỘ system vars theo profile
         #     override (fill_missing_only=False, ghi đè), để OFFSET_*/NC_* của
         #     profile thay thế thắng FB. Áp khi có override (OPT-IN — không có
@@ -1030,7 +1030,7 @@ class BomOrchestrator:
         bước 1.4) đã resolve xong trước, bước 1.3 CHỈ resolve cho biến CHƯA có
         trong self.inputs (guard `if var not in fb_ctx` ở caller). Biến đã
         được FVB phủ (seed v28_9/v28_11) → giữ giá trị FB, KHÔNG chạy lại
-        legacy cho biến đó (cùng nguồn, cùng doc AL Bom Set → tránh làm việc
+        legacy cho biến đó (cùng nguồn, cùng doc AL BOM → tránh làm việc
         thừa). `fill_missing_only=False` = hành vi đầy đủ cũ (dùng cho nhánh
         override 1.5c — override profile phải GHI ĐÈ toàn bộ).
 
@@ -1041,9 +1041,9 @@ class BomOrchestrator:
         đảm bảo "giá trị hiện trong autocomplete" luôn khớp "giá trị dùng khi
         tính BOM thật" (trước đây 2 nơi tự viết riêng, lệch tên biến).
         Trước đây source_records hardcode CỨNG 2 key ("AL Profile System",
-        "AL Product Type") — nay tự dò field Link trên AL Bom Set (giống
+        "AL Product Type") — nay tự dò field Link trên AL BOM (giống
         _resolve_variable_set_name) → thêm source_doctype mới cho System
-        Variable = thêm 1 field Link trên AL Bom Set, không sửa code này.
+        Variable = thêm 1 field Link trên AL BOM, không sửa code này.
 
         Phase 3a: `self._profile_child_vars` giờ capture TRỰC TIẾP từ child
         row của profile (không qua self.inputs.get) — vì trong thứ tự mới
@@ -1064,16 +1064,16 @@ class BomOrchestrator:
         if not system_vars:
             return
 
-        bom_set = self._get_bom_set()
-        if not bom_set:
+        bom = self._get_bom()
+        if not bom:
             return
 
         # V6 P4: `_profile_system` override (từ al_bom_vars) ưu tiên hơn
-        # profile system mặc định của Bom Set. OPT-IN — không có override
+        # profile system mặc định của AL BOM. OPT-IN — không có override
         # → giữ nguyên hành vi cũ (tự dò ra đúng field profile_system trên
-        # AL Bom Set, resolve đúng giá trị hiện có).
+        # AL BOM, resolve đúng giá trị hiện có).
         source_records = resolve_source_record_names(
-            "AL Bom Set", bom_set.name, system_vars)
+            "AL BOM", bom.name, system_vars)
         if self.profile_system_override:
             source_records["AL Profile System"] = self.profile_system_override
 
@@ -1174,9 +1174,9 @@ class BomOrchestrator:
         Scope context = {"current_doctype": <doctype>, "current_docname": <name>}
         — đúng chữ ký formula_builder.api.formula_builder.get_live_context.
 
-        Scope ưu tiên "AL Bom Set" (khi có bom_set) để system-variable FVB (D3,
+        Scope ưu tiên "AL BOM" để system-variable FVB (D3,
         source_type=linked_doctype_field, link_field=profile_system/product_type)
-        resolve được từ AL Profile System / AL Product Type. Nếu không có Bom Set
+        resolve được từ AL Profile System / AL Product Type. Nếu không có AL BOM
         → fallback scope "Quotation Item" (hành vi cũ, an toàn).
 
         Trả về {var_name: value} từ danh sách variables (FB đã topological-sort
@@ -1196,22 +1196,22 @@ class BomOrchestrator:
                 title="AlumGlass: không import được get_live_context (B1)",
                 message="Quotation Item %s — %s" % (self.quotation_item_name, exc))
             return {}
-        # Scope: AL Bom Set khi có (system var FVB cần doc có link profile_system)
+        # Scope: AL BOM khi có (system var FVB cần doc có link profile_system)
         scope_doctype = "Quotation Item"
         scope_docname = self.quotation_item_name
-        has_bom_set = False
+        has_bom = False
         try:
-            bom_set = self._get_bom_set()
-            if bom_set and getattr(bom_set, "name", None):
-                scope_doctype = "AL Bom Set"
-                scope_docname = bom_set.name
-                has_bom_set = True
+            bom = self._get_bom()
+            if bom and getattr(bom, "name", None):
+                scope_doctype = "AL BOM"
+                scope_docname = bom.name
+                has_bom = True
         except Exception as exc:
-            # D9: không resolve được Bom Set → giữ scope cũ (an toàn) + ghi log.
+            # D9: không resolve được AL BOM → giữ scope cũ (an toàn) + ghi log.
             frappe.log_error(
-                title="AlumGlass: không resolve được AL Bom Set (B1 scope)",
+                title="AlumGlass: không resolve được AL BOM (B1 scope)",
                 message="Quotation Item %s — %s" % (self.quotation_item_name, exc))
-        if not has_bom_set and not self.persist:
+        if not has_bom and not self.persist:
             # PREVIEW + KHÔNG có Bom Set: bỏ hẳn doc khỏi scope (design §2.1).
             # Lý do: doc nạp theo TÊN sẽ mang dữ liệu CŨ trong DB, trong khi
             # người dùng đang xem tham số MỚI chưa lưu ⇒ binding scope
@@ -1257,27 +1257,28 @@ class BomOrchestrator:
             out[name] = val
         return out
 
-    def _get_bom_set(self):
-        """Lấy Bom Set doc (cached)."""
-        if not self.bom_version or not self.bom_version.bom:
+    def _get_bom(self):
+        """Lấy AL BOM doc (cached) — nguồn cấu hình DUY NHẤT của sản phẩm."""
+        if self._bom_doc:
+            return self._bom_doc
+        bom_code = ""
+        if self.bom_version and getattr(self.bom_version, "bom", None):
+            bom_code = self.bom_version.bom
+        elif getattr(self, "bom_code", None):
+            bom_code = self.bom_code
+        if not bom_code:
             return None
-        if not self._bom_doc:
-            try:
-                self._bom_doc = frappe.get_cached_doc(
-                    "AL BOM", self.bom_version.bom)
-            except frappe.DoesNotExistError:
-                return None
-        if self._bom_doc.bom_set:
-            try:
-                return frappe.get_cached_doc("AL Bom Set", self._bom_doc.bom_set)
-            except frappe.DoesNotExistError:
-                pass
-        return None
+        try:
+            self._bom_doc = frappe.get_cached_doc("AL BOM", bom_code)
+        except frappe.DoesNotExistError:
+            return None
+        return self._bom_doc
 
-    def _load_accessories(self, bom_set):
+    def _load_accessories(self, bom):
         """B2 FB-max: nạp phụ kiện (VL_PK) từ AL Accessory Set.
 
-        Bộ phụ kiện: bom_vars.accessory_set (ưu tiên) → Bom Set.default_accessory_set.
+        Bộ phụ kiện: bom_vars.accessory_set (ưu tiên) → AL BOM.default_accessory_set
+        (lùi về `pk_set` cho dữ liệu rất cũ nếu còn).
         Accessory items append vào bom_items như row COUNT — b3/b4/b5 xử lý
         giống Bom Item thường (qty_formula resolve qua FormulaEngine, lookup_rule
         đã có trong safe_funcs).
@@ -1293,8 +1294,9 @@ class BomOrchestrator:
             dialog) và bỏ dòng để B4/B5 không tính tiền.
         """
         acc_code = self.accessory_set_code
-        if not acc_code and bom_set:
-            acc_code = bom_set.get("default_accessory_set")
+        if not acc_code and bom:
+            acc_code = (bom.get("default_accessory_set")
+                        or bom.get("pk_set"))
         trace = []
         self.accessory_selection_trace = trace
         if not acc_code:
@@ -1526,8 +1528,8 @@ class BomOrchestrator:
         # ── B2 FB-max: nạp phụ kiện (VL_PK) từ AL Accessory Set ──────
         # Phải nạp TRƯỚC vòng gom codes để item_code của phụ kiện được
         # batch query weight + Item Price (KL-MZS20/KL-KHOA-01/KL-T-MJ06).
-        bom_set = self._get_bom_set()
-        self._load_accessories(bom_set)
+        bom = self._get_bom()
+        self._load_accessories(bom)
 
         # Nhận diện "category kính" (requires_glass_master = 1) SỚM — vừa để
         # biết mã `default_glass_master` nào THẬT SỰ được dùng làm mã kính
@@ -2524,7 +2526,7 @@ class BomOrchestrator:
     def _unused_placeholder_codes(self, glass_masters):
         """Mã gốc của dòng KÍNH mà ⛔ KHÔNG dòng nào đọc giá nữa — mã GIỮ CHỖ.
 
-        AL Bom Set thường khai 1 mã kính GIỮ CHỖ chung cho các vị trí kính (VD
+        AL BOM thường khai 1 mã kính GIỮ CHỖ chung cho các vị trí kính (VD
         KINH-01..KINH-04 theo vị trí) — mã đại diện, thường ⛔ không có dòng Item
         Price nào, chỉ để giữ chỗ cho tới lúc lập báo giá (dialog "Kính theo vị
         trí" thay bằng kính thật của báo giá đó).
@@ -3005,7 +3007,7 @@ class BomOrchestrator:
              backward-compat khi dialog/BOM chưa có glass_groups).
           3. rep — CHỈ dùng làm fallback khi rep là mã Glass Master THẬT
              (is_real_master=True, tức default_glass_master đã cấu hình
-             sẵn trên AL Bom Set). Khi rep chỉ là khoá tổng hợp theo slug
+             sẵn trên AL BOM). Khi rep chỉ là khoá tổng hợp theo slug
              (is_real_master=False) mà user CHƯA chọn kính cho vị trí này
              → trả None (an toàn) thay vì coi khoá đó là 1 item_code.
         """
@@ -3578,13 +3580,13 @@ class BomOrchestrator:
         if getattr(self, "_formula_fieldnames", None) is not None:
             return self._formula_fieldnames
 
-        bom_set = self._get_bom_set()
+        bom = self._get_bom()
         set_code = ""
-        if bom_set is not None:
+        if bom is not None:
             try:
-                set_code = (bom_set.get("name")
-                            if hasattr(bom_set, "get")
-                            else getattr(bom_set, "name", "")) or ""
+                set_code = (bom.get("name")
+                            if hasattr(bom, "get")
+                            else getattr(bom, "name", "")) or ""
             except Exception:
                 set_code = ""
 

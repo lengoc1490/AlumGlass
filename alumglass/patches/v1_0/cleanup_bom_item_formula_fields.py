@@ -21,6 +21,8 @@ FORMULA_FIELD_DOCTYPE = "AL Formula Field"
 REMOVED_TARGETS = (
     ("AL Bom Set", "items", "item_condition_formula"),
     ("AL Bom Set", "items", "rule_input_expr"),
+    ("AL BOM", "items", "item_condition_formula"),
+    ("AL BOM", "items", "rule_input_expr"),
 )
 
 

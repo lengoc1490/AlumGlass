@@ -68,7 +68,7 @@ Ba việc được sửa:
 ## 3. Luồng hoạt động
 
 ```
-Người dùng mở form AL Bom Set / AL Cost Template / AL Accessory Set / AL Alert Config
+Người dùng mở form AL BOM / AL Cost Template / AL Accessory Set / AL Alert Config
         │
         │  form-refresh  → alumglass/public/js/formula_setup.js
         ▼
@@ -139,7 +139,7 @@ Trên màn hình:
 2. **Bấm `Xem trước danh sách biến`** trên profile → chọn DocType `AL Cost Template`
    (ô mặc định lấy từ `AL Variable Profile.preview_doctype`; trống → giá trị cũ ở Single) → xem danh sách theo nhóm,
    cột Nguồn, và cảnh báo trùng tên nếu có.
-3. **Mở `AL Cost Template` / `AL Bom Set`** → record cũ đã được gán `variable_profile` (patch chỉ
+3. **Mở `AL Cost Template` / `AL BOM`** → record cũ đã được gán `variable_profile` (patch chỉ
    gán record **đang trống**); record tạo **sau** migrate phải **chọn tay** profile ở field
    **Variable Profile** (⛔ không tự gán).
 4. **Mở một dòng `items` → bấm vào `calc_formula`** → gõ `VL_` hoặc `TONG_`.

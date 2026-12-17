@@ -28,12 +28,12 @@ def fetch_glass_category_codes(category_codes):
 def glass_group_rep(item):
     """Rep key nhóm/chọn kính theo vị trí cho 1 dòng AL Bom Item (category=KINH).
 
-    Ưu tiên `default_glass_master` khi AL Bom Set CÓ cấu hình sẵn — cho phép
+    Ưu tiên `default_glass_master` khi AL BOM CÓ cấu hình sẵn — cho phép
     nhiều dòng dùng CHUNG 1 selector nếu cố tình set cùng 1 mã (case hiếm).
 
     Khi dòng KHÔNG cấu hình `default_glass_master` (trường hợp phổ biến nhất
     trong thực tế — quá nhiều loại kính, KHÔNG thể hardcode 1 mã mặc định
-    trong AL Bom Set, sản xuất/báo giá phải tự chọn đúng lúc lập báo giá) →
+    trong AL BOM, sản xuất/báo giá phải tự chọn đúng lúc lập báo giá) →
     fallback dùng CHÍNH slug của dòng làm rep. Đảm bảo MỖI vị trí luôn có
     đúng 1 selector độc lập, KHÔNG cần tạo Glass Master placeholder nào.
 

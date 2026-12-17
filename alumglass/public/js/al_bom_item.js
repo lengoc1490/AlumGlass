@@ -1,4 +1,4 @@
-// AL Bom Item — Client Script (dòng con của AL Bom Set)
+// AL Bom Item — Client Script (dòng con của AL BOM)
 // Module: AL Bom Engine
 //
 // ⚠ NẠP QUA `app_include_js`, KHÔNG qua `doctype_js`: đây là doctype CON,

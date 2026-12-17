@@ -65,7 +65,7 @@ alumglass.VariableProfilePreview = {
                 label: __("DocType cần xem trước"),
                 reqd: 1,
                 default: defaultDoctype || "",
-                description: __("Doctype nghiệp vụ nhận profile này, ví dụ AL Bom Set, AL Cost Template."),
+                description: __("Doctype nghiệp vụ nhận profile này, ví dụ AL BOM, AL Cost Template."),
             },
             {
                 fieldname: "docname",

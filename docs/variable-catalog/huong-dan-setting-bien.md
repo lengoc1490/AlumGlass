@@ -47,7 +47,7 @@ Kiểm tra nhanh sau migrate:
    · lọc **Nhóm hiển thị = Row Literals** phải thấy các literal engine inject (`unit_price`, `glass_thick`…).
    (`AL Variable Settings` chỉ còn banner lịch sử — ⛔ đừng khai biến ở đó nữa.)
 3. Mở `AL Formula Field` → có 11 dòng đang bật.
-4. Mở `AL Bom Set` → field **Variable Profile** xuất hiện và **đã trỏ `P_BOM_DEFAULT`** nếu trước migrate để trống. Bộ Bom Set tạo **sau** migrate thì field để trống là bình thường — phải chọn tay.
+4. Mở `AL BOM` → field **Variable Profile** xuất hiện và **đã trỏ `P_BOM_DEFAULT`** nếu trước migrate để trống. Bộ Bom Set tạo **sau** migrate thì field để trống là bình thường — phải chọn tay.
 
 Chưa thấy các mục trên ⇒ migrate chưa chạy hoặc patch chưa vào sổ. Xem
 [troubleshooting.md](troubleshooting.md) mục "Migrate chưa chạy".
@@ -220,7 +220,7 @@ Mỗi biến có thể mang phạm vi field từ **hai phía**: nguồn (ví d�
 
 - `AUTO` nghĩa là "tự dò theo bản ghi hiện tại":
   - `variable_set`: (1) field Link trực tiếp tới `AL Variable Set`; nếu không có,
-    (2) field Link tới `AL Bom Set` → lấy `AL Bom Set.variable_set`; nếu không có,
+    (2) field Link tới `AL BOM` → lấy `AL BOM.variable_set`; nếu không có,
     (3) field `product_type` → lấy bộ đang bật khớp `product_type` (bản `modified` gần nhất).
   - `fvb_scope`: `AUTO` / `*` = mọi binding áp cho ngữ cảnh; giá trị khác được hiểu là
     **tên biến**. Adapter tự lấy cả binding scope doctype cha và doctype dòng con.
@@ -296,7 +296,7 @@ Gợi ý một field mà engine không nạp ⇒ công thức chạy ra **0 âm 
 | Bảng con | Field nên khai | ⛔ Không khai |
 |---|---|---|
 | `AL Accessory Set.items` | `qty`, `unit_price`, `calc_pattern`, `total_qty`, `line_total` | `qty_formula` — đây là **chuỗi công thức**, engine không tạo `{slug}__qty_formula` |
-| `AL Bom Set.items` | `width`, `height`, `qty`, `total_thick_mm`, `glass_thick`, `glass_type`, `max_area_m2`, `unit_price`, `line_total`… (theo `cross_row.fields`) | Field không phải row literal / field công thức engine nạp |
+| `AL BOM.items` | `width`, `height`, `qty`, `total_thick_mm`, `glass_thick`, `glass_type`, `max_area_m2`, `unit_price`, `line_total`… (theo `cross_row.fields`) | Field không phải row literal / field công thức engine nạp |
 | `AL Cost Template.items` | Không dùng cross-row | B6 không có context `items.*` |
 
 Cú pháp người dùng gõ: `items.<slug>.<field>`.
@@ -463,11 +463,11 @@ của dòng hiện tại, và gợi ý `items.<slug>.qty`, `items.<slug>.unit_pr
 giá trị engine inject.
 
 > `label_field = item_code` vì `AL Accessory Item` **không có** `line_name`. Nếu chép cấu
-> hình từ `AL Bom Set` sẽ ra nhãn chỉ có slug.
+> hình từ `AL BOM` sẽ ra nhãn chỉ có slug.
 
-### Ví dụ C — `AL Bom Set` với cross-row `items.kinh_tren.width`
+### Ví dụ C — `AL BOM` với cross-row `items.kinh_tren.width`
 
-`AL Bom Set` có profile mẫu `P_BOM_DEFAULT` (patch `seed_bom_profile`; 6 rule + cross-row 12 field).
+`AL BOM` có profile mẫu `P_BOM_DEFAULT` (patch `seed_bom_profile`; 6 rule + cross-row 12 field).
 Ví dụ dưới đây tạo profile riêng `P_BOM_CUA_DI` để minh hoạ cơ chế cross-row:
 
 - `default_action = EXCLUDE_ALL`
@@ -477,7 +477,7 @@ Ví dụ dưới đây tạo profile riêng `P_BOM_CUA_DI` để minh hoạ cơ 
 - `cross_row`: `table_field=items`, `id_field=slug`, `label_field=line_name`,
   `fields=["width","height","qty","glass_thick","glass_type","unit_price","line_total"]`
 
-> 🔴 **Riêng profile `AL Bom Set`: ⛔ đừng thêm `cost_bucket` và `row_literal`.** Công thức dòng
+> 🔴 **Riêng profile `AL BOM`: ⛔ đừng thêm `cost_bucket` và `row_literal`.** Công thức dòng
 > BOM tính trước khi có bucket, và literal trần (`unit_price`…) không tồn tại trong namespace lúc
 > tính — biến vẫn hiện trong gợi ý, lưu được, nhưng **ra 0 và không báo lỗi**. Dùng
 > `items.<slug>.<field>` cho giá trị dòng. (Profile bộ phụ kiện `P_ACCESSORY_DEFAULT` hiện vẫn
@@ -486,7 +486,7 @@ Ví dụ dưới đây tạo profile riêng `P_BOM_CUA_DI` để minh hoạ cơ 
 Khi mở Bom Set `BS-CUA-DI-01`, dòng `items[0]` có `slug=kinh_tren`, sửa `qty`:
 
 1. Client gọi `get_variable_catalog` với `child_table=items`, `row_index=0`, `fieldname=qty`.
-2. Adapter `fvb_scope` lấy cả binding của `AL Bom Set` và `AL Bom Item`.
+2. Adapter `fvb_scope` lấy cả binding của `AL BOM` và `AL Bom Item`.
 3. Nếu profile có rule `row_literal`: adapter đọc giá trị từ **dòng hiện tại**.
 4. `build_references` sinh:
    - `items.kinh_tren.width` → nhãn `Chiều rộng — kính trên`
@@ -504,7 +504,7 @@ Khi mở Bom Set `BS-CUA-DI-01`, dòng `items[0]` có `slug=kinh_tren`, sửa `q
 
 | DocType | Field | Ghi chú |
 |---|---|---|
-| `AL Bom Set` | `variable_profile` | Áp cho field cha + mọi dòng `items` |
+| `AL BOM` | `variable_profile` | Áp cho field cha + mọi dòng `items` |
 | `AL Cost Template` | `variable_profile` | Áp cho các dòng `items` (`calc_formula`) |
 | `AL Accessory Set` | `variable_profile` | Áp cho `qty_formula` và gợi ý chéo dòng |
 | `AL Alert Config` | `variable_profile` | Áp cho `trigger_condition` |

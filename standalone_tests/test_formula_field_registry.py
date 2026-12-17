@@ -66,7 +66,7 @@ STUB.get_all = _get_all_order_aware
 # Fixture
 # ═══════════════════════════════════════════════════════════════════
 def _registry_row(fieldname, sort_order=10, child_table="items",
-                  is_active=1, target_doctype="AL Bom Set"):
+                  is_active=1, target_doctype="AL BOM"):
     return {
         "target_doctype": target_doctype,
         "child_table": child_table,
@@ -107,7 +107,7 @@ def _make_orch(formula_fieldnames=None, bom_items=None, set_code="ALBS-1"):
         "name": set_code,
         "formula_fieldnames": formula_fieldnames,
     }, set_code)
-    orch._get_bom_set = lambda: bom_set
+    orch._get_bom = lambda: bom_set
     return orch
 
 
@@ -326,10 +326,10 @@ def test_get_formula_fieldnames_loc_va_sap_thu_tu():
         _registry_row("qty_formula", sort_order=5, child_table="khac"),
     ])
 
-    assert formula_registry.get_formula_fieldnames("AL Bom Set") == [
+    assert formula_registry.get_formula_fieldnames("AL BOM") == [
         "width", "height", "qty"]
     # Lọc đúng bảng con được yêu cầu
-    assert formula_registry.get_formula_fieldnames("AL Bom Set", "khac") == [
+    assert formula_registry.get_formula_fieldnames("AL BOM", "khac") == [
         "qty_formula"]
 
 
@@ -340,7 +340,7 @@ def test_get_formula_fieldnames_khong_trung_va_bo_field_rong():
         _registry_row("", sort_order=30),        # rỗng
     ])
 
-    assert formula_registry.get_formula_fieldnames("AL Bom Set") == ["width"]
+    assert formula_registry.get_formula_fieldnames("AL BOM") == ["width"]
 
 
 def test_get_formula_fieldnames_chi_lay_doctype_duoc_hoi():
@@ -350,7 +350,7 @@ def test_get_formula_fieldnames_chi_lay_doctype_duoc_hoi():
                       target_doctype="AL Accessory Set"),
     ])
 
-    assert formula_registry.get_formula_fieldnames("AL Bom Set") == ["width"]
+    assert formula_registry.get_formula_fieldnames("AL BOM") == ["width"]
     assert formula_registry.get_formula_fieldnames("AL Accessory Set") == [
         "qty_formula"]
 
@@ -358,7 +358,7 @@ def test_get_formula_fieldnames_chi_lay_doctype_duoc_hoi():
 def test_get_formula_fieldnames_site_chua_migrate_tra_rong():
     """Bảng chưa có ⇒ [] (engine tự KÊU + rơi lưới; hàm ⛔ tự chọn dự phòng)."""
     _setup_registry(rows=None)
-    assert formula_registry.get_formula_fieldnames("AL Bom Set") == []
+    assert formula_registry.get_formula_fieldnames("AL BOM") == []
 
 
 def test_get_formula_fields_hop_dong_cu_khong_doi():
@@ -368,11 +368,11 @@ def test_get_formula_fields_hop_dong_cu_khong_doi():
         _registry_row("qty", sort_order=20, child_table=""),
     ])
 
-    rows = formula_registry.get_formula_fields("AL Bom Set")
+    rows = formula_registry.get_formula_fields("AL BOM")
 
     assert [r["fieldname"] for r in rows] == ["width", "qty"]
     assert rows[0] == {
-        "doctype": "AL Bom Set",
+        "doctype": "AL BOM",
         "child_table": "items",
         "fieldname": "width",
         "id_field": "slug",

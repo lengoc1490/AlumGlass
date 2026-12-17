@@ -34,10 +34,10 @@ Ngoài ra, công thức từ DB chạy qua `eval()`/`exec()` trần (R1
 (`formula_builder.py:274`) với scope context:
 
 ```json
-{"current_doctype": "AL Bom Set", "current_docname": "<bom_set.name>"}
+{"current_doctype": "AL BOM", "current_docname": "<bom_set.name>"}
 ```
 
-(Scope AL Bom Set — D3 đổi từ "Quotation Item" — vì AL Bom Set là doc duy nhất
+(Scope AL BOM — D3 đổi từ "Quotation Item" — vì AL BOM là doc duy nhất
 trong chuỗi có link trực tiếp tới AL Profile System / AL Product Type để
 system-variable FVB `linked_doctype_field` resolve; không có Bom Set → fallback
 "Quotation Item".)
@@ -56,7 +56,7 @@ system-variable FVB `linked_doctype_field` resolve; không có Bom Set → fallb
   profile re-resolve **toàn bộ** (`fill_missing_only=False`) → 1.6 user-var
   defaults → 1.7 chuẩn hoá phần trăm. Trước v28_11 thứ tự là 1.3 → 1.4 (FB ghi
   đè legacy); đổi để biến đã seed không resolve 2 lần (cùng nguồn, cùng scope
-  AL Bom Set → giá trị không đổi).
+  AL BOM → giá trị không đổi).
 - **Fallback backward-compat:** FB trả rỗng / ném exception → `{}` → engine
   resolve từ **AL Variable Library** như cũ (guard `fill_missing_only`). Không
   mất biến UI. Golden 2C/4C không đổi (không có FVB chạy cũng như cũ).
@@ -99,7 +99,7 @@ lưu vào `al_bom_vars` dạng **override keys** prefix `_` + `glass_master` (us
 | `_cost_template` | Cost Template thay thế | `b6` → build snapshot trực tiếp từ AL Cost Template doc |
 | `glass_master` | Kính override (line kính, global) | `b2` → glass_data thick/type + item_code line kính → RULE-NEP/KEO resolve theo kính đã chọn |
 | `glass_master_map` | Kính override **theo từng vị trí** (V6 P7, rep mở rộng V6 P11) — map `{rep: glass_master}`; `rep` tính bằng `glass_group_rep()` chung (dòng có `default_glass_master` → rep = chính mã đó; dòng KHÔNG có → rep = khoá tổng hợp theo slug `__slug__<slug>`, xem glass_group_resolver.py); **ưu tiên hơn `glass_master` global** khi có | `b2` → per-line glass_data cho line kính có rep trong map → RULE-NEP/KEO resolve theo kính từng dòng |
-| `_bom_set` / `_bom_name` / `_brand` | Meta BOM (lưu tham chiếu, engine dùng để resolve BOM) | — |
+| `_bom_name` / `_brand` | Meta BOM (lưu tham chiếu, engine dùng để resolve BOM) | — |
 
 **Nguyên tắc OPT-IN:** không có key nào → engine giữ 100% hành vi cũ
 (golden 2C/4C không đổi). Mọi override chỉ áp dụng khi có key trong `al_bom_vars`.
@@ -292,7 +292,7 @@ tự backfill danh sách biến theo pattern.
   thiếu = `""` để engine fallback). Không xoá biến user đã nhập; biến lạ bị engine
   bỏ qua an toàn. Đăng ký **2 nơi**:
   - `hooks.py` doc_events `"AL Bom Item": {"validate": ...}` (save child riêng).
-  - `AL Bom Set.validate()` lặp `items` gọi `backfill_input_vars(item)` — **bắt
+  - `AL BOM.validate()` lặp `items` gọi `backfill_input_vars(item)` — **bắt
     buộc** vì Frappe flush children trực tiếp qua DB → doc_events trên child
     KHÔNG chạy khi save parent (verify: `TEST_P1D_SET` insert → input_vars được
     backfill `{"width":"","piece_length":""}`).
@@ -452,7 +452,7 @@ Bản vá này (job `2026-09-03_alumglass-patch3-merge-fb-platform-ph0-1`, sau P
 
 | Item | Nội dung | Chỗ code / patch |
 |---|---|---|
-| **D6 — seed FVB FULL** | Generalize seed v28_9 (vốn hardcode 2 doctype link): seed MỌI System Variable (`is_system=1`, có source_doctype+source_field) mà AL Bom Set có link field trỏ tới source_doctype (tự dò meta bằng `system_variable_resolver.resolve_source_link_fields` — CÙNG hàm engine dùng). Var không có link trên AL Bom Set → KHÔNG seed, giữ engine 1.3 fallback (semantics == 1.3 không đảm bảo ở scope AL Bom Set). **KHÔNG chain_link_lookup.** | `patches/v28_11/seed_fvb_full_from_variable_library.py` |
+| **D6 — seed FVB FULL** | Generalize seed v28_9 (vốn hardcode 2 doctype link): seed MỌI System Variable (`is_system=1`, có source_doctype+source_field) mà AL BOM có link field trỏ tới source_doctype (tự dò meta bằng `system_variable_resolver.resolve_source_link_fields` — CÙNG hàm engine dùng). Var không có link trên AL BOM → KHÔNG seed, giữ engine 1.3 fallback (semantics == 1.3 không đảm bảo ở scope AL BOM). **KHÔNG chain_link_lookup.** | `patches/v28_11/seed_fvb_full_from_variable_library.py` |
 | **B1 FLIP (3a)** | FB resolve TRƯỚC (1.4), legacy 1.3 chỉ `fill_missing_only=True` cho biến CHƯA có; 1.4b child-table override giữ; 1.5c override profile re-resolve TOÀN BỘ. `_profile_child_vars` capture TRỰC TIẾP từ child row (không qua inputs.get — tránh lưu nhầm giá trị FB field khi thứ tự đổi). | `bom_orchestrator.py::b1_gather_inputs` / `_resolve_system_variables(fill_missing_only)` |
 | **C2 — migrate gom cost bucket** | Handler deprecated gom line_total theo cost_bucket → gỡ; FVB config cũ rewrite sang platform `aggregate_from_items` (rows snapshot AL BOM Version, `snapshot_name="{{resolved.bom_version}}"`, `snapshot_field="bom_set_snapshot"` tường minh, `value_field`=sum_field, `filters` Frappe-style). AC A-5: grep RỖNG ở fb_handlers/hooks/tests. | `patches/v28_11/migrate_...py` · `fb_handlers.py` (còn 2) · `hooks.py` · `tests/test_safe_eval_a3.py` |
 | **D7 — `is_pre_vat_price`** | Cờ dòng "giá trước VAT" trên AL Cost Template Item + engine `_resolve_final_price()` / `_resolve_pre_vat_price()` (dòng flag=1 → line_code trong cost_result; **fallback GIA_VAT/GIA_BAN khi không dòng flag** = hành vi cũ, golden-safe). `gia_vat`/`al_gia_ban` + snapshot override + snapshot builder version + rebackfill published snapshot đều thêm cờ. | `al_cost_template_item.json` · `bom_orchestrator.py::_resolve_final_price/_resolve_pre_vat_price` · `al_bom_version.py` · `patches/v28_11/rebackfill_cost_template_pre_vat_price.py` |
@@ -473,7 +473,7 @@ Design chi tiết seed + fallback-set: `docs/design/fvb-seed.md`. Record Phase 0
 | `alumglass/al_master_data/doctype/al_profile_system/…` | field `system_variables` (Table → AL Profile System Variable) (1c) |
 | `alumglass/al_master_data/doctype/al_profile_system_variable/…` | **child doctype mới** `AL Profile System Variable` (variable/value/is_active) (1c) |
 | `alumglass/al_bom_engine/doctype/al_bom_item/…` | field `input_vars` (JSON) + hook `backfill_input_vars` (1d) |
-| `alumglass/al_bom_engine/doctype/al_bom_set/al_bom_set.py` | `validate()` gọi `backfill_input_vars` cho từng item (1d) |
+| `alumglass/al_bom_engine/doctype/al_bom/al_bom.py` | `validate()` gọi `backfill_input_vars` cho từng item (1d) |
 | `alumglass/al_bom_engine/doctype/al_bom_version/al_bom_version.py` | snapshot item thêm `input_vars` (1d) |
 | `alumglass/al_bom_engine/doctype/al_bom/…` | field `create_new_version_btn` (Button) + whitelisted `create_bom_version` + `create_bom_version_doc`/`next_version_name` (4) |
 | `alumglass/formula_handlers.py` | `lookup_calc_pattern` nhận `extra_vars` dict positional (1d) |

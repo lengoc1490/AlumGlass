@@ -17,7 +17,7 @@
 >
 > 🔴 **Cập nhật 2026-12-15 (dọn master data):** tài liệu này là bản chụp 2026-11-13; các trường sau
 > **đã bị bỏ** nên mọi câu còn nhắc chúng là lịch sử: `AL Slug Library.group_tag`,
-> `AL Material Category.default_scrap_pct` + literal `scrap_pct`, `AL Bom Set.formula_fieldnames` /
+> `AL Material Category.default_scrap_pct` + literal `scrap_pct`, `AL BOM.formula_fieldnames` /
 > `apply_scrap_pct` / `section_cfg`, `AL Color Standard.price_multiplier` / `is_standard_stock` /
 > `is_default` / `default_safety_stock_qty`, `AL Variable Dimension Mapping.price_multiplier`,
 > `AL Formula Field.id_field` / `editor_opts` (đã chuyển sang bảng con `editor_widgets`),
@@ -37,7 +37,7 @@
 | Bạn cần | Mục |
 |---|---|
 | Xem mọi DocType trong một bảng | §1 |
-| `AL Bom Set` / `AL Bom Item` | §2.1 |
+| `AL BOM` / `AL Bom Item` | §2.1 |
 | `AL Accessory Set` / `AL Accessory Item` | §2.2 |
 | `AL Cost Template` / Item | §2.3 |
 | Profile · Rule · Cross Row · Settings | §3.1 · §3.2 |
@@ -83,7 +83,7 @@ engine B0–B7 ⛔ không đọc; DocType chỉ tồn tại cho mặt phẳng g�
 
 | DocType | Vai trò trong hệ biến | Nơi chứa cấu hình (chính) | Adapter / `source_kind` | Bước runtime dùng | Cần `is_active`? |
 |---|---|---|---|---|---|
-| `AL Bom Set` | Chứng từ mẹ của BOM; nối tới Profile System, Product Type, Variable Set, bộ phụ kiện | `profile_system`, `product_type`, `variable_set`, `default_accessory_set`, `variable_profile` | `variable_set` (nhánh AUTO), `fvb_scope`, `doctype_field` | B1 (profile_system → system var), B2 (`default_accessory_set`), B3 (field công thức theo `AL Formula Field`) | Có field, **engine ⛔ không đọc** |
+| `AL BOM` | Chứng từ mẹ của BOM; nối tới Profile System, Product Type, Variable Set, bộ phụ kiện | `profile_system`, `product_type`, `variable_set`, `default_accessory_set`, `variable_profile` | `variable_set` (nhánh AUTO), `fvb_scope`, `doctype_field` | B1 (profile_system → system var), B2 (`default_accessory_set`), B3 (field công thức theo `AL Formula Field`) | Có field, **engine ⛔ không đọc** |
 | `AL Bom Item` | Một dòng vật tư: chứa **công thức** `width/height/qty/show_condition` và các literal của dòng | `slug`, `width`, `height`, `qty`, `show_condition`, `item_condition_formula`, `rule_input_expr`, `calc_pattern`, `input_vars`, `cost_bucket`, `ctx_inject_prefix` | `slug_reference` (references `items.<slug>.<field>`), `ct_*` (qua B3) | B3 (dựng `{slug}__*`), B4 (DAG), B5 (`cost_bucket`) | Có — **lọc lúc chốt BOM Version** |
 | `AL Accessory Set` | Bộ phụ kiện nạp thêm vào BOM dưới bucket `VL_PK` | `variable_set`, `variable_profile`, `items` | `variable_set` (nhánh a), `slug_reference` | B2 (`_load_accessories`) | Có field, **engine ⛔ không đọc** |
 | `AL Accessory Item` | Một dòng phụ kiện: `qty_formula` là **công thức**, không phải biến | `slug`, `qty`, `qty_formula`, `unit_price`, `calc_pattern`, `cost_bucket` | `slug_reference` | B2 (literal), B3 (`qty_formula` → `{slug}__qty`) | Không có field |
@@ -117,15 +117,15 @@ engine B0–B7 ⛔ không đọc; DocType chỉ tồn tại cho mặt phẳng g�
 
 ## 2. Nhóm chứng từ nghiệp vụ
 
-### 2.1 `AL Bom Set` (+ `AL Bom Item`)
+### 2.1 `AL BOM` (+ `AL Bom Item`)
 
 **Vai trò:** chứng từ mẹ. `AL Bom Item` là nơi chứa **công thức**, và engine biến mỗi dòng thành
 một nhóm biến `{slug}__{field}`.
 
 | Câu hỏi | Trả lời |
 |---|---|
-| **Setting ở đâu** | `AL Bom Set`: `profile_system`, `product_type`, `variable_set`, `default_accessory_set`, `variable_profile`. `AL Bom Item`: `width`, `height`, `qty`, `show_condition`, `item_condition_formula`, `rule_input_expr`, `calc_pattern`, `input_vars`, `cost_bucket` |
-| **Gợi ý lấy từ đâu (adapter)** | `variable_set` (nhánh AUTO dò field Link), `fvb_scope` (binding scope `AL Bom Set` + `AL Bom Item`), `doctype_field` (field vô hướng của chính dòng). Biến chéo dòng do `build_references` sinh từ `AL Variable Cross Row` |
+| **Setting ở đâu** | `AL BOM`: `profile_system`, `product_type`, `variable_set`, `default_accessory_set`, `variable_profile`. `AL Bom Item`: `width`, `height`, `qty`, `show_condition`, `item_condition_formula`, `rule_input_expr`, `calc_pattern`, `input_vars`, `cost_bucket` |
+| **Gợi ý lấy từ đâu (adapter)** | `variable_set` (nhánh AUTO dò field Link), `fvb_scope` (binding scope `AL BOM` + `AL Bom Item`), `doctype_field` (field vô hướng của chính dòng). Biến chéo dòng do `build_references` sinh từ `AL Variable Cross Row` |
 | **Điều kiện gì** | Profile đang gán phải `is_active=1`; rule phải `is_active=1`; `only_fields` là **cổng mức rule**; `AL Bom Item.is_active` **chỉ lọc lúc chốt BOM Version** |
 | **Runtime dùng không** | **B1** `profile_system` → resolve system var. **B2** `default_accessory_set`. **B3** dựng `{slug}__*` theo sổ đăng ký `AL Formula Field`. **B4** tính DAG. **B5** đọc `cost_bucket` từng dòng |
 
@@ -140,7 +140,7 @@ một nhóm biến `{slug}__{field}`.
 `FORMULA_FIELDS = ("width", "height", "qty", "show_condition")` — `al_bom_item.py:11`.
 Engine dựng công thức theo sổ đăng ký `AL Formula Field` (`_resolve_formula_fieldnames`); sổ rỗng
 thì dùng `DEFAULT_FORMULA_FIELDS` (`width`, `height`, `qty`, `show_condition`,
-`item_condition_formula`, `rule_input_expr`) kèm cảnh báo. `AL Bom Set.formula_fieldnames` đã bỏ.
+`item_condition_formula`, `rule_input_expr`) kèm cảnh báo. `AL BOM.formula_fieldnames` đã bỏ.
 
 | Field | Sinh biến | Runtime dùng kết quả không |
 |---|---|---|
@@ -175,7 +175,7 @@ B3 (`b3_build_formulas`) chạy đúng thứ tự sau cho **từng** dòng:
 `max_area_m2`. Chúng chỉ nằm trong `row_literals[slug]` để hiển thị Preview, ⛔ không thành
 `{slug}__<field>`.
 
-#### Validate khi lưu (`AL Bom Set`)
+#### Validate khi lưu (`AL BOM`)
 
 | Việc | Hàm | Điều kiện |
 |---|---|---|
@@ -200,7 +200,7 @@ B3 (`b3_build_formulas`) chạy đúng thứ tự sau cho **từng** dòng:
 |---|---|
 | **Setting ở đâu** | `AL Accessory Set`: `variable_set`, `variable_profile`, `items`. `AL Accessory Item`: `slug`, `qty`, `qty_formula`, `unit_price`, `calc_pattern`, `cost_bucket` |
 | **Gợi ý lấy từ đâu** | `variable_set` (nhánh a: field Link trực tiếp), `variable_set` (nhánh AUTO), `slug_reference` sinh `items.<slug>.<field>` |
-| **Điều kiện gì** | Bộ phụ kiện được chọn theo `al_bom_vars.accessory_set` (ưu tiên) hoặc `AL Bom Set.default_accessory_set`. `is_active` của bộ **⛔ không được kiểm** |
+| **Điều kiện gì** | Bộ phụ kiện được chọn theo `al_bom_vars.accessory_set` (ưu tiên) hoặc `AL BOM.default_accessory_set`. `is_active` của bộ **⛔ không được kiểm** |
 | **Runtime dùng không** | **B2** `_load_accessories` — append từng dòng thành một `bom_items` row; `qty_formula` trở thành `qty`; `unit_price` dương thì ghi đè literal. **B3/B4/B5** xử lý y như dòng BOM thường |
 
 #### Vì sao `qty_formula` ⛔ **không phải** biến
@@ -287,7 +287,7 @@ ra 0/None lúc tính.
 
 | Câu hỏi | Trả lời |
 |---|---|
-| **Setting ở đâu** | `AL Variable Profile`: `profile_code`, `default_action`, `rules`, `cross_row`, `is_active`. Gán cho chứng từ qua field `variable_profile` (có trên `AL Bom Set`, `AL Accessory Set`, `AL Cost Template`, `AL Alert Config`) |
+| **Setting ở đâu** | `AL Variable Profile`: `profile_code`, `default_action`, `rules`, `cross_row`, `is_active`. Gán cho chứng từ qua field `variable_profile` (có trên `AL BOM`, `AL Accessory Set`, `AL Cost Template`, `AL Alert Config`) |
 | **Gợi ý lấy từ đâu** | Chính profile **điều khiển** adapter nào chạy: `active_source_kinds()` |
 | **Điều kiện gì** | `is_active=1`; rule `is_active=1`; `default_action` = `INCLUDE_ALL` / `EXCLUDE_ALL` |
 | **Runtime dùng không** | **⛔ Không.** `bom_orchestrator.py` ⛔ không đọc `variable_profile` ở bất kỳ bước nào |
@@ -351,7 +351,7 @@ phạm vi do *rule* khai. Giao **rỗng** ⇒ `hide_all=true` (ẩn ở mọi fi
 | **Setting ở đâu** | Desk → `AL Variable Settings`. 4 field: `default_profile`, `preview_doctype`, `common_variables`, `row_literals` |
 | **Gợi ý lấy từ đâu** | `common_var` adapter đọc `common_variables`; `row_literal` adapter đọc `row_literals`. Legacy path cũng đọc 2 bảng này thay cho tuple cứng |
 | **Điều kiện gì** | Dòng con phải `is_active` (thiếu field ⇒ coi như bật, `api/__init__.py:476-484`) |
-| **Runtime dùng không** | **⛔ Engine không đọc.** Ngoại lệ: validate `AL Bom Set` đọc **tên** row literal (`get_row_literal_names`) để nới `known_names`; ⛔ không đọc giá trị |
+| **Runtime dùng không** | **⛔ Engine không đọc.** Ngoại lệ: validate `AL BOM` đọc **tên** row literal (`get_row_literal_names`) để nới `known_names`; ⛔ không đọc giá trị |
 
 | Field | Nghĩa | Ai đọc |
 |---|---|---|
@@ -428,7 +428,7 @@ rồi lưu vào `Quotation Item.al_bom_vars`.
 | Nhánh | Điều kiện | Lấy gì |
 |---|---|---|
 | a | doctype có field **Link → `AL Variable Set`** | giá trị field đó (vd `AL Accessory Set.variable_set`) — ⛔ không kiểm `is_active` |
-| b | không có (a), có field **Link → `AL Bom Set`** | đi 1 hop: `AL Bom Set.variable_set` |
+| b | không có (a), có field **Link → `AL BOM`** | đi 1 hop: `AL BOM.variable_set` |
 | c | **luôn chạy thêm** khi doctype có field `product_type` (Link `AL Product Type`) và field có giá trị — độc lập với (a)/(b) | `AL Variable Set` có `product_type` khớp và `is_active=1`, `order_by="modified desc"` |
 
 > Catalog và API legacy khác nhau một điểm: adapter lấy **(a hoặc b) cộng thêm (c)** — nhánh (c)
@@ -491,7 +491,7 @@ tới `line_total` (cột duy nhất có số tiền trong túi `rows`).
 | **Setting ở đâu** | `Formula Variable Binding`: `variable_name`, `source_type`, `source_config`, `applies_to_doctype`, `applies_to_field`, `is_global`, `default_value`, `is_active` |
 | **Gợi ý lấy từ đâu** | `fvb_scope` adapter — `get_scope_bindings_multi([doctype cha, doctype dòng con], field)` |
 | **Điều kiện gì** | `is_active=1`; scope doctype khớp; `applies_to_field` là **phạm vi field của nguồn** (giao với `only_fields` của rule) |
-| **Runtime dùng không** | **B1 1.4** `get_live_context` (scope `AL Bom Set` khi có Bom Set, ngược lại `Quotation Item`); **B2** binding giá (`composite_key_lookup`, `aluminum_price_composite`) |
+| **Runtime dùng không** | **B1 1.4** `get_live_context` (scope `AL BOM` khi có Bom Set, ngược lại `Quotation Item`); **B2** binding giá (`composite_key_lookup`, `aluminum_price_composite`) |
 
 | Field | Nghĩa chính xác |
 |---|---|
@@ -527,7 +527,7 @@ tới `line_total` (cột duy nhất có số tiền trong túi `rows`).
 |---|---|
 | **Setting ở đâu** | `AL Slug Library`: `slug`, `label`, `category`, `is_active` |
 | **Gợi ý lấy từ đâu** | Gián tiếp: `AL Bom Item.slug` là Link tới bảng này; `build_references` đọc **slug trên dòng** (không đọc bảng này) |
-| **Điều kiện gì** | `slug` phải **duy nhất trong một Bom Set** (validate `AL Bom Set`) |
+| **Điều kiện gì** | `slug` phải **duy nhất trong một Bom Set** (validate `AL BOM`) |
 | **Runtime dùng không** | **⛔ Không.** Engine dùng giá trị `slug` trên dòng. Bảng này chỉ nuôi dropdown + `before_save` tự điền `category`/`line_name` |
 
 ---
@@ -719,7 +719,7 @@ lớp ghi trước (trừ các lớp "chỉ điền khi thiếu").
 |---|---|---|---|---|
 | 1.1 | `:383-397` | `al_bom_vars.extra_vars` | `inputs[var] = value` | JSON trên `Quotation Item`; ghi sớm rồi **áp lại** ở 1.5 |
 | 1.2 | `:399-413` | `Formula Global Variable` | `inputs[gv.var_name] = constant_value` | `is_active=1`; ép `float` được thì ép |
-| 1.4 | `:415-424` | FB `get_live_context` | mọi cặp scalar | scope `AL Bom Set` nếu có Bom Set, ngược lại `Quotation Item`. **Bỏ** `None`, dict/list, chuỗi rỗng |
+| 1.4 | `:415-424` | FB `get_live_context` | mọi cặp scalar | scope `AL BOM` nếu có Bom Set, ngược lại `Quotation Item`. **Bỏ** `None`, dict/list, chuỗi rỗng |
 | 1.3 | `:426-432` | `AL Variable Library` (system) | `inputs.update(resolved)` | **chỉ biến chưa có trong `inputs`** (`fill_missing_only=True`) + fallback `default_value` (⛔ không còn fallback `AL Rule` CONSTANT) |
 | 1.4b | `:434-439` | `AL Profile System.system_variables` | `inputs[var] = value` | dòng `is_active`, `value` khác rỗng |
 | 1.5 | `:441-453` | `al_bom_vars` (top-level + `extra_vars`) | `inputs[var] = value` | mọi key trừ `extra_vars`, `accessory_set`, `glass_master` |
@@ -741,7 +741,7 @@ Ba chi tiết dễ hiểu sai:
 
 | | |
 |---|---|
-| **Đầu vào** | `bom_version.bom_set_snapshot`; `AL Bom Set` **live** (qua `_get_bom_set`) |
+| **Đầu vào** | `bom_version.bom_set_snapshot`; `AL BOM` **live** (qua `_get_bom`) |
 | **Biến ghi** | `self.row_literals[slug]`, `self._glass_data[slug]`, `self._glass_categories` |
 | **Lỗi/thiếu** | snapshot rỗng ⇒ `throw` "BOM Version không có snapshot"; thiếu giá ⇒ literal `0` + cảnh báo |
 
@@ -764,7 +764,7 @@ Việc theo thứ tự:
 `glass_thick` (alias cũ), `glass_type`, `max_area_m2`, `item_code`, `has_weight`, `color`,
 `supplier_location`, `install_position`, `cut_angle`, `note`.
 
-> ⚠️ B2 đọc **`AL Bom Set` live** cho `default_accessory_set`, `profile_system` — không lấy từ
+> ⚠️ B2 đọc **`AL BOM` live** cho `default_accessory_set`, `profile_system` — không lấy từ
 > snapshot. Sửa mấy field này **có** tác dụng ngay lần tính kế tiếp, khác với sửa `items` (đã đóng
 > băng trong snapshot).
 
@@ -840,7 +840,7 @@ context đầy đủ.
 |---|---|
 | `bom_orchestrator.py` ⛔ không đọc `variable_profile` / `AL Variable Profile` | grep toàn `alumglass/engine/` |
 | Validate `AL Cost Template` gọi `get_formula_context(..., include_all_sources=True)` | `al_cost_template.py:81-88` |
-| Validate `AL Bom Set` / `AL Accessory Set` / `AL Alert Config` dùng `build_known_names` → cũng `include_all_sources=True` | `formula_validate.py:70-79` |
+| Validate `AL BOM` / `AL Accessory Set` / `AL Alert Config` dùng `build_known_names` → cũng `include_all_sources=True` | `formula_validate.py:70-79` |
 | Client tách hẳn 2 cache: `fetchContext` (gợi ý) và `fetchValidationContext` (`include_all_sources: 1`) | `cost_template.js:196-256` |
 
 Hệ quả: bật profile **không** làm công thức cũ bị chặn oan; nhưng cũng **không** ngăn được người
@@ -874,7 +874,7 @@ Thêm hai điểm:
 1. **`items[n]` còn bị validate chặn.** FormulaValidator chỉ cho `.get/.keys/.values/.items/.to_dict`
    (`formula_builder/formula_utils/security.py:41-47`); `.width` không nằm trong danh sách ⇒ lỗi
    "Attribute access '.width' is not allowed". Nghĩa là gợi ý dạng index **có mà dùng không được**
-   trên `AL Bom Set` / `AL Accessory Set`.
+   trên `AL BOM` / `AL Accessory Set`.
 2. **Field engine không inject thì ra 0**, kể cả khi validate đã cho qua nhờ superset
    (`FORMULA_FIELDS` ∪ `ENGINE_SYNTHETIC_FIELDS` ∪ row literal đang bật).
 
@@ -901,7 +901,7 @@ Thêm hai điểm:
 | **Record cấu hình** | `AL Variable Library` (nhóm `Row Literals`) có dòng `var_name = unit_price`, `var_type = Float`, `is_active = 1` |
 | **Field quyết định** | `var_name` (tên biến), `is_active` (dòng) |
 | **Điều kiện lọc** | Dòng phải `is_active`; gợi ý chỉ hiện khi rule của profile Include `row_literal` (hoặc `only_fields` cho phép field đang sửa) |
-| **Giá trị lúc gợi ý** | Adapter đọc field cùng tên trên **dòng hiện tại**. Trên `AL Bom Set`, `AL Bom Item` **không có** field `unit_price` ⇒ `—`. Trên `AL Accessory Set`, `AL Accessory Item` **có** `unit_price` ⇒ hiện đúng số |
+| **Giá trị lúc gợi ý** | Adapter đọc field cùng tên trên **dòng hiện tại**. Trên `AL BOM`, `AL Bom Item` **không có** field `unit_price` ⇒ `—`. Trên `AL Accessory Set`, `AL Accessory Item` **có** `unit_price` ⇒ hiện đúng số |
 | **Giá trị lúc runtime** | `row_literals[slug]["unit_price"]` từ B2: `Item Price` theo `price_base_item`/`item_code` + composite key (màu/độ dày/xuất xứ/bề mặt). Dòng phụ kiện có `unit_price > 0` thì **ghi đè** |
 | **Vì sao lệch** | Gợi ý `—` vì doc nháp chưa có giá; runtime phụ thuộc bảng giá, tiền tệ, hiệu lực, và `price_base_item` có khai hay không |
 | **Bẫy** | Thêm dòng `unit_price` mới vào Settings ⛔ không đổi runtime — B3 đã inject `unit_price` theo danh sách cứng |
@@ -928,7 +928,7 @@ Thêm hai điểm:
 |---|---|
 | **Record cấu hình** | `AL Variable Profile.cross_row`: `table_field = items`, `id_field = slug`, `label_field = line_name`, `fields = ["width","height","qty","glass_thick","glass_type","unit_price","line_total"]`, `include_index_form = 1` |
 | **Field quyết định** | `table_field`, `id_field`, `fields`, `enabled` |
-| **Điều kiện lọc** | Profile phải được gán cho `AL Bom Set`; dòng `cross_row.enabled`; rule Exclude `slug_reference` có thể loại cả bảng |
+| **Điều kiện lọc** | Profile phải được gán cho `AL BOM`; dòng `cross_row.enabled`; rule Exclude `slug_reference` có thể loại cả bảng |
 | **Giá trị lúc gợi ý** | **Không có giá trị** — reference chỉ có `name`, `label`, `insert`. Nhãn: "Chiều rộng — kính trên" |
 | **Giá trị lúc runtime** | B3 đổi thành `kinh_tren__width`; FormulaEngine tính theo DAG (dòng `kinh_tren` phải có công thức `width`, nếu không thì nhận default `0`), rồi dùng giá trị |
 | **Vì sao lệch** | Gợi ý chỉ là **tên**, không phải số. Sai slug / sai field / dòng bị tắt lúc publish ⇒ `0` |
@@ -947,7 +947,7 @@ Thêm hai điểm:
 | `W_mm`, `H_mm`, `n_panel`, `TONG_M2` | `common_var` | `AL Variable Library` (`is_input=1`) + `Quotation Item.al_bom_vars` | B1 1.5 (user nhập) |
 | `unit_price`, `total_thick_mm`, `glass_thick`, `glass_type`, `calc_pattern` | `row_literal` | `AL Variable Library` (nhóm `Row Literals`) + B2 (giá trị) | B3 inject `{slug}__*` |
 | `weight_per_unit` | `row_literal` | `Item.weight_per_unit` | B2 batch #1 → B3 |
-| `{slug}__width`, `__height`, `__qty` | field công thức của dòng | `AL Bom Set.items[].width/height/qty` | B3 → B4 |
+| `{slug}__width`, `__height`, `__qty` | field công thức của dòng | `AL BOM.items[].width/height/qty` | B3 → B4 |
 | `{slug}__unit_qty`, `__total_qty`, `__line_total` | synthetic engine | hợp đồng engine, ⛔ không phải cấu hình | B3 → B4 |
 | `items.<slug>.<field>` | `slug_reference` | `AL Variable Profile.cross_row` | B3 (`_normalize_items_ref`) → B4 |
 | `{slug}__{biến phụ}` | `input_vars` của pattern | `AL Quantity Calc Method.input_vars` + `AL Bom Item.input_vars` | B3 → B4 |

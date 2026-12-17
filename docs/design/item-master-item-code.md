@@ -2,7 +2,7 @@
 title: "Item làm master data — Mã sản phẩm (AL BOM / Bom Set / Accessory Set)"
 contexts:
   - "Form/AL BOM"
-  - "Form/AL Bom Set"
+  - "Form/AL BOM"
   - "Form/AL Accessory Set"
 tags: [khac]
 doc_type: design
@@ -23,9 +23,9 @@ doc_type: design
    tạo trong `setup/seed_demo_data.py` `_item_groups()`. Chỉ tạo group, KHÔNG seed
    Item sản phẩm mới (job khác). **Giữ tên code `SAN_PHAM`** (Owner chốt) — nhất
    quán với NHOM_PROFILE/NHOM_XINGFA/KINH, tên tiếng Việt trong description.
-3. **Bom identity:** `item_code + brand + profile_system`. AL Bom Set vốn đã có
+3. **Bom identity:** `item_code + brand + profile_system`. AL BOM vốn đã có
    `brand` + `profile_system` → chỉ thêm `item_code` cho đủ bộ.
-4. **AL Bom Set + AL Accessory Set:** thêm field `item_code` (Link → Item, label
+4. **AL BOM + AL Accessory Set:** thêm field `item_code` (Link → Item, label
    "Mã sản phẩm", get_query lọc `SAN_PHAM` + group con).
 5. **Filter "Mã sản phẩm" = PA B** (Owner chốt 2026-08-23): server-side
    whitelisted method `alumglass.api.product_item_query` trả Item thuộc
@@ -36,7 +36,7 @@ doc_type: design
 | DocType | Field | Thay đổi |
 |---|---|---|
 | AL BOM | `representative_item` | Label "Representative Item" → **"Mã sản phẩm"** (giữ fieldname, giữ reqd). Description cập nhật. |
-| AL Bom Set | `item_code` | **Mới** — Link → Item, label "Mã sản phẩm", in_list_view, sau `set_name`. |
+| AL BOM | `item_code` | **Mới** — Link → Item, label "Mã sản phẩm", in_list_view, sau `set_name`. |
 | AL Accessory Set | `item_code` | **Mới** — Link → Item, label "Mã sản phẩm", in_list_view, sau `set_name`. |
 | Item Group | `SAN_PHAM` | **Mới** — parent "All Item Groups", is_group=1, description "Sản phẩm hoàn chỉnh…". |
 
@@ -51,7 +51,7 @@ doc_type: design
   fieldname này) → không thể persist `get_query` trong file doctype JSON.
 - → Đặt `frm.set_query("representative_item"/"item_code", ...)` trả
   `{query: "alumglass.api.product_item_query"}` trong `al_bom.js` /
-  `al_bom_set.js` / `al_accessory_set.js`. Method này follow đúng contract
+  `al_bom.js` / `al_accessory_set.js`. Method này follow đúng contract
   `erpnext.controllers.queries.item_query` (whitelisted + validate_and_sanitize_search_inputs,
   nhận `(doctype, txt, searchfield, start, page_len, filters, as_dict)`) nên hoạt
   động với `frappe.desk.search.search_widget`.
@@ -91,5 +91,5 @@ giữ code `SAN_PHAM`** — không đổi tên.
 - `alumglass/setup/seed_demo_data.py` — `_item_groups()` thêm group SAN_PHAM
 - `alumglass/alumglass/api/__init__.py` — `product_item_query` (server-side query method)
 - `alumglass/al_bom_engine/doctype/al_bom/al_bom.json` + `al_bom.js`
-- `alumglass/al_bom_engine/doctype/al_bom_set/al_bom_set.json` + `al_bom_set.js`
+- `alumglass/al_bom_engine/doctype/al_bom/al_bom.json` + `al_bom.js`
 - `alumglass/al_bom_engine/doctype/al_accessory_set/al_accessory_set.json` + `al_accessory_set.js`

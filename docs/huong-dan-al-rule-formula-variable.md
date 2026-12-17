@@ -101,7 +101,7 @@ công thức và gợi ý biến, và dùng tuỳ chọn khung soạn nào. Thê
 
 | Ô trên màn hình | Ý nghĩa | Ví dụ |
 | --- | --- | --- |
-| **Bảng dữ liệu** | Bảng dữ liệu chứa ô công thức. | `AL Bom Set` |
+| **Bảng dữ liệu** | Bảng dữ liệu chứa ô công thức. | `AL BOM` |
 | **Bảng con** | Tên bảng con nếu ô công thức nằm trên dòng bảng con; để trống nếu ô nằm trên chính bảng dữ liệu. | để trống cho `AL Alert Config` |
 | **Tên ô dữ liệu** | Ô chọn, danh sách nạp động theo bảng dữ liệu/bảng con — **không gõ tay**. Chỉ mời các ô chứa được chuỗi công thức. | `width`, `calc_formula` |
 | **Tuỳ chọn khung soạn công thức** | Bảng đầy đủ các tuỳ chọn của khung soạn; tích **Bật?** cho tuỳ chọn muốn dùng, nhập **Giá trị** nếu tuỳ chọn có tham số. | bật `Chiều cao khung công thức` = `70px` |
@@ -270,7 +270,7 @@ nhôm = bảng Biến hệ thống của hệ nhôm**; **tỷ lệ loại sản 
 
 - Các tuỳ chọn `show_sidebar`, `show_panel`, `read_only` thuộc hộp thoại toàn màn hình (không đi qua
   đường gắn editor vào field) nên không có trong bảng này.
-- Ví dụ giá trị nhập ở ô **Bảng con**: `items` (tên field bảng con trên `AL Bom Set`); ô nằm trên chính doctype thì để trống (vd `AL Alert Config`).
+- Ví dụ giá trị nhập ở ô **Bảng con**: `items` (tên field bảng con trên `AL BOM`); ô nằm trên chính doctype thì để trống (vd `AL Alert Config`).
 - Form gọi API `get_formula_field_options(target_doctype, child_table)` để nạp danh sách
   `fieldname` hợp lệ từ metadata của đúng doctype/bảng con; server kiểm lại bằng cùng danh sách
   khi Lưu. Chọn sai bảng con/doctype ⇒ câu lỗi tiếng Việt rõ, client hiện thông báo và để danh

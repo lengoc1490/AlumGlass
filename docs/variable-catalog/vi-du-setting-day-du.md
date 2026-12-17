@@ -33,7 +33,7 @@ biến, ⛔ không đổi giá trị tính, ⛔ không chặn lưu công thức 
 3. Toàn bộ lựa chọn của một rule
 4. Ví dụ 1 — `AL Cost Template`: chỉ hiện thứ dùng được
 5. Ví dụ 2 — `AL Accessory Set`: đủ 8 nguồn + cross-row
-6. Ví dụ 3 — `AL Bom Set`: cross-row thay cho row literal trần
+6. Ví dụ 3 — `AL BOM`: cross-row thay cho row literal trần
 7. Tắt hiển thị và chỉ hiện một số biến
 8. Mười hiểu nhầm hay gặp
 9. Cách kiểm sau khi setting
@@ -252,7 +252,7 @@ Cross-row của profile:
 
 ---
 
-## 6. Ví dụ 3 — `AL Bom Set`: cross-row thay cho row literal trần
+## 6. Ví dụ 3 — `AL BOM`: cross-row thay cho row literal trần
 
 Profile `P_BOM_DEFAULT` (patch `seed_bom_profile`) — `default_action = EXCLUDE_ALL`.
 

@@ -19,7 +19,7 @@
 | Bước | Trạng thái | Đã làm gì (chỗ đọc) | Kiểm chứng đã có | Còn thiếu |
 |---|---|---|---|---|
 | **B1** | ✅ xong | Engine đọc `AL Formula Field` là nguồn duy nhất; danh sách riêng của bộ chỉ còn tương thích + cảnh báo (`engine/bom_orchestrator.py` `_resolve_formula_fieldnames`, `api/formula_registry.get_formula_fieldnames`) | `standalone_tests/test_formula_field_registry.py` **14/14** | Đối chứng dương + 2 mốc giá **trên site** |
-| **B3b** | ✅ xong | Patch `patches/v1_0/user_vars_in_default_profiles.py`: mở nguồn `variable_library_user` cho 3 hồ sơ seed + cấp Custom DocPerm `AL BOM Manager` trên `Formula Global Variable` (khai một nguồn `setup/install_roles.py::CONSTANT_PERMISSIONS`) | `alumglass/tests/test_user_vars_in_default_profiles.py` **10/10** | Xác nhận trên form (migrate + mở `AL Bom Set`) |
+| **B3b** | ✅ xong | Patch `patches/v1_0/user_vars_in_default_profiles.py`: mở nguồn `variable_library_user` cho 3 hồ sơ seed + cấp Custom DocPerm `AL BOM Manager` trên `Formula Global Variable` (khai một nguồn `setup/install_roles.py::CONSTANT_PERMISSIONS`) | `alumglass/tests/test_user_vars_in_default_profiles.py` **10/10** | Xác nhận trên form (migrate + mở `AL BOM`) |
 | **B2** | 🟡 code xong | **(2026-11-27, yêu cầu Owner)** gộp `category` vào `group_label` — một nhóm DUY NHẤT, ô Nhóm hiển thị thành Select; patch `v1_0.unify_variable_group`; 4 field vào `AL Variable Library`; 2 field sang `AL Variable Profile`; patch `patches/v1_0/merge_variable_settings_into_library.py`; **một chỗ đọc** `variable_sources/catalog_rows.py` (chia 3 loại rời nhau); bảng Settings **đã XOÁ HẲN** (patch `v1_0.drop_variable_settings_tables`: cổng chặn + sao lưu JSON + DROP 3 bảng) | patch **9/9** · catalog_rows **9/9** · `test_drop_variable_settings_tables.py` **10/10** · 2 test cross-row đỏ sẵn đã vá (**7/7**, **9/9**) | **Đối chiếu tập tên biến trước/sau migrate + 2 mốc giá trên site** (điều kiện nghiệm thu) |
 | **B0** | ⛔ chưa chạy | — | — | Site test + người chạy `bench execute` (chỉ đọc) |
 | **B3c** | ✅ xong (phần form) | Ô **"Dùng ở"** (Toàn đơn / Từng dòng / Người dùng nhập) trên `AL Variable Library`; cờ `is_input`/`category` tự suy; patch điền cho biến cũ; cảnh báo biến theo dòng viết trần trong công thức | `alumglass/tests/test_b3c_usage.py` **9/9** | Phần `available_at` suy từ engine (nếu cần) chưa làm — hiện cảnh báo dựa trên `ROW_RESOLVABLE_VARIABLES` |
@@ -155,7 +155,7 @@ Một nơi có thể vừa định nghĩa vừa dùng; bảng ghi theo **vai ch�
 | B8 | `AL Product Type` (`nc_pct`, `nc_ld_rate`, `profit_margin`) | % nhân công / lợi nhuận theo loại sản phẩm | qua biến hệ `NC_SX_PCT`… | **Nhà giá bị bỏ sót ở bản 1** |
 | B9 | `AL Material Category` (`default_calc_pattern`, `default_cost_bucket`, `default_scrap_pct`) | mặc định theo nhóm vật tư | engine B2/B3 | **Nhà giá bị bỏ sót** |
 | B10 | `AL Cost Bucket` (`source_type`, `source_config` JSON, `depends_on` JSON) | nhóm chi phí lấy từ đâu | `bom_orchestrator:4303` | **Nhà giá bị bỏ sót**; JSON thô, không có UI kiểm |
-| B11 | `AL Bom Set.formula_fieldnames` (JSON 6 tên) | field nào engine đánh giá là công thức | `bom_orchestrator:1712` | Trùng B12 + `DEFAULT_FORMULA_FIELDS` (P1) |
+| B11 | `AL BOM.formula_fieldnames` (JSON 6 tên) | field nào engine đánh giá là công thức | `bom_orchestrator:1712` | Trùng B12 + `DEFAULT_FORMULA_FIELDS` (P1) |
 | B12 | `AL Formula Field` (11 bản ghi seed) | cùng việc với B11 nhưng cho editor JS | `api/formula_registry.py`, `formula_setup.js` | Nguồn đúng — nhưng engine **không** đọc |
 | B13 | `AL Color Standard.price_multiplier` + `AL Variable Dimension Mapping.price_multiplier` | nhân giá theo màu / theo chiều giá | `bom_orchestrator:2374-2394` | **Hai nhà giá bị bỏ sót**; thứ tự thắng **có trong mã** (`linked_mult` thắng `map_mult`) nhưng **chưa có tài liệu** |
 
@@ -168,10 +168,10 @@ trên 14 DocType; **11 field thật sự ảnh hưởng giá**, nằm trên **6 
 
 | # | Nơi | Vai |
 |---|---|---|
-| C1 | `AL Bom Set` + `AL Bom Item` | chọn biến, công thức, quy tắc, nhóm chi phí |
+| C1 | `AL BOM` + `AL Bom Item` | chọn biến, công thức, quy tắc, nhóm chi phí |
 | C2 | `AL Accessory Set` + `AL Accessory Item` | như trên cho phụ kiện |
 | C3 | `AL Cost Template` + `AL Cost Template Item` | chuỗi 14 dòng chi phí |
-| C4 | `AL Bom Set.variable_set` / `AL Accessory Set.variable_set` | bộ biến của sản phẩm |
+| C4 | `AL BOM.variable_set` / `AL Accessory Set.variable_set` | bộ biến của sản phẩm |
 | C5 | `variable_profile` trên 4 DocType | bộ lọc danh sách biến trong autocomplete |
 | C6 | `AL BOM` (`bom_set` reqd, `default_cost_template` reqd) + `AL BOM Version` | **nối các mảnh; bắt buộc để bán được — bản 1 bỏ sót** |
 
@@ -188,7 +188,7 @@ trên 14 DocType; **11 field thật sự ảnh hưởng giá**, nằm trên **6 
 
 | Nhóm | DocType | Hôm nay | Sau |
 |---|---|---|---|
-| 10 bề mặt của bản 1 | `AL Variable Library`, `Formula Global Variable`, `AL Variable Set`, `AL Rule`, `AL Quantity Calc Method`, `AL Bom Set`, `AL Accessory Set`, `AL Cost Template`, `AL Formula Field`, `AL Variable Profile` | 10 | 10 |
+| 10 bề mặt của bản 1 | `AL Variable Library`, `Formula Global Variable`, `AL Variable Set`, `AL Rule`, `AL Quantity Calc Method`, `AL BOM`, `AL Accessory Set`, `AL Cost Template`, `AL Formula Field`, `AL Variable Profile` | 10 | 10 |
 | 6 nhà giá bị bỏ sót | `AL Product Type`, `AL Profile System`, `AL Material Category`, `AL Cost Bucket`, `AL Color Standard`, `AL Variable Dimension Mapping` | 6 | 6 |
 | Bị bỏ / không còn lối vào | `AL Variable Settings` (R3 bỏ), `Formula Variable Binding` (FB sinh tự động, không khai tay), `Formula Set` (FB, không còn field trỏ sau R5) | 3 | 0 |
 | **Cộng** | | **19** | **16** |
@@ -230,7 +230,7 @@ nghiệp vụ do `install_roles.py` cấp bằng Custom DocPerm).
 | 3 | `AL Variable Set` (+Item) | BOM Manager | **PHẢI TÁCH** | Quan hệ nhiều-nhiều; mỗi bộ một `default_value`/`is_required` riêng (`default_value` là **override có chủ đích**). Gộp = mỗi biến chỉ còn 1 mặc định toàn hệ | mỗi nhóm sản phẩm |
 | 4 | `AL Rule` (+2 bảng con) | BOM Manager | **PHẢI TÁCH** | 3 loại + **2 bảng con** + `AL Rule Version` + cổng chặn trùng mã + cổng `result_type`; 4 nơi đọc. Gộp = mất bảng dòng + version | khi ngưỡng đổi |
 | 5 | `AL Quantity Calc Method` | Technical Admin | **PHẢI TÁCH** | Là **thuật toán**, tái dùng nhiều dòng/nhiều bộ; không phải thuộc tính của một biến. Gộp = nhân bản thuật toán theo từng biến | 1 lần/hệ |
-| 6 | `AL Bom Set` (+Item) | BOM Manager | **PHẢI TÁCH** | 14–24 dòng × 39 field dữ liệu; engine đọc từng dòng; `AL BOM Version` snapshot **mọi** field theo meta (`_get_bom_item_data_fields`) | mỗi sản phẩm |
+| 6 | `AL BOM` (+Item) | BOM Manager | **PHẢI TÁCH** | 14–24 dòng × 39 field dữ liệu; engine đọc từng dòng; `AL BOM Version` snapshot **mọi** field theo meta (`_get_bom_item_data_fields`) | mỗi sản phẩm |
 | 7 | `AL Accessory Set` (+Item) | BOM Manager | **PHẢI TÁCH** | Được tái dùng chéo nhiều Bom Set qua `default_accessory_set` | mỗi sản phẩm |
 | 8 | `AL Cost Template` (+Item) | BOM Manager | **PHẢI TÁCH** | 14 dòng giá, dùng chung nhiều BOM (`CT-01-STANDARD` cho 2C và 4C), snapshot theo version | 1 lần/hệ |
 | 9 | `AL Formula Field` | BOM Manager (⚠ nên là kỹ thuật) | **PHẢI TÁCH** | Metadata `(doctype, child_table, fieldname)` — JSON DocType không thể biết "field nào là công thức"; editor JS đọc qua `api/formula_registry.py` | 1 lần/hệ |
@@ -245,7 +245,7 @@ Việc giảm công sức **phải** làm bằng UI điều phối (§4.3 Đ1–
 
 ### P1 — Ba danh sách cùng trả lời "field nào là field công thức"
 
-`AL Formula Field` (11 bản ghi) cho **editor**; `AL Bom Set.formula_fieldnames` (JSON 6 tên) cho
+`AL Formula Field` (11 bản ghi) cho **editor**; `AL BOM.formula_fieldnames` (JSON 6 tên) cho
 **engine**; `DEFAULT_FORMULA_FIELDS` (6 tên, `bom_orchestrator.py:439`) là dự phòng cứng.
 `panel_count_formula` / `qty_per_panel_formula` **không có trong cả ba** ⇒ khai xong engine
 **không bao giờ tính**, không cảnh báo. Đây là kiểu hỏng im lặng nặng nhất: *nhập liệu thành công,
@@ -339,7 +339,7 @@ stats  : {'excluded_by_rules': 1}
 Sau khi thêm rule Include variable_library_user: ['W_mm','NC_SX_PCT','n_panel']
 ```
 
-⇒ Tạo biến trong `AL Variable Library` xong, mở `AL Bom Set` **không thấy biến**; muốn thấy phải
+⇒ Tạo biến trong `AL Variable Library` xong, mở `AL BOM` **không thấy biến**; muốn thấy phải
 thêm vào `AL Variable Set` của từng bộ ⇒ **2 màn, 2 nơi khai**, phá vỡ lời hứa "1 bản ghi".
 
 ### P10 — **MỚI:** biến theo dòng chưa có bộ nạp giá trị chung
@@ -354,7 +354,7 @@ cột đó (cho biến hệ). Cần **một bộ nạp tương tự cho biến t
 
 ### P11 — **MỚI:** R4 + R6 biến hai trường tuỳ chọn thành **bắt buộc**
 
-Hôm nay `AL Bom Set.profile_system` và `.product_type` **không reqd**; để trống vẫn ra giá (nhờ
+Hôm nay `AL BOM.profile_system` và `.product_type` **không reqd**; để trống vẫn ra giá (nhờ
 `Library.default_value` 8/12/16 + fallback `AL Rule` CONSTANT 48). Sau R4 (xoá `default_value` của
 biến hệ) + R6 (chặn khi thiếu nguồn), hai trường này **thành bắt buộc trên thực tế**.
 ⇒ Đây là **thêm việc cho người dùng**, ngược mục tiêu. Cách xử: **điền dữ liệu về đúng nhà trước**
@@ -390,7 +390,7 @@ thì **không tính được** — kèm câu cảnh báo nêu tên trường và
 | **Quy tắc / giá trị tính** | `AL Rule` | ngưỡng / tra bảng / hằng số | alumglass (bọc thành source type FB — F7) |
 | | `AL Quantity Calc Method` | 14 pattern + `calc_expr` (Đ5) | alumglass |
 | **Giá trị theo danh mục** | `AL Product Type` · `AL Profile System` · `AL Material Category` · `AL Cost Bucket` · `AL Color Standard` · `AL Variable Dimension Mapping` | % nhân công/lợi nhuận, khe hở, hao hụt, nhóm chi phí, hệ số giá | alumglass |
-| **Nơi dùng** | `AL Bom Set`(+item) · `AL Accessory Set`(+item) · `AL Cost Template`(+item) · `AL BOM`(+version) | công thức + tham chiếu; **không** khai lại biến | alumglass |
+| **Nơi dùng** | `AL BOM`(+item) · `AL Accessory Set`(+item) · `AL Cost Template`(+item) · `AL BOM`(+version) | công thức + tham chiếu; **không** khai lại biến | alumglass |
 | **Bộ lọc hiển thị** | `AL Variable Profile` | biến nào hiện trong autocomplete; **không** chứa giá trị | alumglass |
 
 ### 4.3 Năm thay đổi ưu tiên UI điều phối (Đ1–Đ5)
@@ -399,7 +399,7 @@ thì **không tính được** — kèm câu cảnh báo nêu tên trường và
 
 #### Đ1 — Màn "Cấu hình sản phẩm" (Page, ⛔ **không** DocType mới, ⛔ không chứa bản sao dữ liệu)
 
-Một trang tổng hợp cho một sản phẩm: `AL BOM` + `AL Bom Set` + `AL Accessory Set` + `AL Variable Set`
+Một trang tổng hợp cho một sản phẩm: `AL BOM` + `AL BOM` + `AL Accessory Set` + `AL Variable Set`
 + `AL Cost Template` + `AL Variable Profile` + các `AL Rule` đang dùng. **Chỉ đọc**, mỗi khối có nút
 "Sửa" mở đúng form. Khối nào đọc lỗi thì **hiện "không đọc được khối X"**, ⛔ im lặng.
 
@@ -512,7 +512,7 @@ Thêm `calc_expr` (cú pháp FB) là nguồn duy nhất; `calc_formula` (hiển 
 | `formula_validate.ALUMGLASS_CUSTOM_FUNCS` + `_engine_safe_funcs` | **GỘP còn 1 bảng callable**; danh sách hàm đọc từ FB `get_allowed_funcs()` (F8) | FB settings | engine, api, JS | 3 hàm nghiệp vụ vẫn là mã | Không đổi | — |
 | `api::get_formula_context` đường legacy 10 khối | **GỘP** (F5) | FB `get_suggestions` + adapter alumglass | autocomplete | — | Danh sách gợi ý **gọn hơn**, không trùng | Giữ legacy sau cờ tới hết B4 |
 | `AL Formula Field` | **GIỮ — nhà duy nhất "field nào là công thức"**; thêm `compute_order` | — | editor + engine | — | Không đổi | — |
-| `AL Bom Set.formula_fieldnames` | **BỎ field** | `AL Formula Field` | `bom_orchestrator:1712` | Patch đọc giá trị, so với `AL Formula Field`; lệch ⇒ **throw nêu danh sách** | Ô JSON biến mất khỏi form | Bỏ khỏi JSON là revert được |
+| `AL BOM.formula_fieldnames` | **BỎ field** | `AL Formula Field` | `bom_orchestrator:1712` | Patch đọc giá trị, so với `AL Formula Field`; lệch ⇒ **throw nêu danh sách** | Ô JSON biến mất khỏi form | Bỏ khỏi JSON là revert được |
 | `DEFAULT_FORMULA_FIELDS` + `PATTERN_FORMULAS` | **GIỮ làm lưới an toàn nhưng phải KÊU** | log + warning `dung_luoi_cu:<mã>` | engine | — | Có cảnh báo khi rơi lưới (trước đây im) | — |
 | 5 ô chết trên `AL Bom Item` + `AL Color Standard.surcharge_rule` | **BỎ cả 6 (R5)** — **lý do: dọn dữ liệu**, ⛔ không phải giảm nhiễu form (5/6 đã ẩn) | — | 0 nơi đọc | Patch **đếm** bản ghi có giá trị ≠ rỗng rồi mới gỡ; ⛔ DROP cột | **Chỉ 1 ô** biến mất khỏi màn hình (`surcharge_rule`) | Cột còn; hoàn lại JSON |
 | `Formula Set` (app FB) | **KHÔNG đụng** — chỉ bỏ **field trỏ** `AL Bom Item.formula_set` (R5) | — | 0 nơi đọc | — | Ô "Formula Set" trên dòng BOM biến mất (đang `hidden=1`) | Hoàn lại field trong JSON alumglass |
@@ -548,7 +548,7 @@ Thêm `calc_expr` (cú pháp FB) là nguồn duy nhất; `calc_formula` (hiển 
 | **B1** ✅ 2026-11-27 | 1 | Engine đọc `AL Formula Field` thay `formula_fieldnames` + `DEFAULT_FORMULA_FIELDS`; danh sách riêng của bộ **không đổi số tiền** (được ưu tiên + cảnh báo `formula_fields_legacy_list:<bộ>`), registry thiếu field thì cảnh báo ⛔ tự thêm | Test thuần `standalone_tests/test_formula_field_registry.py` **14/14** (3 đối chứng âm); còn **2 mốc giá + đối chứng dương trên site** | Lệch trên site ⇒ dừng, in danh sách |
 | **B2** 🟡 code xong 2026-11-27 | 2–3 | **R3:** 4 field vào Library (`is_input`, `group_label`, `sort_order`, `is_active`); patch `v1_0.merge_variable_settings_into_library` chép **dữ liệu thật** (không cứng 19) + `default_profile`→`is_default`, `preview_doctype`→profile; **một chỗ đọc** `variable_sources/catalog_rows.py` (chia 3 loại RỜI NHAU: common=`is_input`, row=`category=Row Literals`, user=phần còn lại); Settings **đã bị XOÁ HẲN** (patch `v1_0.drop_variable_settings_tables`: cổng chặn + sao lưu JSON + DROP 3 bảng) | Test thuần: patch **9/9**, catalog_rows **9/9**, drop **10/10**; **CHƯA đo trên site** — còn phải đối chiếu tập tên autocomplete trước/sau + 2 mốc giá | Trên site: mất biến ⇒ dừng, in danh sách thiếu |
 | **B3a** 🟡 2026-11-27 | 2 | **Bộ nạp generic cho biến theo dòng** (`engine/row_literal_loader.py`): điền tên còn thiếu theo `source_doctype`+`source_field`, bơm vào context; giữ 17 literal lõi làm gốc (⛔ ghi đè) | Thêm 1 biến dòng khai Library (nguồn `AL Bom Item`/`AL Glass Master`/`AL Material Category`/`Item`/`Item Price`) ⇒ engine có giá trị, không sửa `.py`; test 6/6 | Bỏ 6 danh sách cứng ⇒ cần site đối chiếu số (chưa làm) |
-| **B3b** ✅ 2026-11-27 | 1 | **Đ3:** patch hồ sơ (`variable_library_user` cho 3 hồ sơ seed; `row_literal` **hoãn** — xem §4.3 Đ3) + Custom DocPerm FGV. Code: `patches/v1_0/user_vars_in_default_profiles.py`; quyền khai 1 nguồn ở `setup/install_roles.py::CONSTANT_PERMISSIONS` | Biến mới tạo trong Library ⇒ **hiện ngay** trong ô công thức của `AL Bom Set`; BOM Manager sửa được `VAT_RATE`. Test: `alumglass/tests/test_user_vars_in_default_profiles.py` (10/10) | Còn phải thêm vào Variable Set ⇒ **chưa đạt Đ3 trọn vẹn** (đúng như dự kiến); phần còn lại ở B2/B3a/B3c |
+| **B3b** ✅ 2026-11-27 | 1 | **Đ3:** patch hồ sơ (`variable_library_user` cho 3 hồ sơ seed; `row_literal` **hoãn** — xem §4.3 Đ3) + Custom DocPerm FGV. Code: `patches/v1_0/user_vars_in_default_profiles.py`; quyền khai 1 nguồn ở `setup/install_roles.py::CONSTANT_PERMISSIONS` | Biến mới tạo trong Library ⇒ **hiện ngay** trong ô công thức của `AL BOM`; BOM Manager sửa được `VAT_RATE`. Test: `alumglass/tests/test_user_vars_in_default_profiles.py` (10/10) | Còn phải thêm vào Variable Set ⇒ **chưa đạt Đ3 trọn vẹn** (đúng như dự kiến); phần còn lại ở B2/B3a/B3c |
 | **B3c** ✅ 2026-11-27 | 2 | **Đ4:** ô **"Dùng ở"** nhãn Việt duy nhất; `is_input`/`category` tự suy (patch điền biến cũ); cảnh báo biến theo dòng dùng trần (`bien_chua_co_o_buoc` trong thông báo lỗi engine + cảnh báo khi lưu Bom Set) | Test 9/9; form không còn cờ kỹ thuật phải khai tay | `available_at` suy từ engine chưa làm — hiện dùng danh sách `ROW_RESOLVABLE_VARIABLES` |
 | **B4** | 1–2 | **FB-first:** `sync_catalog_bindings` ghi FVB qua API FB (read-only); bỏ đường legacy 10 khối, 4 nhóm lấy từ `get_suggestions` | Sửa `VAT_RATE` 1 nơi ⇒ giá đổi sau TTL; tập tên autocomplete **không đổi**; 2 mốc giá khớp | FVB của app khác bị ảnh hưởng ⇒ dừng; buộc sửa FB ⇒ **báo Owner** |
 | **B4b** | 0,5 | Bỏ **phần trùng** của `system_variable_resolver` (giữ resolver + `system_variables` làm lớp sau FB) | Tập biến hệ resolve trước/sau **bằng nhau**; 2 mốc giá khớp | Lệch 1 biến ⇒ dừng |

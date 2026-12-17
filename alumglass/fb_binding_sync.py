@@ -11,8 +11,8 @@ Phạm vi (giữ đúng như patch D3):
   1. Hằng số toàn cục — `Formula Global Variable` (is_active, value_source =
      CONSTANT, kiểu số) → FVB `source_type="constant"`, `is_global=1`.
   2. Biến hệ — `AL Variable Library` (is_system=1) có `source_doctype` +
-     `source_field` **thuộc 2 nguồn có đường link trên AL Bom Set** → FVB
-     `source_type="linked_doctype_field"`, `applies_to_doctype="AL Bom Set"`.
+     `source_field` **thuộc 2 nguồn có đường link trên AL BOM** → FVB
+     `source_type="linked_doctype_field"`, `applies_to_doctype="AL BOM"`.
 
 Biến theo hệ nhôm (OFFSET_FRAME, OFFSET_GLASS, OFFSET_FIXED, OFFSET_DO_NGANG)
 nay lấy giá trị từ bảng con `AL Profile System.system_variables` — `source_field`
@@ -30,7 +30,7 @@ R2: chỉ ĐỌC/ghi DocType của FB qua document API thường — ⛔ sửa m
 
 import frappe
 
-# Nguồn resolve hợp lệ cho system var ở scope AL Bom Set.
+# Nguồn resolve hợp lệ cho system var ở scope AL BOM.
 LINK_BY_SOURCE_DOCTYPE = {
     "AL Profile System": "profile_system",
     "AL Product Type": "product_type",
@@ -147,7 +147,7 @@ def plan():
                 "target_doctype": source_doctype,
                 "target_field": source_field,
             },
-            "applies_to_doctype": "AL Bom Set",
+            "applies_to_doctype": "AL BOM",
             "data_type": DTYPE_MAP.get(sv.get("var_type") or "Float", "Float"),
             "default_value": sv.get("default_value"),
             "is_global": 0,

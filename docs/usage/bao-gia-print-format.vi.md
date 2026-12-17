@@ -1,51 +1,70 @@
 ---
-title: "In báo giá AlumGlass (Print Format)"
+title: "In báo giá & báo cáo vật tư AlumGlass (Print Format)"
 contexts:
   - "print-format/Báo giá AlumGlass"
+  - "print-format/Tổng hợp chi tiết vật tư AlumGlass"
+  - "print-format/Phân tích nhóm chi phí AlumGlass"
+  - "print-format/Tổng hợp nhôm AlumGlass"
+  - "print-format/Tổng hợp kính AlumGlass"
+  - "print-format/Tổng hợp phụ kiện AlumGlass"
 tags: [sales-crm]
 doc_type: print_format
 ---
 
-# In báo giá AlumGlass
+# In báo giá & báo cáo vật tư AlumGlass
 
 > Quy tắc "khi nào số được ghi vào báo giá", "in khi còn số chưa lưu thì hỏi gì":
 > xem tệp chuẩn `docs/usage/tinh-gia-bao-gia.vi.md`.
+>
+> Trang **Tính giá & lập báo giá** (`/app/pricing-center`) có cùng 6 báo cáo
+> xem trước / in / xuất PDF trực tiếp: xem `docs/usage/pricing-center-bao-cao.vi.md`.
 
-## Mô tả
+## Sáu mẫu in cho Quotation
 
-Print Format **"Báo giá AlumGlass"** dùng để in/export báo giá từ **Quotation**
-ra PDF. Bản in **không tính lại giá** — nó in **số đang có trên dòng** của báo giá.
+Từ đợt 2026-12-17, bộ in của AlumGlass gồm 6 Print Format (đều đọc **dữ liệu đã
+tính và lưu** trên Quotation — **không tính lại giá**):
+
+| Print Format | Dùng để in |
+|---|---|
+| **Báo giá AlumGlass** | Bản in báo giá gửi khách hàng: đầu trang ALUMGLASS / BÁO GIÁ, kính gửi, công trình, địa chỉ; bảng STT / Ảnh / Mã SP KH / Mã SP / Diễn giải / Kích thước / SL / ĐVT / Đơn giá / Thành tiền; cộng tiền hàng, thuế VAT, tổng thanh toán; điều khoản, ghi chú, chữ ký. |
+| **Tổng hợp chi tiết vật tư AlumGlass** | Vật tư toàn báo giá gom theo nhóm (nhôm, kính, phụ kiện, vật tư phụ), cộng nhóm và tổng cộng. |
+| **Phân tích nhóm chi phí AlumGlass** | Ma trận chi phí (pivot ngang) theo từng sản phẩm: vật liệu, nhân công, (máy nếu có dữ liệu), chi phí chung, lợi nhuận, tổng tiền; cột nào không có dữ liệu thật thì ẩn. |
+| **Tổng hợp nhôm AlumGlass** | Danh sách cắt 1D: mỗi dòng là một thanh cần cắt cho một sản phẩm (không gom giữa các sản phẩm) kèm màu, kg/m, khối lượng, nơi cấp, vị trí lắp. |
+| **Tổng hợp kính AlumGlass** | Danh sách cắt kính: rộng/cao, số tấm, màu kính, diện tích, đơn giá, thành tiền. |
+| **Tổng hợp phụ kiện AlumGlass** | Phụ kiện & vật tư phụ gom theo mã vật tư trên toàn báo giá, kèm danh sách sản phẩm sử dụng. |
 
 ## Cách dùng
 
-1. Mở **Quotation** đã có dòng hàng đã tính giá.
+1. Mở **Quotation** đã có dòng hàng tính giá.
 2. **Lưu** báo giá (nếu vừa tính lại giá mà chưa lưu).
-3. Bấm **Menu → Print → Báo giá AlumGlass** (hoặc từ nút Print trên form).
-4. Kiểm tra: từng dòng sản phẩm hiện BOM + version + **Giá chưa VAT** +
-   **Giá có VAT**; phần cuối hiện chi tiết bảng chi phí (từ vật liệu tới giá có
-   VAT) + tổng theo nhóm chi phí + **Tổng cộng toàn báo giá**.
+3. Bấm **Menu → Print** → chọn một trong 6 mẫu trên.
+4. Kiểm tra số liệu rồi in / xuất PDF.
 
 Khi in từ **form báo giá** mà còn số vừa tính chưa lưu, hệ thống mở hộp thoại
 **Lưu rồi in** / **Huỷ** — để bản in chắc chắn khớp số trên màn hình.
 
 ## Dữ liệu nguồn
 
-Template đọc thẳng số trên dòng hàng của báo giá (không tính lại):
+Cả 6 mẫu dùng chung bộ dựng HTML ở `alumglass/api/pricing_reports.py`, đọc lại
+chứng từ đã lưu:
 
 | Hiển thị trên bản in | Lấy từ |
 |---|---|
-| BOM + version đã chốt | dòng hàng của báo giá |
-| Giá chưa VAT / giá có VAT | dòng hàng của báo giá |
-| Bảng chi phí chi tiết (nhóm chi phí, khoản mục) | kết quả tính đã lưu trên dòng hàng |
+| Khách hàng, người liên hệ, công trình, địa chỉ, ghi chú, điều khoản | các trường của Quotation (`contact_display`, `address_display`, `project`, `terms`…) |
+| Bảng sản phẩm, đơn giá, thành tiền, VAT | Quotation Item (`rate`, `amount`, `qty`, `uom`, `description`, `customer_item_code`, `image`) + `total` / `total_taxes_and_charges` / `grand_total` của Quotation |
+| Vật tư, nhôm, kính, phụ kiện, nhóm chi phí | `al_bom_result` (JSON kết quả tính đã chốt) và `al_bom_vars` trên từng dòng hàng |
 
 ## Lưu ý
 
-- Dòng hàng **chưa tính giá** sẽ hiển thị trống — hãy tính giá cho dòng đó trước
-  khi in.
-- BOM lớn tính trong nền: đợi kết quả về dòng rồi mới in; đang tính thì giá chưa có.
+- Dòng hàng **chưa tính giá** không có `al_bom_result` nên các báo cáo vật tư/
+  nhôm/kính/phụ kiện sẽ báo chưa có dữ liệu cho dòng đó — hãy tính giá trước khi in.
+- BOM lớn tính trong nền: đợi kết quả về dòng rồi mới in.
 - **Giới hạn:** hộp thoại hỏi lưu chỉ có khi in **từ form báo giá**. In từ danh
   sách, in hàng loạt, hoặc mở link in trực tiếp **chưa có** lớp hỏi này — hãy
   `Lưu` trước.
-- Template không dùng CSS zoom — tương thích **wkhtmltopdf** lẫn browser
-  preview. Nếu gặp lệch font/size trên wkhtmltopdf → xem trước qua browser
-  preview (memory `eup-dntt-bulk-print-wkhtmltopdf`).
+- Template Jinja chỉ gọi hàm máy chủ (`frappe.call`) để dựng HTML; **không dùng
+  CSS `zoom`** — tương thích **wkhtmltopdf** lẫn browser preview. Nếu gặp lệch
+  font/size trên wkhtmltopdf → xem trước qua browser preview.
+- Bộ Print Format được tạo/cập nhật tự động bởi `alumglass/setup/print_format.py`
+  (hooks `_after_install` / `_after_migrate` đã gọi sẵn) — không cần sửa
+  `hooks.py`; chạy `bench migrate` sau khi cập nhật mã.

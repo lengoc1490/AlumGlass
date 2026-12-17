@@ -43,8 +43,8 @@ STUB = base._STUB
 api = base.api
 
 from alumglass.al_bom_engine import formula_validate as fv  # noqa: E402
-from alumglass.al_bom_engine.doctype.al_bom_set.al_bom_set import (  # noqa: E402
-    ALBomSet,
+from alumglass.al_bom_engine.doctype.al_bom.al_bom import (  # noqa: E402
+    ALBOM,
 )
 from alumglass.al_formula_rules import rule_engine  # noqa: E402
 from alumglass.al_formula_rules import rule_input  # noqa: E402
@@ -146,7 +146,7 @@ def _run_row_warning(rule_row, expr="", row_slug=""):
         "rule_input_row": row_slug,
         "rule_input_expr": expr,
     })
-    doc = ALBomSet()
+    doc = ALBOM()
     doc._data = {"name": "BOM-THU"}
     doc.items = [item]
     MSGPRINTS.clear()

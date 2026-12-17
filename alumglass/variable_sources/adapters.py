@@ -407,8 +407,8 @@ def resolve_variable_set_names(ctx):
     Thứ tự (theo yêu cầu điều phối):
       a. Field Link trên chính doctype trỏ thẳng `AL Variable Set`
          (AL Accessory Set.variable_set rơi đúng vào bước này).
-      b. Không có (a): field Link trỏ `AL Bom Set` → lấy
-         `AL Bom Set.variable_set`.
+      b. Không có (a): field Link trỏ `AL BOM` → lấy
+         `AL BOM.variable_set`.
       c. Không có (b): field `product_type` (Link `AL Product Type`) có giá trị
          → lấy `AL Variable Set` đang dùng khớp product_type.
          Quy tắc cố định khi nhiều bản ghi khớp: `modified desc` (bản sửa gần
@@ -428,11 +428,11 @@ def resolve_variable_set_names(ctx):
         if direct:
             _add(_row_value(doc, direct))
         else:
-            bom_field = _first_link_field(meta, "AL Bom Set")
+            bom_field = _first_link_field(meta, "AL BOM")
             bom_name = _row_value(doc, bom_field) if bom_field else None
             if bom_name:
                 try:
-                    _add(frappe.db.get_value("AL Bom Set", bom_name, "variable_set"))
+                    _add(frappe.db.get_value("AL BOM", bom_name, "variable_set"))
                 except Exception:
                     pass
 

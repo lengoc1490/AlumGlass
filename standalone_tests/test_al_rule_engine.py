@@ -231,7 +231,7 @@ def _resolve_fallback(rule_doc):
     orch.inputs = {}
     orch._profile_child_vars = {}
     orch.profile_system_override = None
-    orch._get_bom_set = lambda: types.SimpleNamespace(name="BOM-THU")
+    orch._get_bom = lambda: types.SimpleNamespace(name="BOM-THU")
 
     system_vars = [{"var_name": "OFFSET_FRAME", "default_value": None}]
     original = (svr.fetch_system_vars, svr.resolve_source_record_names,

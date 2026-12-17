@@ -5,7 +5,7 @@ Kiểm chứng:
    (snapshot BOM Set + Cost Template + Pricing Dimension)
 2. current_version được set trên AL BOM
 3. al_bom_version được pin vào Quotation Item
-4. Kết quả GIA_VAT khớp BOM gốc (cùng Bom Set) ≈ 21,095,250 (dung sai <1000)
+4. Kết quả GIA_VAT khớp BOM gốc (cùng BOM) ≈ 21,095,250 (dung sai <1000)
    — bộ phụ kiện Draho ACC-CDMQ-2C-DRAHO, tổ hợp «Khóa đơn điểm + Bản lề Cối +
    Tay nắm cửa đi» = 995.900 VND (thay bộ cũ VL_PK = 2.000.000)
 5. Backward-compat: BOM đã có version Published → giữ nguyên, không tạo lại
@@ -33,15 +33,18 @@ class TestBomVersionAutoCreate(FrappeTestCase):
         frappe.db.commit()
 
     def _create_live_bom(self):
+        from frappe import copy_doc
+
         frappe.delete_doc("AL BOM", BOM_CODE, force=True)
-        bom = frappe.new_doc("AL BOM")
+        # AL Bom Set đã gộp vào AL BOM: nhân bản cấu trúc + dòng vật tư từ
+        # BOM mẫu seed (BOM-CDMQ-2C), rồi xoá version hiện tại để ở trạng thái
+        # rule-live (chưa có version Published).
+        source = frappe.get_doc("AL BOM", "BOM-CDMQ-2C")
+        bom = copy_doc(source)
+        bom.name = None
         bom.bom_code = BOM_CODE
-        bom.bom_set = "BS-CDMQ-2C"
-        bom.default_cost_template = "CT-01-STANDARD"
-        bom.representative_item = "NHOM-XINGFA"
-        bom.product_type = "DOOR"
-        bom.brand = "XINGFA"
-        bom.is_active = 1
+        bom.bom_name = "BOM test rule-live"
+        bom.current_version = None
         bom.flags.ignore_permissions = True
         bom.insert()
         frappe.db.commit()
@@ -93,7 +96,7 @@ class TestBomVersionAutoCreate(FrappeTestCase):
         self.assertTrue(ver_name, "al_bom_version phải được pin sau auto-create")
         version = frappe.get_doc("AL BOM Version", ver_name)
         self.assertEqual(version.workflow_state, "Published")
-        self.assertTrue(version.bom_set_snapshot, "Snapshot BOM Set phải có items")
+        self.assertTrue(version.bom_set_snapshot, "Snapshot BOM phải có items")
         self.assertTrue(version.cost_template_snapshot,
                         "Snapshot Cost Template phải có nội dung")
         self.assertTrue(version.pricing_dimension_snapshot,

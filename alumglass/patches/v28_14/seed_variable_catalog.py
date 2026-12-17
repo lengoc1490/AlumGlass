@@ -165,12 +165,12 @@ def _seed_settings():
 # 2. AL Formula Field — sổ đăng ký field công thức
 # ══════════════════════════════════════════════════════════════════════
 _FORMULA_FIELDS = (
-    # AL Bom Set — các field công thức trên dòng BOM
+    # AL BOM — các field công thức trên dòng BOM
     # (target_doctype, child_table, fieldname, opts, sort_order)
-    ("AL Bom Set", "items", "width", {"height": "70px"}, 10),
-    ("AL Bom Set", "items", "height", {"height": "70px"}, 20),
-    ("AL Bom Set", "items", "qty", {"height": "70px"}, 30),
-    ("AL Bom Set", "items", "show_condition", {"height": "70px"}, 40),
+    ("AL BOM", "items", "width", {"height": "70px"}, 10),
+    ("AL BOM", "items", "height", {"height": "70px"}, 20),
+    ("AL BOM", "items", "qty", {"height": "70px"}, 30),
+    ("AL BOM", "items", "show_condition", {"height": "70px"}, 40),
     # Bộ phụ kiện
     ("AL Accessory Set", "items", "qty_formula", {"height": "70px"}, 10),
     # Bảng giá thành

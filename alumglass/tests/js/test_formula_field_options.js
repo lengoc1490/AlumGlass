@@ -204,7 +204,7 @@ checkAsync("ensureWidgets — form mới nạp đủ dòng widget từ danh mụ
 checkAsync("ensureWidgets — bản ghi đã có dòng thì giữ nguyên, không ghi đè", async () => {
     const existing = [{ widget: "height", enabled: 1, value: "99px" }];
     const frm = fakeFrm({
-        target_doctype: "AL Bom Set", child_table: "items",
+        target_doctype: "AL BOM", child_table: "items",
         editor_widgets: existing,
     });
     const loaded = await api.ensureWidgets(frm);
@@ -314,7 +314,7 @@ checkAsync("Thêm dòng lỗi nạp danh mục — giữ dòng, báo cam kèm Th
 
 checkAsync("lỗi mạng — không xoá fieldname, không đổi options, hiện nút Thử lại", async () => {
     const frm = fakeFrm({
-        target_doctype: "AL Bom Set",
+        target_doctype: "AL BOM",
         child_table: "items",
         fieldname: "width",
         editor_widgets: [{ widget: "height" }],
@@ -358,7 +358,7 @@ checkAsync("lỗi mạng — không xoá fieldname, không đổi options, hiệ
 
 checkAsync("đổi bảng dữ liệu — xoá fieldname khi máy chủ trả danh sách hợp lệ không chứa nó", async () => {
     const frm = fakeFrm({
-        target_doctype: "AL Bom Set",
+        target_doctype: "AL BOM",
         child_table: "items",
         fieldname: "old_field",
         editor_widgets: [{ widget: "height" }],

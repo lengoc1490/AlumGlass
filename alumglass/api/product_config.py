@@ -1,9 +1,9 @@
 """Đọc tổng hợp cấu hình một sản phẩm (B8/Đ1) — CHỈ ĐỌC.
 
-Một sản phẩm (`AL BOM`) tham chiếu tới 6 nơi cấu hình rời nhau: bộ BOM, bộ
-phụ kiện, bộ biến, mẫu tính giá, hồ sơ biến và các quy tắc (AL Rule) đang
-dùng. Trước đây người dùng phải mở 4-6 form chỉ để định vị — trang "Cấu hình
-sản phẩm" gom chúng về một màn. Module này là API duy nhất sau trang đó.
+Một sản phẩm (`AL BOM`) chứa trực tiếp cấu trúc BOM (dòng AL Bom Item) và
+tham chiếu tới các khối cấu hình: bộ phụ kiện, bộ biến, mẫu tính giá, hồ sơ
+biến và các quy tắc (AL Rule) đang dùng. Trang "Cấu hình sản phẩm" gom chúng
+về một màn. Module này là API duy nhất sau trang đó.
 
 Nguyên tắc (theo §4.3 Đ1 của `docs/design/gop-noi-cau-hinh-bien-va-tinh-toan.md`):
 
@@ -90,20 +90,13 @@ def _read_doc(doctype, name, noun, name_hint=None):
 # ══════════════════════════════════════════════════════════════════════
 # Nguồn của từng khối
 # ══════════════════════════════════════════════════════════════════════
-def _get_bom_set(state):
-	return _text((state.get("bom") or {}).get("bom_set"))
-
-
 def _get_accessory_set(state):
-	# Sản phẩm trỏ trực tiếp; nếu không thì lấy mặc định của bộ BOM.
-	name = _text((state.get("bom") or {}).get("pk_set"))
-	if name:
-		return name
-	return _text((state.get("bom_set") or {}).get("default_accessory_set"))
+	bom = state.get("bom") or {}
+	return _text(bom.get("default_accessory_set")) or _text(bom.get("pk_set"))
 
 
 def _get_variable_set(state):
-	for key in ("bom_set", "accessory_set"):
+	for key in ("bom", "accessory_set"):
 		name = _text((state.get(key) or {}).get("variable_set"))
 		if name:
 			return name
@@ -115,7 +108,7 @@ def _get_cost_template(state):
 
 
 def _get_variable_profile(state):
-	for key in ("bom_set", "accessory_set", "cost_template"):
+	for key in ("bom", "accessory_set", "cost_template"):
 		name = _text((state.get(key) or {}).get("variable_profile"))
 		if name:
 			return name
@@ -131,9 +124,16 @@ def _count_detail(field, noun):
 
 
 def _product_detail(doc):
+	rows = len(doc.get("items") or [])
+	if rows:
+		text = _("{0} dòng vật tư").format(rows)
+	else:
+		text = _("Chưa có dòng vật tư.")
 	if doc.get("is_active") in (0, "0", False):
-		return _("Sản phẩm đang ngừng dùng.")
-	return ""
+		text = "{0} · {1}".format(
+			text, _("Sản phẩm đã ngừng dùng — báo giá mới nên cân nhắc.")
+		)
+	return text
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -148,17 +148,6 @@ _BLOCKS = (
 		"label_fields": ("bom_name",),
 		"code_field": "bom_code",
 		"detail": _product_detail,
-	},
-	{
-		"key": "bom_set",
-		"title": "Bộ BOM",
-		"doctype": "AL Bom Set",
-		"noun": "bộ BOM",
-		"source": _get_bom_set,
-		"label_fields": ("set_name",),
-		"code_field": "set_code",
-		"detail": _count_detail("items", "dòng vật tư"),
-		"missing": "Sản phẩm chưa gắn bộ BOM.",
 	},
 	{
 		"key": "accessory_set",
@@ -180,7 +169,7 @@ _BLOCKS = (
 		"label_fields": ("set_name",),
 		"code_field": "set_code",
 		"detail": _count_detail("items", "biến"),
-		"missing": "Bộ BOM/phụ kiện chưa gắn bộ biến.",
+		"missing": "Sản phẩm chưa gắn bộ biến.",
 	},
 	{
 		"key": "cost_template",
@@ -264,15 +253,15 @@ def _read_error(noun):
 # ══════════════════════════════════════════════════════════════════════
 def _build_rules_block(defn, state):
 	block = _blank_block(defn)
-	bom_set = state.get("bom_set")
+	bom = state.get("bom")
 
-	if not bom_set:
+	if not bom:
 		block["state"] = "error"
 		block["error"] = _("Chưa xác định được quy tắc vì không đọc được sản phẩm.")
 		return block
 
 	codes = []
-	for row in bom_set.get("items") or []:
+	for row in bom.get("items") or []:
 		code = _text(row.get("item_rule"))
 		if code and code not in codes:
 			codes.append(code)
@@ -282,7 +271,7 @@ def _build_rules_block(defn, state):
 		block["ok"] = True
 		block["state"] = "ok"
 		block["label"] = _("Chưa có quy tắc nào được dùng")
-		block["detail"] = _("Bộ BOM hiện không dùng quy tắc nào.")
+		block["detail"] = _("Sản phẩm hiện không dùng quy tắc nào.")
 		return block
 
 	children = []
@@ -371,11 +360,9 @@ def get_product_config(doctype=None, docname=None):
 		_fill_block(product_block, product_def, bom)
 		if bom.get("is_active") in (0, "0", False):
 			# Ngừng dùng là trạng thái NGƯỜI DÙNG phải thấy ngay, ⛔ chỉ là
-			# một dòng xám nhỏ dưới mã sản phẩm.
+			# một dòng xám nhỏ dưới mã sản phẩm (detail đã gồm số dòng vật tư
+			# + câu cảnh báo từ `_product_detail`).
 			product_block["state"] = "warning"
-			product_block["detail"] = _(
-				"Sản phẩm đã ngừng dùng — báo giá mới nên cân nhắc."
-			)
 	except _BlockFailure as exc:
 		product_block["error"] = exc.message
 	except Exception:

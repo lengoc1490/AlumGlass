@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""v28_14 — Seed profile mẫu `P_BOM_DEFAULT` cho `AL Bom Set`.
+"""v28_14 — Seed profile mẫu `P_BOM_DEFAULT` cho `AL BOM`.
 
 Vì sao patch MỚI, không sửa `seed_variable_catalog`:
   Patch cũ đã chạy và đã ghi Patch Log trên nhiều site ⇒ sửa `_PROFILES` ở đó
-  KHÔNG có tác dụng (patch runner không chạy lại). Profile của `AL Bom Set`
+  KHÔNG có tác dụng (patch runner không chạy lại). Profile của `AL BOM`
   sinh sau, nên tách thành patch riêng — idempotent, chạy thêm lần nữa vô hại.
 
 Nội dung profile — bám đúng runtime B4 (`bom_orchestrator.b3_build_formulas`
@@ -29,13 +29,13 @@ người sau không "bổ sung cho đủ":
      để tham chiếu là cross-row `items.<slug>.unit_price`. Các dòng nhóm
      Row Literals trong `AL Variable Library` chỉ đăng ký TÊN cho gợi ý/
      validate, chúng không tạo ra biến trần ở runtime B4.
-  3. `cost_template_line` — chỉ có ở B6, và `AL Bom Set` cũng không Link tới
+  3. `cost_template_line` — chỉ có ở B6, và `AL BOM` cũng không Link tới
      `AL Cost Template`.
 
 Idempotent:
   - Profile: `frappe.db.exists` trước khi tạo. Đã có ⇒ BỎ QUA, ⛔ không ghi đè
     rule admin đã sửa tay.
-  - Gán: chỉ gán cho bản ghi `AL Bom Set` đang TRỐNG `variable_profile`, và
+  - Gán: chỉ gán cho bản ghi `AL BOM` đang TRỐNG `variable_profile`, và
     chỉ khi cột đã tồn tại (`frappe.db.has_column`) — tránh lỗi SQL ở môi
     trường chưa sync phần doctype JSON.
 """
@@ -44,9 +44,9 @@ import json
 import frappe
 
 PROFILE_CODE = "P_BOM_DEFAULT"
-PROFILE_NAME = "Mặc định — AL Bom Set"
+PROFILE_NAME = "Mặc định — AL BOM"
 DEFAULT_ACTION = "EXCLUDE_ALL"
-ASSIGN_TO = "AL Bom Set"
+ASSIGN_TO = "AL BOM"
 PROFILE_DOCTYPE = "AL Variable Profile"
 
 # (action, source_kind, source_ref, group_label, sort_order)
@@ -95,7 +95,7 @@ CROSS_ROW = (
 )
 
 DESCRIPTION = (
-    "Bộ biến cho BOM Set (engine B4): thông số hệ, biến người dùng của "
+    "Bộ biến cho AL BOM (engine B4): thông số hệ, biến người dùng của "
     "Variable Set gắn với bộ, common var, hằng số, binding và biến chéo dòng "
     "trong chính bảng items. CỐ Ý KHÔNG gợi ý cost_bucket (chỉ có sau B5), "
     "row_literal trần (B4 không có namespace đó — dùng dạng "
@@ -149,7 +149,7 @@ def _ensure_profile():
 
 
 def _assign_profile():
-    """Gán profile cho các `AL Bom Set` đang TRỐNG `variable_profile`.
+    """Gán profile cho các `AL BOM` đang TRỐNG `variable_profile`.
 
     Trả số bản ghi đã gán trong lần chạy này.
     """

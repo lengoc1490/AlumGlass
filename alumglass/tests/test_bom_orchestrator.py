@@ -54,7 +54,7 @@ class TestBomOrchestratorCDMQ2C(FrappeTestCase):
     def test_cdmq_2c_gia_vat_matches_expected(self):
         """CDMQ-2C: GIA_VAT ≈ 21,095,250 VND (dung sai <1,000 VND).
 
-        Bộ BOM `BS-CDMQ-2C` dùng mặc định bộ phụ kiện Draho `ACC-CDMQ-2C-DRAHO`
+        BOM `BOM-CDMQ-2C` dùng mặc định bộ phụ kiện Draho `ACC-CDMQ-2C-DRAHO`
         (14 dòng); tổ hợp phụ kiện chọn «Khóa đơn điểm + Bản lề Cối + Tay nắm
         cửa đi» có tổng VL_PK = 995.900 VND (thay bộ cũ VL_PK = 2.000.000).
         """

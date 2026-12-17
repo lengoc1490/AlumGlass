@@ -22,10 +22,10 @@ Lưu ý dấu `\\` trong mã `T-MLS03-L\\LCNH02`: phải viết chuỗi thô (ra
 
 DRAHO_BRAND = "DRAHO"
 DRAHO_PRODUCT_TYPE = "DOOR"
-DRAHO_VARIABLE_SET = "VS-CDMQ-2C"
+DRAHO_VARIABLE_SET = "VS-CDMQ"
 DRAHO_ACCESSORY_SET_CODE = "ACC-CDMQ-2C-DRAHO"
 DRAHO_ACCESSORY_SET_NAME = "Bộ PK Cửa đi 2 cánh — Draho (theo lựa chọn)"
-BOM_SET_CODE = "BS-CDMQ-2C"
+BOM_CODE = "BOM-CDMQ-2C"
 OLD_ACCESSORY_SET_CODE = "ACC-CDMQ-2C"
 PRICE_LIST = "Standard Selling"
 
@@ -334,16 +334,19 @@ def ensure_accessory_set():
 
 
 def assign_default_accessory_set():
-    """Trỏ BS-CDMQ-2C sang bộ Draho nếu đang để bộ cũ hoặc trống."""
+    """Trỏ AL BOM BOM-CDMQ-2C sang bộ Draho nếu đang để bộ cũ hoặc trống.
+
+    AL Bom Set đã gộp vào AL BOM — `default_accessory_set` nằm ngay trên BOM.
+    """
     fr = _fr()
-    if not fr.db.exists("AL Bom Set", BOM_SET_CODE):
+    if not fr.db.exists("AL BOM", BOM_CODE):
         return False
     current = fr.db.get_value(
-        "AL Bom Set", BOM_SET_CODE, "default_accessory_set")
+        "AL BOM", BOM_CODE, "default_accessory_set")
     if current not in (None, "", OLD_ACCESSORY_SET_CODE):
         return False
     fr.db.set_value(
-        "AL Bom Set", BOM_SET_CODE, "default_accessory_set",
+        "AL BOM", BOM_CODE, "default_accessory_set",
         DRAHO_ACCESSORY_SET_CODE, update_modified=False)
     return True
 
@@ -358,5 +361,5 @@ def ensure_all():
         "items": ensure_items(),
         "item_prices": ensure_item_prices(),
         "accessory_set": ensure_accessory_set(),
-        "assigned_bom_set": assign_default_accessory_set(),
+        "assigned_bom": assign_default_accessory_set(),
     }

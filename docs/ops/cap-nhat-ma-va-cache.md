@@ -41,7 +41,7 @@
 > `backfill_bom_item_rule_input_row`, fallback engine) và bộ phụ kiện theo lựa
 > chọn (2 trường mới `selection_group`/`selection_value` trên `AL Accessory
 > Item`, biến Select trong `VS-CDMQ`, bộ mẫu `ACC-CDMQ-2C-DRAHO` trỏ mặc định
-> `BS-CDMQ-2C`, patch `seed_accessory_selection_draho`). Cần `bench migrate` +
+> `BOM-CDMQ-2C`, patch `seed_accessory_selection_draho`). Cần `bench migrate` +
 > `bench build` (`al_accessory_item.js?v=1.0.2`). Chi tiết ở §4 đợt
 > 2026-12-15c bên dưới.
 >
@@ -55,6 +55,20 @@
 > (quotation_dialog_core.js, quotation.js, build_beacon.js cùng nhau). Sau khi
 > kéo mã: `bench build --app alumglass` + hard reload (không cần migrate thêm
 > cho thay đổi này).
+>
+> **2026-12-17a (dấu build mới):** dialog Tham số BOM bỏ ô «Bộ cấu hình»
+> (AL Bom Set đã gộp vào AL BOM). Asset: `quotation_dialog_core.js?v=1.0.7`,
+> `build_beacon.js?v=0.0.15`; dấu `__build__` / `alumglass_build_expected` =
+> `2026-12-17a` (quotation_dialog_core.js, quotation.js, build_beacon.js cùng
+> nhau). Sau khi kéo mã: `bench build --app alumglass` + hard reload.
+>
+> **2026-12-17b (dấu build mới):** sửa câu banner «Kết quả tính giá chưa
+> được áp dụng vào sản phẩm này…» ở chế độ Pricing Center của dialog Tham số
+> BOM (thôi hướng dẫn bấm thêm dòng gây trùng). Asset:
+> `quotation_dialog_core.js?v=1.0.8`, `build_beacon.js?v=0.0.16`; dấu
+> `__build__` / `alumglass_build_expected` = `2026-12-17b`
+> (quotation_dialog_core.js, quotation.js, build_beacon.js cùng nhau). Sau khi
+> kéo mã: `bench build --app alumglass` + hard reload.
 
 ---
 
@@ -225,7 +239,7 @@ dữ liệu. Mở báo giá, mở Console (F12), dán **một dòng**:
 | `AL Rule List` | tệp mới `al_rule_list.js` (formatter enum) | Frappe tự eval, vẫn cần migrate/clear-cache |
 | `AL Rule Threshold Row` | `to_value` bỏ `reqd` (dải cuối mở = trở lên) | migrate metadata |
 | `AL Variable Library` | `title_field = var_label` | Link "Tra theo" hiện nhãn |
-| Python | `rule_engine.py`, `rule_input.py`, `bom_orchestrator.py`, `api/__init__.py`, `al_rule.py`, `al_bom_set.py` | restart + migrate, không chỉ build |
+| Python | `rule_engine.py`, `rule_input.py`, `bom_orchestrator.py`, `api/__init__.py`, `al_rule.py`, `al_bom.py` | restart + migrate, không chỉ build |
 
 Lưu ý: `quotation.js` là `doctype_js` (không có `?v=`); nội dung nhúng trong form
 meta ⇒ **bắt buộc `bench migrate`**, `bench build` và restart KHÔNG đủ.
@@ -247,7 +261,7 @@ lưới, không phải dialog.
 
 | Mục | Giá trị | Ghi chú |
 |---|---|---|
-| B1 | engine đọc `AL Formula Field` thay `AL Bom Set.formula_fieldnames` | `bench migrate` (JSON đổi mô tả), không đổi asset |
+| B1 | engine đọc `AL Formula Field` thay `AL BOM.formula_fieldnames` | `bench migrate` (JSON đổi mô tả), không đổi asset |
 | B3b | patch mới `v1_0.user_vars_in_default_profiles` + `CONSTANT_PERMISSIONS` | **bắt buộc `bench migrate`** — patch thêm rule hồ sơ + Custom DocPerm |
 | Kiểm sau migrate | xem log migrate có `Profile … +Include · variable_library_user`; cần kiểm lại thì chạy `bench --site <site> execute alumglass.patches.v1_0.user_vars_in_default_profiles.execute` — **idempotent**, lần 2 in `đã khai … bỏ qua` | ⛔ đừng chạy để "sửa" profile admin đã cố ý Exclude: patch tự bỏ qua |
 | Quyền | `Formula Global Variable` · `AL BOM Manager` = đọc/ghi/tạo/xoá | kiểm ở Role Permission Manager; ⛔ cần System Manager sửa tay |
@@ -283,12 +297,12 @@ lưới, không phải dialog.
 | Schema | `AL Variable Library` +4 field (`is_input`, `group_label`, `sort_order`, `is_active`); `AL Variable Profile` +2 field (`is_default`, `preview_doctype`) | **bắt buộc `bench migrate`** |
 | Patch | `v1_0.merge_variable_settings_into_library` | chép mọi dòng `common_variables` + `row_literals`; điền chỗ trống, ⛔ đè dữ liệu admin; xung đột tên với biến hệ thống ⇒ log + in cảnh báo |
 | Kiểm sau migrate | log migrate có `Tạo mới: … · Điền chỗ trống: … · Xung đột: …` | xung đột > 0 ⇒ in danh sách tên, xử lý tay trước khi tin autocomplete |
-| Đối chiếu bắt buộc | So **tập tên biến** ô công thức `AL Bom Set` / `AL Cost Template` trước và sau migrate; 2 mốc giá chuẩn phải khớp | chưa đo được trên máy này — cần site test |
+| Đối chiếu bắt buộc | So **tập tên biến** ô công thức `AL BOM` / `AL Cost Template` trước và sau migrate; 2 mốc giá chuẩn phải khớp | chưa đo được trên máy này — cần site test |
 | Màn cũ | `AL Variable Settings` đã bị **XOÁ HẲN** cùng 2 bảng con — xem đợt "xoá hẳn bảng Settings" bên dưới | ⛔ đừng khai biến ở đó nữa; DocType không còn |
 | JS | `al_variable_profile.js` đổi sang đọc `preview_doctype` trên hồ sơ | Frappe tự nạp JS doctype ⇒ chỉ cần migrate/clear-cache, không `bench build` |
 | B3c | `AL Variable Library` +1 field `usage` ("Dùng ở"); patch `v1_0.backfill_variable_usage` | **bắt buộc migrate** — patch điền nhãn cho biến cũ |
 | B3a | `engine/row_literal_loader.py`; cảnh báo `bien_chua_co_o_buoc:<tên>:b2` | thêm biến dòng khai Library có nguồn ⇒ engine tự dùng, không sửa mã |
-| B6 | Gỡ 6 ô chết khỏi JSON (`AL Bom Item` 5, `AL Color Standard` 1); `al_bom_set.js` bỏ `set_query` chết | **migrate** (form meta đổi); cột DB **KHÔNG** bị xoá |
+| B6 | Gỡ 6 ô chết khỏi JSON (`AL Bom Item` 5, `AL Color Standard` 1); `al_bom.js` bỏ `set_query` chết | **migrate** (form meta đổi); cột DB **KHÔNG** bị xoá |
 | B6 kiểm | log migrate có `Tổng dòng có dữ liệu trong ô chết: N` (patch `count_dead_fields`) | N > 0 ⇒ dữ liệu vẫn trong cột; muốn xem lại: trả field vào JSON |
 | B3c kiểm | mở `AL Variable Library` → ô **"Dùng ở"** = Toàn đơn / Từng dòng / Người dùng nhập | cờ `is_input` ẩn, tự suy; ⛔ sửa tay |
 
@@ -319,10 +333,10 @@ lưới, không phải dialog.
 
 | Mục | Giá trị | Ghi chú |
 |---|---|---|
-| Schema | `AL Bom Set` · `AL Accessory Set` · `AL Cost Template` · `AL Variable Set` +2 field `cloned_from` (Data) · `cloned_at` (Datetime), read-only | **bắt buộc `bench migrate`**; site chưa migrate vẫn tạo được, chỉ thiếu 2 ô nguồn gốc (có cảnh báo) |
-| Nút | `AL Bom Set` → **"Tạo sản phẩm từ bộ này"** (chỉ hiện với bộ đã lưu) | `doctype_js` ⇒ cần migrate/clear-cache, ⛔ cần `bench build` |
+| Schema | `AL BOM` · `AL Accessory Set` · `AL Cost Template` · `AL Variable Set` +2 field `cloned_from` (Data) · `cloned_at` (Datetime), read-only | **bắt buộc `bench migrate`**; site chưa migrate vẫn tạo được, chỉ thiếu 2 ô nguồn gốc (có cảnh báo) |
+| Nút | `AL BOM` → **"Tạo sản phẩm từ bộ này"** (chỉ hiện với bộ đã lưu) | `doctype_js` ⇒ cần migrate/clear-cache, ⛔ cần `bench build` |
 | Hành vi | Hỏi tên mới (mã **có thể để trống** — máy tự đặt `…-MOI2`, `…-MOI3`) → **xem trước** (bộ nào, bao nhiêu dòng, cảnh báo) → xác nhận → hộp "Đã tạo" có nút **Mở bộ mới** (⛔ tự nhảy trang làm mất danh sách "Cần biết") | mã nhập tay bị trùng ⇒ báo, ⛔ tự thêm số; ⛔ tạo nửa vời; lỗi kỹ thuật (SQL/Duplicate) chỉ vào Error Log |
-| Bộ giá | Nguồn là các `AL BOM` đang trỏ bộ mẫu (`AL Bom Set` không có ô bộ giá) | Bộ giá mới tạo nhưng liên kết nằm trên `AL BOM` — phải trỏ `AL BOM` của sản phẩm mới sang bộ giá mới |
+| Bộ giá | Nguồn là các `AL BOM` đang trỏ bộ mẫu (`AL BOM` không có ô bộ giá) | Bộ giá mới tạo nhưng liên kết nằm trên `AL BOM` — phải trỏ `AL BOM` của sản phẩm mới sang bộ giá mới |
 | Kiểm | `test_product_clone.py` **30/30** | lệnh chạy ở §5 |
 
 ### Đợt 2026-11-27 — B8 trang "Cấu hình sản phẩm" + B10 quyền
@@ -364,7 +378,7 @@ lưới, không phải dialog.
 | Sửa dialog thiếu dòng nguồn | Patch `v1_0.backfill_bom_item_rule_input_row` + fallback trong engine | Dòng BOM quy tắc chưa có `rule_input_row` vẫn tính được; **bắt buộc `bench migrate`** để patch chạy |
 | Schema `AL Accessory Item` | +2 field `selection_group` (Link `AL Variable Library`) · `selection_value` (Select) | **bắt buộc `bench migrate`**; cả hai trống = dòng luôn tính; chỉ điền một cột ⇒ chặn lưu/chặn tính |
 | Biến lựa chọn | `loai_khoa` · `loai_ban_le` · `loai_tay_nam` (Select, bắt buộc, không mặc định) gắn vào `VS-CDMQ` | Nhóm hiển thị «Phụ kiện» ⇒ dialog đưa vào vùng **Tham số phụ kiện** |
-| Bộ mẫu | `ACC-CDMQ-2C-DRAHO` 14 dòng, trỏ mặc định cho `BS-CDMQ-2C`; bộ cũ `ACC-CDMQ-2C` giữ nguyên | Seed: `alumglass/setup/accessory_draho.py`; site cũ: patch `v1_0.seed_accessory_selection_draho` (`[post_model_sync]`, idempotent; chỉ trỏ nếu bộ đang trống hoặc đang là bộ cũ) |
+| Bộ mẫu | `ACC-CDMQ-2C-DRAHO` 14 dòng, trỏ mặc định cho `BOM-CDMQ-2C`; bộ cũ `ACC-CDMQ-2C` giữ nguyên | Seed: `alumglass/setup/accessory_draho.py`; site cũ: patch `v1_0.seed_accessory_selection_draho` (`[post_model_sync]`, idempotent; chỉ trỏ nếu bộ đang trống hoặc đang là bộ cũ) |
 | Asset | `public/js/al_accessory_item.js?v=1.0.2` · `public/js/quotation_dialog_core.js?v=1.0.6` · `public/js/build_beacon.js?v=0.0.14` · dấu build `2026-12-15f` | **cần `bench build --app alumglass`** + hard reload; ô «Lựa chọn» tự nạp danh sách theo biến ở «Nhóm lựa chọn»; dialog Tham số BOM + Kết quả tính giá không tự cảnh báo thiếu lựa chọn khi mở (chỉ báo khi «Tính giá» toàn bộ, Lưu/Submit hoặc Preview/Áp dụng chủ động) |
 | Mốc giá | CDMQ-2C với «Khóa đơn điểm + Bản lề Cối + Tay nắm cửa đi»: `VL_PK` = 995.900, `GIA_VAT` ≈ **21.095.250** (dung sai <1.000); CDMQ-4C giữ 47.430.808 | Giá mới do bộ phụ kiện mặc định đổi, không phải đổi công thức |
 | Giá mẫu Draho | Suy từ tổng tiền §12.5; **tay nắm chữ D** (`T-MLS03-L\LCNH02`) tạm lấy bằng giá MZS20 (180.000) | **Khóa sò** chưa có mã vật tư/giá — chờ Owner; chi tiết bảng giá ở `docs/usage/bo-phu-kien-theo-lua-chon.vi.md` |

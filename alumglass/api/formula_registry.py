@@ -12,7 +12,7 @@ sửa code, không build lại asset.
 Hợp đồng trả về (DEV3 tiêu thụ trong `alumglass.FormulaFields`):
     [
       {
-        "doctype": "AL Bom Set",
+        "doctype": "AL BOM",
         "child_table": "items",          # "" = field trên chính doctype
         "fieldname": "width",
         "id_field": "slug",              # slug field của child table (mặc định)
@@ -422,7 +422,7 @@ def get_formula_field_options(target_doctype, child_table=None):
     """API cho form AL Formula Field: danh sách Fieldname được phép chọn.
 
     Args:
-        target_doctype: Doctype chứa field công thức (vd "AL Bom Set").
+        target_doctype: Doctype chứa field công thức (vd "AL BOM").
         child_table: tên field bảng con (vd "items"), hoặc rỗng nếu field
             nằm trên chính Doctype.
 
@@ -467,7 +467,7 @@ def get_formula_fields(doctype=None):
     """Trả danh sách field công thức đang bật của `doctype` (rỗng = tất cả).
 
     Args:
-        doctype: lọc theo doctype đang mở (vd "AL Bom Set"). Bỏ trống ⇒ trả
+        doctype: lọc theo doctype đang mở (vd "AL BOM"). Bỏ trống ⇒ trả
             toàn bộ registry (dùng cho trang quản trị/kiểm tra).
 
     Lỗi/thiếu doctype `AL Formula Field` (site chưa migrate) ⇒ trả [] và ghi
@@ -549,7 +549,7 @@ def get_formula_fieldnames(doctype, child_table="items"):
     engine `bom_orchestrator.b3_build_formulas`. Nhờ vậy "field nào là field
     công thức" chỉ còn ĐÚNG MỘT nhà: `AL Formula Field`.
 
-    Trước đây engine đọc danh sách riêng `AL Bom Set.formula_fieldnames`
+    Trước đây engine đọc danh sách riêng `AL BOM.formula_fieldnames`
     rồi rơi về `DEFAULT_FORMULA_FIELDS` viết cứng — 3 danh sách cùng trả lời
     một câu, lệch nhau mà không ai thấy (thiết kế "gộp nơi cấu hình biến và
     tính toán", mục B1).

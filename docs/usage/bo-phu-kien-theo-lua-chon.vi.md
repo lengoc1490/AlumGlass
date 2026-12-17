@@ -130,7 +130,7 @@ Người dùng mở dialog **Tham số BOM** → vùng **Tham số phụ kiện*
 ## 5. Bộ mẫu Draho `ACC-CDMQ-2C-DRAHO`
 
 - **1 sản phẩm · 1 hãng:** loại sản phẩm `DOOR` · hãng `DRAHO` · bộ biến `VS-CDMQ` · 14 dòng.
-- Gắn làm bộ phụ kiện mặc định của `BS-CDMQ-2C` (bộ cũ `ACC-CDMQ-2C` giữ nguyên, không đổi tên).
+- Gắn làm bộ phụ kiện mặc định của `BOM-CDMQ-2C` (bộ cũ `ACC-CDMQ-2C` giữ nguyên, không đổi tên).
 
 ### 14 dòng mẫu
 
@@ -252,7 +252,7 @@ không có giá nào tự bịa ngoài các tổng đó:
 - Seed & patch: dữ liệu chung `alumglass/setup/accessory_draho.py`; seed
   `alumglass/setup/seed_demo_data.py`; patch `alumglass.patches.v1_0.seed_accessory_selection_draho`
   đăng ký `[post_model_sync]` trong `alumglass/patches.txt` — chạy `bench --site <site> migrate`
-  cho site cũ (idempotent; chỉ trỏ `BS-CDMQ-2C` sang bộ Draho nếu đang trống hoặc đang trỏ bộ cũ
+  cho site cũ (idempotent; chỉ trỏ `BOM-CDMQ-2C` sang bộ Draho nếu đang trống hoặc đang trỏ bộ cũ
   `ACC-CDMQ-2C`; không ghi đè bộ người dùng đã tự chọn).
 - Kiểm tự động:
   - `python3 standalone_tests/test_accessory_selection.py` (validate, cảnh báo, engine, seed, patch, giá mẫu)

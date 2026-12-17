@@ -133,7 +133,7 @@ Quotation Item (quotation.js)
 | **B0** | `b0_version_pinning` (`engine/bom_orchestrator.py:315`) | `Quotation Item.al_bom`, `.al_bom_version`; `AL BOM.current_version`; fallback `_latest_existing_version` (:354) | `self.bom_version`, `self._qi_doc` | Không có version nào → `throw`. ⚠️ Fallback **không lọc `workflow_state`** |
 | **B1** | `b1_gather_inputs` (:372) + `_resolve_fb_context` (:739), `_resolve_system_variables` (:611), `_resolve_user_variable_defaults` (:581), `_normalize_percent_inputs` (:549) | `al_bom_vars`; `Formula Global Variable`; FVB `get_live_context`; `AL Variable Library`; `AL Profile System.system_variables`; `AL Calculation Rule` CONSTANT | `self.inputs` phẳng; cờ override `_accessory_set`, `_profile_system`, `_cost_template`, `glass_master_map`, `color_master_map` | User input thắng profile; biến `%` chuẩn hoá về 0–100 |
 | **B2** | `b2_prefetch_master_data` (:893) + `_load_accessories` (:835), `_fetch_composite_prices*` (:1597–1845), `_get_dim_*` (:1182–1320), `_resolve_color_override` (:1914) | `AL BOM Version.bom_set_snapshot`; `AL Accessory Set`; `Item`; `Item Price`; `AL Glass Master`; `AL Material Category`; `AL Dynamic Item Rule`; `AL Variable Dimension Mapping`; `AL Pricing Dimension`; FVB | `self.bom_items`, `self.row_literals`, `self._glass_data`, cache giá/tiền tệ | Thiếu snapshot → `throw`; thiếu giá: FB path trả 0 + warning, fallback **throw** |
-| **B3** | `b3_build_formulas` (:2003) + `_normalize_items_ref` (:2181) | `AL Bom Set.formula_fieldnames`, `apply_scrap_pct`; `AL Quantity Calc Method.input_vars` | `self.bom_formulas`; `inputs["items"]`; synthetic `{slug}__unit_qty/total_qty/line_total` | `items.X.Y` → `X__Y`; chỉ regex slug `\w-` |
+| **B3** | `b3_build_formulas` (:2003) + `_normalize_items_ref` (:2181) | `AL BOM.formula_fieldnames`, `apply_scrap_pct`; `AL Quantity Calc Method.input_vars` | `self.bom_formulas`; `inputs["items"]`; synthetic `{slug}__unit_qty/total_qty/line_total` | `items.X.Y` → `X__Y`; chỉ regex slug `\w-` |
 | **B4** | `b4_calculate_bom_items` (:2217) + `_validate_glass_max_area` (:2316) | `BOM_ENGINE_CACHE`; `AL Quantity Calc Method.output_unit` | `self.bom_result`, `self.inputs` cập nhật | Diện tích kính > `max_area_m2` → **warning**, không chặn |
 | **B5** | `b5_aggregate_cost_buckets` (:2351) + `_resolve_cost_buckets_via_fb` (:2377) | `AL Cost Bucket.source_type/source_config`; FVB batch | `self.buckets` | `source_type` lạ → warning; lỗi FB → fallback sum Python |
 | **B6** | `b6_calculate_cost_template` (:2468) + `_resolve_final_price` (:2601), `_resolve_pre_vat_price` (:2611) | `AL Cost Template` (override) hoặc `cost_template_snapshot`; `COST_ENGINE_CACHE` | `self.cost_result`, `gia_vat`, `gia_ban`, trace, errors | Thiếu snapshot → bỏ qua B6, không throw |
@@ -167,7 +167,7 @@ Quotation Item (quotation.js)
 ```
 quotation.js ItemParamDialog (:551)
   → get_variable_set_for_bom (api/__init__.py:1083)
-     → AL BOM → AL Bom Set → AL Variable Set/Item/Library
+     → AL BOM → AL BOM → AL Variable Set/Item/Library
      → AL Profile System, AL Product Type, AL Accessory Set,
        AL Glass Master, AL Color Standard
   → người dùng nhập biến/kính/màu
@@ -332,7 +332,7 @@ Quyền: `_require_quotation_item_permission` (:79) là cổng duy nhất của 
 | DocType | Loại | Vai trò | Controller chính | Consumer |
 |---|---|---|---|---|
 | AL BOM | doc | Định nghĩa BOM, version hiện hành | validate, create_bom_version, get_bom_structure | Engine B0/B2, API |
-| AL Bom Set (+ Item) | doc + child | Bộ dòng BOM chuẩn | validate, clone, cross-row checks | B2/B3, dialog |
+| AL BOM (+ Item) | doc + child | Bộ dòng BOM chuẩn | validate, clone, cross-row checks | B2/B3, dialog |
 | AL BOM Version (+ Change Log) | doc + child | Snapshot bất biến | before_insert, validate, on_update, snapshot | B0/B2/B6, submit |
 | AL Accessory Set (+ Item) | doc + child | Bộ phụ kiện | validate, `_cross_row_fields` | B2, adapter |
 | AL Cost Template (+ Item) | doc + child | Dòng công thức giá | validate, preview | B6, JS |
@@ -385,7 +385,7 @@ Quyền: `_require_quotation_item_permission` (:79) là cổng duy nhất của 
 - **43/68 controller rỗng** (`pass`): phần lớn DocType danh mục/bảng con — bình thường; nhưng
   `AL Accessory Item` rỗng trong khi `AL Bom Item` cùng vai trò có validate.
 - **17 DocType không có consumer ngoài form/sidebar** (danh sách đầy đủ ở mục 6.5).
-- **Trùng vai:** `AL BOM`/`AL Bom Set`/`AL BOM Version`; `AL Calculation Rule`/`AL Dynamic Item
+- **Trùng vai:** `AL BOM`/`AL BOM`/`AL BOM Version`; `AL Calculation Rule`/`AL Dynamic Item
   Rule`; `AL Cutting Plan Aluminum`/`Glass`; `AL Installation Progress`/`Task`; 4 nơi khai biến.
 - **Không có bảng con mồ côi.**
 
@@ -604,7 +604,7 @@ Thêm một hệ quả cần biết trước: field của `AL Bom Item` đi vào
 ### 7.4 Việc KHÔNG nên làm
 
 - **Không gộp 68 DocType xuống ít hơn bằng cách sáp nhập bảng.** Các cặp "trùng vai" ở §5.6
-  (`AL BOM`/`AL Bom Set`/`AL BOM Version`, `AL Calculation Rule`/`AL Dynamic Item Rule`) **khác
+  (`AL BOM`/`AL BOM`/`AL BOM Version`, `AL Calculation Rule`/`AL Dynamic Item Rule`) **khác
   nhau ở vòng đời**: bản ghi cấu hình vs bản ghi phiên bản vs bản ghi ảnh chụp. Gộp là đổi khoá
   ngoại của dữ liệu đã submit — không có đường lùi.
 - **Không đổi tên field** để "cho gọn". Mỗi lần đổi là một patch di trú dữ liệu + sửa mọi công thức
@@ -705,7 +705,7 @@ universe validate thì bật profile là chặn oan các công thức đang ch�
 | `color_name` | Color Name | Data | Tên hiển thị của màu | Không vào tính toán — `api/__init__.py:1339` dùng làm nhãn nhóm màu | GIỮ — nhãn người đọc |
 | `applies_to` | Applies To | Link | Nhóm hàng áp dụng | Không vào tính toán. Hit duy nhất `al_construction/doctype/al_site_survey/al_site_survey.py:19` là **`AL Cutting Standard.applies_to`** — trùng tên, chưa chắc | ẨN — không consumer, giữ làm dự kiến |
 | `is_standard_stock` | Is Standard Stock? | Check | Màu thuộc hàng chuẩn | Không vào tính toán — chỉ `setup/seed_demo_data.py:83` ghi, không ai đọc | ẨN — chỉ seed ghi |
-| `is_representative` | Mau dai dien | Check | Màu đại diện cho nhóm chọn | Không vào tính toán — 3 form lọc danh sách màu: `al_bom_set.js:19`, `al_accessory_set.js:17`, `doctype/overrides/quotation.js:1042` | GIỮ — UI đang lọc theo cờ này |
+| `is_representative` | Mau dai dien | Check | Màu đại diện cho nhóm chọn | Không vào tính toán — 3 form lọc danh sách màu: `al_bom.js:19`, `al_accessory_set.js:17`, `doctype/overrides/quotation.js:1042` | GIỮ — UI đang lọc theo cờ này |
 | `is_default` | Mau mac dinh | Check | Màu mặc định | Không vào tính toán — 0 tham chiếu | BỎ — `is_representative` đã thay |
 | `price_multiplier` | Price Multiplier | Float | Hệ số giá theo màu | `fb_handlers.py:234` lấy hệ số từ mapping; `:242-243` ưu tiên đọc `price_multiplier` của bản ghi Link (chính là màu này) | GIỮ — engine đọc (động) |
 | `default_safety_stock_qty` | Default Safety Stock Qty | Float | Tồn kho an toàn mặc định | Không vào tính toán — 0 tham chiếu | ẨN — chưa có consumer |
@@ -825,7 +825,7 @@ universe validate thì bật profile là chặn oan các công thức đang ch�
 | `requires_ctx_inject_prefix` | Requires CTX Inject Prefix? | Check | Bắt buộc tiền tố inject | Không vào tính toán — `al_bom_item.py:130` chặn save | GIỮ — cổng kiểm dữ liệu |
 | `has_weight` | Has Weight (kg/m)? | Check | Nhóm có trọng lượng | `engine/bom_orchestrator.py:990-993` nạp `has_weight`; `:1142` → cột Trọng lượng ở kết quả; `formula_handlers.py:287-290` lọc pattern | GIỮ — engine dùng |
 | `has_dimensions` | Has Dimensions (WxH)? | Check | Nhóm có kích thước | Không vào số tiền — `formula_handlers.py:288-296` lọc pattern cho dropdown | GIỮ — lọc pattern |
-| `default_scrap_pct` | Default Scrap % | Float | Hao hụt mặc định | `engine/bom_orchestrator.py:990-992` nạp `scrap_pct`; B3 nhân vào `total_qty`, chỉ khi `AL Bom Set.apply_scrap_pct` bật (`:2034,2138`) | GIỮ — engine dùng (opt-in) |
+| `default_scrap_pct` | Default Scrap % | Float | Hao hụt mặc định | `engine/bom_orchestrator.py:990-992` nạp `scrap_pct`; B3 nhân vào `total_qty`, chỉ khi `AL BOM.apply_scrap_pct` bật (`:2034,2138`) | GIỮ — engine dùng (opt-in) |
 | `is_active` | Is Active? | Check | Bật/tắt nhóm | Không vào tính toán — **không query nào lọc cờ này của AL Material Category** (các hit `is_active` là của doctype khác) | ẨN — cờ không có tác dụng |
 
 **Giảm phức tạp:**
@@ -869,7 +869,7 @@ universe validate thì bật profile là chặn oan các công thức đang ch�
 
 | Field | Nhãn | Kiểu | Mục đích | Vào tính toán thế nào | Đánh giá |
 |---|---|---|---|---|---|
-| `type_code` | Type Code | Data | Mã loại, khóa chính | Gián tiếp — là `record_name` mà `al_bom_engine/system_variable_resolver.py:150-153` đọc qua field Link trên `AL Bom Set` | GIỮ — khóa chính |
+| `type_code` | Type Code | Data | Mã loại, khóa chính | Gián tiếp — là `record_name` mà `al_bom_engine/system_variable_resolver.py:150-153` đọc qua field Link trên `AL BOM` | GIỮ — khóa chính |
 | `type_name` | Type Name | Data | Tên loại | Không vào tính toán — chỉ seed ghi (`setup/seed_demo_data.py:187`) | GIỮ — nhãn người đọc |
 | `nc_pct` | NC SX (%) | Float | % nhân công sản xuất | `system_variable_resolver.py:187` đọc qua `source_field` của biến `NC_SX_PCT`; engine dùng ở B6 | GIỮ — engine dùng |
 | `nc_ld_rate` | NC LD Rate (%) | Float | % nhân công lắp đặt | `system_variable_resolver.py:187` qua `source_field` của biến `NC_LD_PCT` | GIỮ — engine dùng |
@@ -892,7 +892,7 @@ universe validate thì bật profile là chặn oan các công thức đang ch�
 |---|---|---|---|---|---|
 | `system_code` | System Code | Data | Mã hệ, khóa chính | Gián tiếp — là `record_name` resolver đọc (`system_variable_resolver.py:150-153`); `api/__init__.py:1133` lấy làm mã hiển thị | GIỮ — khóa chính |
 | `system_name` | System Name | Data | Tên hệ | Không vào tính toán — `api/__init__.py:1134` hiển thị ở dialog | GIỮ — nhãn người đọc |
-| `brand` | Brand | Link | Hãng nhôm | Không vào tính toán — dialog lấy brand từ **`AL Bom Set.brand`** (`api/__init__.py:1136`), không đọc field này | GIỮ — dữ liệu nghiệp vụ phải thấy |
+| `brand` | Brand | Link | Hãng nhôm | Không vào tính toán — dialog lấy brand từ **`AL BOM.brand`** (`api/__init__.py:1136`), không đọc field này | GIỮ — dữ liệu nghiệp vụ phải thấy |
 | `is_active` | Is Active? | Check | Bật/tắt hệ | Không vào tính toán — 0 tham chiếu | ẨN — cờ không có tác dụng |
 | `offset_frame` | Offset Frame (mm) | Float | Khe hở khung–cánh | `system_variable_resolver.py:187` đọc qua `source_field` của biến `OFFSET_FRAME` | GIỮ — engine dùng |
 | `offset_glass` | Offset Glass (mm) | Float | Khe hở cánh–kính | `system_variable_resolver.py:187` qua biến `OFFSET_GLASS` | GIỮ — engine dùng |
@@ -927,7 +927,7 @@ universe validate thì bật profile là chặn oan các công thức đang ch�
 #### AL Row Literal — bảng con, 7 field
 
 **Vai trò:** Bảng con của `AL Variable Settings`. Khai **tên** các biến engine inject theo từng dòng BOM (`unit_price`, `glass_thick`, `scrap_pct`…).
-**Ai dùng:** catalog gợi ý (`variable_sources/adapters.py:628-669`); API `get_row_literal_names` (`api/variable_catalog.py:294-314`) → dùng để **validate** `rule_input_expr` của `AL Bom Set` (`al_bom_engine/doctype/al_bom_set/al_bom_set.py:13-28`). **Không engine nào đọc bảng này để lấy giá trị.**
+**Ai dùng:** catalog gợi ý (`variable_sources/adapters.py:628-669`); API `get_row_literal_names` (`api/variable_catalog.py:294-314`) → dùng để **validate** `rule_input_expr` của `AL BOM` (`al_bom_engine/doctype/al_bom/al_bom.py:13-28`). **Không engine nào đọc bảng này để lấy giá trị.**
 **Tổng kết:** 7 field · 0 field vào engine tính toán · 7 field chỉ để cấu hình/hiển thị · 0 field không có tham chiếu · **đề xuất:** giữ 7, nhưng sửa mô tả.
 
 | Field | Nhãn | Kiểu | Mục đích | Vào tính toán thế nào | Đánh giá |
@@ -1099,7 +1099,7 @@ universe validate thì bật profile là chặn oan các công thức đang ch�
 |---|---|---|---|---|---|
 | `set_code` | Set Code | Data | Mã bộ, khóa chính | Không vào tính toán — `api/__init__.py:1156` hiển thị; `adapters.py:485` làm `source_ref` + tên nhóm | GIỮ — khóa chính |
 | `set_name` | Set Name | Data | Tên bộ | Không vào tính toán — `api/__init__.py:1157,1076`; `adapters.py:486` | GIỮ — nhãn người đọc |
-| `product_type` | Product Type | Link | Loại sản phẩm áp dụng | Không vào số tiền — dùng để **tự tìm bộ** khi chứng từ có `product_type` mà không có field Link trực tiếp: `api/__init__.py:1035-1047` và `variable_sources/adapters.py:424-447` (cùng quy tắc `modified desc`). Dialog Tham số BOM đi theo `AL Bom Set.variable_set` (`api/__init__.py:1154-1155`), không dùng field này | GIỮ — đường chọn set tự động |
+| `product_type` | Product Type | Link | Loại sản phẩm áp dụng | Không vào số tiền — dùng để **tự tìm bộ** khi chứng từ có `product_type` mà không có field Link trực tiếp: `api/__init__.py:1035-1047` và `variable_sources/adapters.py:424-447` (cùng quy tắc `modified desc`). Dialog Tham số BOM đi theo `AL BOM.variable_set` (`api/__init__.py:1154-1155`), không dùng field này | GIỮ — đường chọn set tự động |
 | `is_active` | Is Active? | Check | Bật/tắt bộ | Không vào số tiền — lọc ở đường tự tìm (`api/__init__.py:1041`, `adapters.py:439`), nhưng **không kiểm** khi Bom Set Link trực tiếp (`api/__init__.py:1154-1155`) | GIỮ — cần thống nhất |
 | `items` | Variables | Table | Danh sách biến của bộ | Không vào số tiền — `api/__init__.py:1158`; `adapters.py:487` duyệt từng dòng | GIỮ — ruột của bộ |
 
@@ -1244,7 +1244,7 @@ nhập trên form `AL Accessory Set`.
 #### AL Accessory Set — doc, 8 field
 
 **Vai trò:** Bộ phụ kiện dùng chung cho nhiều BOM. Người cấu hình tạo; BOM trỏ tới qua
-`AL Bom Set.default_accessory_set` hoặc biến `accessory_set` trong `al_bom_vars`.
+`AL BOM.default_accessory_set` hoặc biến `accessory_set` trong `al_bom_vars`.
 **Ai dùng:** Engine B2 (`_load_accessories`, `bom_orchestrator.py:835-888`); API hiển thị tên bộ
 (`api/__init__.py:1140-1144`); danh mục biến (autocomplete) đọc `variable_set`.
 **Tổng kết:** 8 field · 2 field vào engine · 3 field cấu hình/hiển thị · 3 field không tham chiếu ·
@@ -1281,12 +1281,12 @@ giá và nút tạo phiên bản.
 |---|---|---|---|---|---|
 | `bom_code` | BOM Code | Data | Mã BOM = tên bản ghi | `bom_orchestrator.py:317` lấy từ Quotation Item; `:325` nạp BOM | GIỮ |
 | `bom_name` | BOM Name | Data | Tên sản phẩm cho người đọc | `api/__init__.py:1106,1369` trả về dialog | GIỮ |
-| `product_type` | Product Type | Link AL Product Type | Phân loại sản phẩm | Không ai đọc — biến hệ thống `NC_*` lấy `product_type` của **AL Bom Set**, không phải của BOM | ẨN — gây hiểu nhầm là có tác dụng |
-| `brand` | Brand | Link Brand | Hãng nhôm | Không ai đọc — `api/__init__.py:1136` đọc `brand` của **AL Bom Set** | ẨN |
+| `product_type` | Product Type | Link AL Product Type | Phân loại sản phẩm | Không ai đọc — biến hệ thống `NC_*` lấy `product_type` của **AL BOM**, không phải của BOM | ẨN — gây hiểu nhầm là có tác dụng |
+| `brand` | Brand | Link Brand | Hãng nhôm | Không ai đọc — `api/__init__.py:1136` đọc `brand` của **AL BOM** | ẨN |
 | `representative_item` | Mã sản phẩm | Link Item | Ảnh/mã sản phẩm ở đầu dialog báo giá | `api/__init__.py:1381,1397-1419` (chỉ hiển thị) | GIỮ |
 | `is_active` | Is Active? | Check | Cờ tắt BOM | Không có tham chiếu | CHỜ-DỮ-LIỆU |
-| `bom_set` | BOM Set | Link AL Bom Set | Trỏ tới cấu trúc vật tư | `bom_orchestrator.py:828-830` — B1/B2 nạp Bom Set từ đây | GIỮ |
-| `pk_set` | Accessory Set (Optional) | Link AL Accessory Set | Ý định bộ phụ kiện riêng cho BOM | Không có tham chiếu; engine lấy `AL Bom Set.default_accessory_set` (`:846`) hoặc `al_bom_vars.accessory_set` (`:468`) | BỎ — thay bằng 1 trong 2 đường đang chạy |
+| `bom_set` | BOM Set | Link AL BOM | Trỏ tới cấu trúc vật tư | `bom_orchestrator.py:828-830` — B1/B2 nạp Bom Set từ đây | GIỮ |
+| `pk_set` | Accessory Set (Optional) | Link AL Accessory Set | Ý định bộ phụ kiện riêng cho BOM | Không có tham chiếu; engine lấy `AL BOM.default_accessory_set` (`:846`) hoặc `al_bom_vars.accessory_set` (`:468`) | BỎ — thay bằng 1 trong 2 đường đang chạy |
 | `default_cost_template` | Default Cost Template | Link AL Cost Template | Mẫu công thức giá thành | `al_bom_version.py:141-143` chụp vào `cost_template_snapshot`; B6 đọc snapshot (`bom_orchestrator.py:2489`) | GIỮ — nguồn duy nhất của giá bán |
 | `current_version` | Current Version | Link AL BOM Version | Phiên bản đang dùng | `bom_orchestrator.py:326-329` (B0); `al_bom_version.py:42` ghi khi Published | GIỮ |
 | `create_new_version_btn` | Tạo BOM Version mới | Button | Nút gọi `create_bom_version` | `al_bom.py:102-115`; `al_bom.js:16` | GIỮ |
@@ -1329,7 +1329,7 @@ giá và nút tạo phiên bản.
 #### AL Bom Item — bảng con, 38 field
 
 **Vai trò:** Dòng vật tư trung tâm — mỗi dòng là một thành phần của sản phẩm (nhôm, kính, thép,
-phụ kiện…). Người cấu hình nhập trong `AL Bom Set.items`.
+phụ kiện…). Người cấu hình nhập trong `AL BOM.items`.
 **Ai dùng:** Engine B2 (nạp dữ liệu chủ) + B3 (dựng công thức) + B4 (tính) + B5 (gán ngăn chi phí).
 **Tổng kết:** 38 field · 16 field vào engine · 2 field được biên dịch nhưng kết quả không ai đọc ·
 7 field cấu hình/hiển thị/validate · 13 field không tham chiếu · **đề xuất:** giữ 21, bỏ 6, ẩn 10, gộp 1.
@@ -1406,7 +1406,7 @@ phụ kiện…). Người cấu hình nhập trong `AL Bom Set.items`.
 
 ---
 
-#### AL Bom Set — doc, 14 field
+#### AL BOM — doc, 14 field
 
 **Vai trò:** Cấu trúc sản phẩm: danh sách `AL Bom Item` + các cấu hình dùng chung (nhóm sản phẩm,
 hệ profile, bộ biến, bộ phụ kiện mặc định, cách dựng công thức).
@@ -1452,7 +1452,7 @@ B6 (đọc `cost_template_snapshot`). Workflow điều khiển `workflow_state`.
 
 | Snapshot | Người ghi | Engine đọc | Cảnh báo |
 |---|---|---|---|
-| `bom_set_snapshot` (JSON) | `al_bom_version.py:19-25` → `_take_snapshots()` `:108-138`, chạy ở `before_insert` | B2 `bom_orchestrator.py:894-900` — **chỉ đọc khoá `items`** | Có người ghi, có người đọc. Header (`set_code`, `set_name`, `product_type`, `profile_system`) được chụp nhưng engine **không đọc** — B1 vẫn lấy `profile_system`/`product_type` **live** từ `AL Bom Set` (`:655-685`, `:771-774`). Sửa Bom Set sau khi publish ⇒ biến `OFFSET_*`/`NC_*` đổi theo ⇒ **báo giá cũ không tái lập được** dù snapshot items đã đóng băng |
+| `bom_set_snapshot` (JSON) | `al_bom_version.py:19-25` → `_take_snapshots()` `:108-138`, chạy ở `before_insert` | B2 `bom_orchestrator.py:894-900` — **chỉ đọc khoá `items`** | Có người ghi, có người đọc. Header (`set_code`, `set_name`, `product_type`, `profile_system`) được chụp nhưng engine **không đọc** — B1 vẫn lấy `profile_system`/`product_type` **live** từ `AL BOM` (`:655-685`, `:771-774`). Sửa Bom Set sau khi publish ⇒ biến `OFFSET_*`/`NC_*` đổi theo ⇒ **báo giá cũ không tái lập được** dù snapshot items đã đóng băng |
 | `cost_template_snapshot` (JSON) | Duy nhất `al_bom_version.py:140-159` (`before_insert`), chỉ khi `AL BOM.default_cost_template` có giá trị | B6 `bom_orchestrator.py:2489-2499`; dòng `is_final_price`/`is_pre_vat_price` đọc tiếp ở `:2601-2619` | **Rủi ro cao:** nếu tạo phiên bản lúc BOM chưa có `default_cost_template`, field này **rỗng vĩnh viễn** — không có backfill khi publish (hàm `_backfill_pricing_snapshot_on_publish` chỉ chụp bù *pricing dimension*, `:60-77`). B6 gặp rỗng thì `return` im lặng (`:2489-2490`) ⇒ **giá bán = 0, không có lỗi nào được ném** |
 | `pricing_dimension_snapshot` (Long Text) | `before_insert` (`:24-25`) + chụp bù đúng lúc chuyển Published (`:60-77`) | B2 `_get_dim_fieldnames` `:1194-1216` và `_get_dim_mappings_raw` `:1256-1273`; dùng cho tra giá composite và `multiplier_chain` | Có người ghi, có người đọc, có bảo vệ bất biến (`:79-106`). Phiên bản cũ chưa có snapshot sẽ rơi về **cấu hình live** (`:1218-1242`) — mất tính tái lập, có cảnh báo trong log |
 
@@ -1639,7 +1639,7 @@ là form chuẩn của Frappe + Workflow. Không engine nào đọc bảng này.
 | AL BOM | 13 | 4 | 3 | 6 | Giữ 7, bỏ 2, ẩn 3, 1 chờ dữ liệu |
 | AL BOM Change Log | 7 | 0 | 0 | 7 | Ẩn cả bảng, đếm dữ liệu rồi bỏ |
 | AL Bom Item | 38 | 16 (+2 biên dịch mà bỏ kết quả) | 7 | 13 | Giữ 21, bỏ 6, ẩn 10, gộp 1 |
-| AL Bom Set | 14 | 7 | 4 | 3 | Giữ 11, ẩn 2, 1 chờ dữ liệu |
+| AL BOM | 14 | 7 | 4 | 3 | Giữ 11, ẩn 2, 1 chờ dữ liệu |
 | AL BOM Version | 9 | 4 | 2 | 3 | Giữ 6, bỏ 2 (gồm bảng Change Log), ẩn 1 |
 | AL Cost Bucket | 12 | 3 | 3 | 6 | Giữ 6, ẩn 4, bỏ 1, 1 chờ dữ liệu |
 | AL Cost Template | 6 | 2 | 2 | 2 | Giữ 4, ẩn 1, 1 chờ dữ liệu |
@@ -1656,7 +1656,7 @@ là form chuẩn của Frappe + Workflow. Không engine nào đọc bảng này.
 **Ba việc nên làm trước trong nhóm này:**
 
 1. **Sửa lỗ hổng tái lập của phiên bản**: B1 vẫn đọc `profile_system`/`product_type` **live** từ
-   `AL Bom Set` (`bom_orchestrator.py:655-685, 771-774`) dù snapshot đã chụp chúng
+   `AL BOM` (`bom_orchestrator.py:655-685, 771-774`) dù snapshot đã chụp chúng
    (`al_bom_version.py:132-138`). Sửa Bom Set sau khi publish là báo giá cũ đổi giá — trong khi cả
    hệ thống được thiết kế để chống đúng điều này.
 2. **Chặn phiên bản thiếu `cost_template_snapshot`**: B6 trả về im lặng (`bom_orchestrator.py:2489-2490`)
@@ -2355,7 +2355,7 @@ Phân loại field theo vai trò dự kiến:
 **2. Đường đọc `bom_set_snapshot` và cách tính thiếu hụt**
 
 *Ghi:* `al_bom_engine/doctype/al_bom_version/al_bom_version.py:130-138` dựng JSON
-`{"set_code","set_name","product_type","profile_system","items":[ {...} ]}` từ các dòng `AL Bom Set`;
+`{"set_code","set_name","product_type","profile_system","items":[ {...} ]}` từ các dòng `AL BOM`;
 mỗi dòng là **toàn bộ field dữ liệu** của `AL Bom Item` (`_snapshot_item_row`, `:207-214`).
 
 *Đọc (đường duy nhất):* `al_buying/doctype/al_material_plan/al_material_plan.py:33-44` —
@@ -2695,7 +2695,7 @@ bấm "Add row" trên form cha, và script seed dựng bộ demo.
 | `alert_type` | Alert Type | Select | Loại cảnh báo | **Không có consumer** — không nhánh mã nào đọc `alert_type` | ẨN — giữ cho tới khi làm engine cảnh báo |
 | `is_active` | Is Active? | Check | Ý định: bật/tắt | **Không có consumer** — không nơi nào lọc (`engine:698,1227,1277` là Profile System / Variable Dimension Mapping) | ẨN — công tắc giả |
 | `cooldown_minutes` | Cooldown (minutes) | Int | Giãn cách giữa 2 lần bắn | Không có consumer | CHỜ-DỮ-LIỆU |
-| `variable_profile` | Variable Profile | Link (AL Variable Profile) | Mô tả ghi: "lọc danh sách biến gợi ý cho Trigger Condition" | **Không có consumer** — `al_alert_config.py:11` gọi `build_known_names("AL Alert Config", self.name)` **không truyền** `fieldname`/profile. Các hit `patches/v28_14/seed_bom_profile.py:38,150` là `AL Bom Set` | ẨN — mô tả field đang hứa điều mã không làm |
+| `variable_profile` | Variable Profile | Link (AL Variable Profile) | Mô tả ghi: "lọc danh sách biến gợi ý cho Trigger Condition" | **Không có consumer** — `al_alert_config.py:11` gọi `build_known_names("AL Alert Config", self.name)` **không truyền** `fieldname`/profile. Các hit `patches/v28_14/seed_bom_profile.py:38,150` là `AL BOM` | ẨN — mô tả field đang hứa điều mã không làm |
 | `trigger_condition` | Trigger Condition (FB formula) | Small Text | Biểu thức quyết định khi nào bắn | `al_alert_config.py:12` — `check_formula(...)` chặn lưu nếu sai cú pháp; đăng ký widget công thức tại `patches/v28_14/seed_variable_catalog.py:135` | GIỮ — field duy nhất có tiêu thụ thật |
 | `recipients` | Recipients | Table MultiSelect (options=`User`) | Người nhận | Không có consumer. **Và không lưu được dòng**: `Table MultiSelect` đòi `options` là DocType bảng con (`istable=1`); `User` không phải bảng con | BỎ — đường thay thế: bảng con riêng `AL Alert Recipient` (Link User) hoặc `Small Text` danh sách email |
 | `notification_channel` | Notification Channel | Select | Kênh gửi | Không có consumer | CHỜ-DỮ-LIỆU |
@@ -2914,7 +2914,7 @@ field — có thể lệch vài đơn vị, không phải mâu thuẫn.
 |---|---|---|---|---|
 | AL Bom Item | 38 | 9 | 29 | Dòng vật tư trung tâm: 6 field là tàn dư mô hình giá cũ, 8 cờ tính năng chưa cài |
 | AL Change Order | 15 | 4 | 11 | Chỉ `validate`; workflow duyệt chưa được cài |
-| AL Bom Set | 14 | 0 | 14 | Toàn bộ field đều vào engine — không cắt được |
+| AL BOM | 14 | 0 | 14 | Toàn bộ field đều vào engine — không cắt được |
 | AL AI Suggestion Log | 13 | 11 | 2 | Không có runtime; 11 field chỉ để form |
 | AL BOM | 13 | 3 | 10 | Cấu hình gốc; phần lớn field thật sự dùng |
 | AL Variable Profile Rule | 13 | 0 | 13 | Nhiều field nhưng **không field nào đổi số tiền** — chỉ lọc gợi ý |
@@ -2948,7 +2948,7 @@ rời khỏi màn hình mà không đổi một phép tính nào.
 | **B — Vừa** | A + xoá khai báo 21 field `BỎ` + gộp 5 field `GỘP` | Field khai báo còn **548** | M | Thấp, nhưng **phải soát §7.3 trước**: xoá field mà còn công thức trỏ tới thì tính giá ném `NameError`; cột DB vẫn còn | Sau khi A chạy 1 chu kỳ **và Owner xác nhận** |
 | **C — Triệt để** | B + xử lý 124 field `CHỜ-DỮ-LIỆU` (đo dữ liệu từng field) + quyết định 17 DocType | Có thể còn **≈ 424** field | L (nhiều tuần) | Trung bình — mất dữ liệu người dùng đã nhập | Khi Owner xác nhận phạm vi sản phẩm |
 
-**Không khuyến nghị** một "phương án D" là gộp DocType: các cặp trùng vai (`AL BOM`/`AL Bom Set`/
+**Không khuyến nghị** một "phương án D" là gộp DocType: các cặp trùng vai (`AL BOM`/`AL BOM`/
 `AL BOM Version`) khác nhau ở vòng đời, gộp là đổi khoá ngoại của dữ liệu đã submit (§7.4).
 
 ### 9.5 21 field đề xuất bỏ

@@ -27,8 +27,8 @@ mở rộng. Nút hiện ngay khi mở form có dòng sẵn; không nhân đôi 
 ## Vùng "Chọn BOM"
 
 Chọn **BOM** và **BOM Version**. Bên dưới là **Thông tin sản phẩm** — các ô chỉ đọc,
-bố cục 2 cột: **BOM**, **Bom Set**, **Variable Set**, **Hệ profile**, **Hãng nhôm**,
-**Phụ kiện**. Mỗi ô hiện `tên (mã)`; thiếu dữ liệu hiện **"—"**. Đổi BOM thì các ô này
+bố cục 2 cột: **BOM**, **Variable Set**, **Hệ profile**, **Hãng nhôm**, **Phụ kiện**
+(BOM đã gồm đầy đủ cấu trúc và dòng vật tư nên không còn ô «Bộ BOM» riêng). Mỗi ô hiện `tên (mã)`; thiếu dữ liệu hiện **"—"**. Đổi BOM thì các ô này
 và vùng tham số **vẽ lại ngay trong cửa sổ** (không mở cửa sổ mới).
 
 ## Vùng tham số

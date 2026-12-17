@@ -25,7 +25,7 @@ if _APP_ROOT not in sys.path:
 
 _BOM_REL = "alumglass/al_bom_engine/doctype/al_bom_item/al_bom_item.json"
 _COLOR_REL = "alumglass/al_master_data/doctype/al_color_standard/al_color_standard.json"
-_BOM_JS_REL = "alumglass/al_bom_engine/doctype/al_bom_set/al_bom_set.js"
+_BOM_JS_REL = "alumglass/al_bom_engine/doctype/al_bom/al_bom.js"
 _PATCH_REL = "alumglass/patches/v1_0/count_dead_fields.py"
 
 DEAD_BOM = ("price_rule", "formula_set", "panel_count_formula",

@@ -1,7 +1,7 @@
 ---
 title: "Xác nhận công thức khi lưu + Kính theo vị trí + Workflow phê duyệt (sau vá V6 P10)"
 contexts:
-  - "Form/AL Bom Set"
+  - "Form/AL BOM"
   - "Form/AL Accessory Set"
   - "Form/AL Alert Config"
   - "Form/AL BOM Version"
@@ -26,7 +26,7 @@ biến sai chỉ lộ ra lúc tính BOM thật cho khách hàng. Sau vá:
 
 | Nơi gõ | Hành vi khi lưu |
 |---|---|
-| **AL Bom Set** — field width/height/qty/show_condition/item_condition_formula trên các dòng | Save bị **chặn** nếu biến/hàm sai hoặc không khai báo, kể cả công thức cross-row `items.<slug>.<field>` (đã được chuẩn hóa đúng như engine khi tính). Dòng `rule_input_expr` (mode Rule) phải đúng định dạng `items.<slug>.<field>` |
+| **AL BOM** — field width/height/qty/show_condition/item_condition_formula trên các dòng | Save bị **chặn** nếu biến/hàm sai hoặc không khai báo, kể cả công thức cross-row `items.<slug>.<field>` (đã được chuẩn hóa đúng như engine khi tính). Dòng `rule_input_expr` (mode Rule) phải đúng định dạng `items.<slug>.<field>` |
 | **AL Accessory Set** — `qty_formula` (giờ có autocomplete) | Save bị **chặn** nếu biến sai |
 | **AL Alert Config** — `trigger_condition` | Save bị **chặn** nếu biến sai |
 

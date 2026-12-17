@@ -12,12 +12,11 @@
 
 Mở **AL BOM** của sản phẩm → nút **"Cấu hình sản phẩm"** (mở trang `al-product-config`).
 
-Trang gom 7 khối, **chỉ đọc**:
+Trang gom 6 khối, **chỉ đọc**:
 
 | Khối | Cho biết |
 |---|---|
-| Sản phẩm | mã, tên, trạng thái version hiện tại |
-| Bộ BOM | bộ dòng BOM sản phẩm đang dùng |
+| Sản phẩm | mã, tên, số dòng vật tư, trạng thái version hiện tại (BOM đã gồm cả bộ dòng vật tư nên không có thẻ «Bộ BOM» riêng) |
 | Bộ phụ kiện | bộ phụ kiện đi kèm |
 | Bộ biến | bộ biến người dùng nhập |
 | Mẫu tính giá | mẫu tính giá đang gắn |
@@ -42,7 +41,7 @@ Khối lỗi không làm hỏng các khối khác. Bấm **Tải lại** ở gó
 
 ## 2. Tạo sản phẩm mới từ một bộ mẫu
 
-1. Mở **AL Bom Set** của bộ mẫu (ví dụ bộ cửa đi 2 cánh).
+1. Mở **AL BOM** của bộ mẫu (ví dụ bộ cửa đi 2 cánh).
 2. Bấm **"Tạo sản phẩm từ bộ này"**.
 3. Nhập **tên mới**; **mã mới có thể để trống** — máy tự đặt mã chưa trùng (`…-MOI2`, `…-MOI3`…)
    và hiện mã đó trong kế hoạch. Muốn mã riêng thì nhập tay; mã trùng ⇒ hệ thống báo và

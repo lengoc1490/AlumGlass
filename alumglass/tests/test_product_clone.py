@@ -32,15 +32,6 @@ SOURCE_SET = "CDMQ-2C"
 
 # ── Lược đồ giả: đủ field để kiểm copy theo meta ────────────────────────
 SCHEMA = {
-    "AL Bom Set": {
-        "code": "set_code",
-        "children": {"items": "AL Bom Item"},
-        "fields": [
-            "set_code", "set_name", "item_code", "product_type", "brand",
-            "profile_system", "variable_set", "default_accessory_set",
-            "version", "is_active", "variable_profile", "items",
-        ],
-    },
     "AL Accessory Set": {
         "code": "set_code",
         "children": {"items": "AL Accessory Item"},
@@ -91,8 +82,14 @@ SCHEMA = {
     },
     "AL BOM": {
         "code": "bom_code",
-        "children": {},
-        "fields": ["bom_code", "bom_name", "bom_set", "default_cost_template"],
+        "children": {"items": "AL Bom Item"},
+        "fields": [
+            "bom_code", "bom_name", "representative_item", "product_type",
+            "brand", "profile_system", "variable_set",
+            "default_accessory_set", "variable_profile",
+            "default_cost_template", "is_active",
+            "default_installation_team", "items",
+        ],
     },
     "AL BOM Version": {
         "code": None,
@@ -101,7 +98,7 @@ SCHEMA = {
     },
 }
 
-CLONE_DOCTYPES = ("AL Bom Set", "AL Accessory Set", "AL Cost Template",
+CLONE_DOCTYPES = ("AL BOM", "AL Accessory Set", "AL Cost Template",
                   "AL Variable Set")
 
 
@@ -321,12 +318,13 @@ def _seed():
     frappe.logs = []
     frappe.denied = set()
     frappe.reads = []
-    _stored("AL Bom Set", SOURCE_SET, {
-        "set_code": SOURCE_SET, "set_name": "Cửa đi 2 cánh",
-        "item_code": "SP-CD-2C", "product_type": "PT-CUA-DI",
+    _stored("AL BOM", SOURCE_SET, {
+        "bom_code": SOURCE_SET, "bom_name": "Cửa đi 2 cánh",
+        "representative_item": "SP-CD-2C", "product_type": "PT-CUA-DI",
         "brand": "ALU", "profile_system": "ALUMIL_M9560",
         "variable_set": "VS-1", "default_accessory_set": "ACC-1",
-        "version": "v9", "is_active": 1,
+        "default_installation_team": "TEAM-1", "is_active": 1,
+        "default_cost_template": "CT-1",
     }, rows=SOURCE_ROWS)
     _stored("AL Accessory Set", "ACC-1", {
         "set_code": "ACC-1", "set_name": "Phụ kiện chuẩn",
@@ -350,12 +348,8 @@ def _seed():
         {"line_code": "GIA_VAT", "calc_formula": "a * 1.1"},
         {"line_code": "CP_NHANCONG", "calc_formula": "a * 0.2"},
     ])
-    _stored("AL BOM", "BOM-1", {
-        "bom_code": "BOM-1", "bom_set": SOURCE_SET,
-        "default_cost_template": "CT-1",
-    })
     _stored("AL BOM Version", "V-SNAP", {
-        "version_name": "V-SNAP", "bom_set": "BOM-1",
+        "version_name": "V-SNAP", "bom": SOURCE_SET,
         "bom_set_snapshot": json.dumps({
             "set_code": SOURCE_SET,
             "set_name": "Cửa đi 2 cánh (bản chốt)",
@@ -365,15 +359,15 @@ def _seed():
         }),
     })
     _stored("AL BOM Version", "V-EMPTY", {
-        "version_name": "V-EMPTY", "bom_set": "BOM-1",
+        "version_name": "V-EMPTY", "bom": SOURCE_SET,
         "bom_set_snapshot": "",
     })
     _stored("AL BOM Version", "V-BROKEN", {
-        "version_name": "V-BROKEN", "bom_set": "BOM-1",
+        "version_name": "V-BROKEN", "bom": SOURCE_SET,
         "bom_set_snapshot": "{không phải json",
     })
     _stored("AL BOM Version", "V-NOROWS", {
-        "version_name": "V-NOROWS", "bom_set": "BOM-1",
+        "version_name": "V-NOROWS", "bom": SOURCE_SET,
         "bom_set_snapshot": json.dumps({"set_code": SOURCE_SET, "items": []}),
     })
 
@@ -401,7 +395,7 @@ class TestCloneProduct(CloneTestBase):
         self.assertTrue(result["ok"])
         self.assertFalse(result["dry_run"])
         self.assertEqual(_codes(result), [
-            ("AL Bom Set", "CDMQ-MOI"),
+            ("AL BOM", "CDMQ-MOI"),
             ("AL Variable Set", "CDMQ-MOI-VS"),
             ("AL Accessory Set", "CDMQ-MOI-ACC"),
             ("AL Cost Template", "CDMQ-MOI-CT"),
@@ -413,22 +407,22 @@ class TestCloneProduct(CloneTestBase):
     def test_so_dong_con_bang_nguon_va_noi_dung_khop(self):
         pc.clone_product(SOURCE_SET, "CDMQ-MOI", "Cửa đi mới")
 
-        new_set = _record("AL Bom Set", "CDMQ-MOI")
-        source_set = _record("AL Bom Set", SOURCE_SET)
+        new_set = _record("AL BOM", "CDMQ-MOI")
+        source_set = _record("AL BOM", SOURCE_SET)
         self.assertEqual(len(new_set.items), len(source_set.items))
 
         for new_row, old_row in zip(new_set.items, source_set.items, strict=False):
             self.assertEqual(_row_data(new_row), _row_data(old_row))
         # Field KHÔNG được mã nhắc tên vẫn đi theo (copy_doc theo meta):
-        self.assertEqual(new_set.version, "v9")
+        self.assertEqual(new_set.default_installation_team, "TEAM-1")
         self.assertEqual(new_set.brand, "ALU")
         self.assertEqual(new_set.items[0].supplier_location, "HCM")
 
     def test_bo_moi_doc_lap_voi_bo_nguon(self):
         pc.clone_product(SOURCE_SET, "CDMQ-MOI", "Cửa đi mới")
 
-        new_set = _record("AL Bom Set", "CDMQ-MOI")
-        source_set = _record("AL Bom Set", SOURCE_SET)
+        new_set = _record("AL BOM", "CDMQ-MOI")
+        source_set = _record("AL BOM", SOURCE_SET)
         # Trỏ sang bộ con MỚI, không dùng chung bộ của bộ mẫu.
         self.assertEqual(new_set.default_accessory_set, "CDMQ-MOI-ACC")
         self.assertEqual(new_set.variable_set, "CDMQ-MOI-VS")
@@ -440,9 +434,9 @@ class TestCloneProduct(CloneTestBase):
 
         # Sửa bộ mới ⇒ bộ nguồn không đổi.
         new_set.items[0].width = "9999"
-        new_set.set_name = "Đã sửa"
+        new_set.bom_name = "Đã sửa"
         self.assertEqual(source_set.items[0].width, "1000")
-        self.assertEqual(source_set.set_name, "Cửa đi 2 cánh")
+        self.assertEqual(source_set.bom_name, "Cửa đi 2 cánh")
 
     def test_tuy_chon_ma_rieng_va_json_string(self):
         result = pc.clone_product(
@@ -453,34 +447,32 @@ class TestCloneProduct(CloneTestBase):
                 "cost_template": "CT-RIENG",
             }))
         self.assertEqual(_codes(result), [
-            ("AL Bom Set", "CDMQ-OPT"),
+            ("AL BOM", "CDMQ-OPT"),
             ("AL Variable Set", "VS-RIENG"),
             ("AL Accessory Set", "ACC-RIENG"),
             ("AL Cost Template", "CT-RIENG"),
         ])
-        self.assertEqual(_record("AL Bom Set", "CDMQ-OPT")
+        self.assertEqual(_record("AL BOM", "CDMQ-OPT")
                          .default_accessory_set, "ACC-RIENG")
 
     def test_tuy_chon_la_thi_canh_bao(self):
         result = pc.clone_product(SOURCE_SET, "CDMQ-MOI",
                                   options={"accsessory_set": "GO-NHAM"})
         self.assertTrue(result["ok"])
-        self.assertTrue(any("accsessory_set" in warning
-                            for warning in result["warnings"]))
+        warning = next((w for w in result["warnings"] if "bỏ qua" in w), "")
+        self.assertTrue(warning, result["warnings"])
+        self.assertIn("bộ phụ kiện", warning)
+        self.assertIn("bộ biến", warning)
+        self.assertIn("mẫu tính giá chi phí", warning)
+        self.assertNotIn("accsessory_set", warning)
 
-    def test_nhieu_bo_gia_thi_danh_so(self):
-        _stored("AL BOM", "BOM-2", {
-            "bom_code": "BOM-2", "bom_set": SOURCE_SET,
-            "default_cost_template": "CT-2",
-        })
-        _stored("AL Cost Template", "CT-2", {
-            "template_code": "CT-2", "template_name": "Bộ giá 2",
-        }, rows=[{"line_code": "TONG_VL", "calc_formula": "a"}])
-
+    def test_bo_gia_di_kem_duoc_nhan_ban(self):
         result = pc.clone_product(SOURCE_SET, "CDMQ-MOI")
         cost_codes = [code for doctype, code in _codes(result)
                       if doctype == "AL Cost Template"]
-        self.assertEqual(cost_codes, ["CDMQ-MOI-CT", "CDMQ-MOI-CT2"])
+        self.assertEqual(cost_codes, ["CDMQ-MOI-CT"])
+        template = _record("AL Cost Template", "CDMQ-MOI-CT")
+        self.assertEqual(len(template.items), 3)
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -491,7 +483,7 @@ class TestNoProvenance(CloneTestBase):
         pc.clone_product(SOURCE_SET, "CDMQ-MOI", "Cửa đi mới")
 
         expected = {
-            "AL Bom Set": "CDMQ-MOI",
+            "AL BOM": "CDMQ-MOI",
             "AL Accessory Set": "CDMQ-MOI-ACC",
             "AL Variable Set": "CDMQ-MOI-VS",
             "AL Cost Template": "CDMQ-MOI-CT",
@@ -504,7 +496,7 @@ class TestNoProvenance(CloneTestBase):
     def test_khong_dong_vao_bo_nguon(self):
         pc.clone_product(SOURCE_SET, "CDMQ-MOI", "Cửa đi mới")
 
-        source_set = _record("AL Bom Set", SOURCE_SET)
+        source_set = _record("AL BOM", SOURCE_SET)
         self.assertFalse(hasattr(source_set, "cloned_from"))
         self.assertFalse(hasattr(source_set, "cloned_at"))
 
@@ -514,8 +506,8 @@ class TestNoProvenance(CloneTestBase):
 # ══════════════════════════════════════════════════════════════════════
 class TestDuplicateCodes(CloneTestBase):
     def test_ma_bo_bom_trung(self):
-        _stored("AL Bom Set", "CDMQ-MOI", {
-            "set_code": "CDMQ-MOI", "set_name": "Đã có",
+        _stored("AL BOM", "CDMQ-MOI", {
+            "bom_code": "CDMQ-MOI", "bom_name": "Đã có",
         }, rows=[{"slug": "x"}])
 
         with self.assertRaises(ValidationError) as ctx:
@@ -549,18 +541,18 @@ class TestDryRun(CloneTestBase):
         self.assertTrue(result["dry_run"])
         self.assertEqual(frappe.db.inserts, [])
         self.assertEqual(_codes(result), [
-            ("AL Bom Set", "CDMQ-MOI"),
+            ("AL BOM", "CDMQ-MOI"),
             ("AL Variable Set", "CDMQ-MOI-VS"),
             ("AL Accessory Set", "CDMQ-MOI-ACC"),
             ("AL Cost Template", "CDMQ-MOI-CT"),
         ])
         self.assertEqual([row["rows"] for row in result["created"]],
                          [4, 2, 3, 3])
-        self.assertNotIn("CDMQ-MOI", frappe.db.records["AL Bom Set"])
+        self.assertNotIn("CDMQ-MOI", frappe.db.records["AL BOM"])
 
     def test_dry_run_van_bao_ma_trung(self):
-        _stored("AL Bom Set", "CDMQ-MOI", {
-            "set_code": "CDMQ-MOI", "set_name": "Đã có",
+        _stored("AL BOM", "CDMQ-MOI", {
+            "bom_code": "CDMQ-MOI", "bom_name": "Đã có",
         }, rows=[{"slug": "x"}])
         with self.assertRaises(ValidationError):
             pc.clone_product(SOURCE_SET, "CDMQ-MOI", dry_run=True)
@@ -575,8 +567,9 @@ class TestCloneFromVersion(CloneTestBase):
         with self.assertRaises(ValidationError) as ctx:
             pc.clone_from_version("V-EMPTY", "CDMQ-SNAP")
         message = str(ctx.exception)
-        self.assertIn("bom_set_snapshot trống", message)
-        self.assertIn("không tạo được", message)
+        self.assertIn("chưa có dữ liệu bộ BOM", message)
+        self.assertIn("không thể nhân bản", message)
+        self.assertNotIn("bom_set_snapshot", message)
         self.assertEqual(frappe.db.inserts, [])
 
     def test_snapshot_hong_thi_loi_ro_rang(self):
@@ -605,11 +598,11 @@ class TestCloneFromVersion(CloneTestBase):
 
         self.assertTrue(result["ok"])
         self.assertEqual(result["created"][0]["rows"], len(SNAPSHOT_ROWS))
-        new_set = _record("AL Bom Set", "CDMQ-SNAP")
-        self.assertEqual(new_set.set_name, "Sản phẩm từ phiên bản")
+        new_set = _record("AL BOM", "CDMQ-SNAP")
+        self.assertEqual(new_set.bom_name, "Sản phẩm từ phiên bản")
         self.assertEqual(new_set.product_type, "PT-CUA-DI")
         self.assertEqual(new_set.profile_system, "ALUMIL_M9560")
-        self.assertFalse(new_set.get("item_code"))
+        self.assertFalse(new_set.get("representative_item"))
         # Dữ liệu dòng lấy từ SNAPSHOT (width 1100), ⛔ bộ đang sống (1000).
         self.assertEqual(len(new_set.items), len(SNAPSHOT_ROWS))
         self.assertEqual(new_set.items[0].width, "1100")
@@ -626,13 +619,13 @@ class TestCloneFromVersion(CloneTestBase):
 
     def test_snapshot_khong_ghi_truong_nguon_goc(self):
         pc.clone_from_version("V-SNAP", "CDMQ-SNAP")
-        new_set = _record("AL Bom Set", "CDMQ-SNAP")
+        new_set = _record("AL BOM", "CDMQ-SNAP")
         self.assertFalse(hasattr(new_set, "cloned_from"))
         self.assertFalse(hasattr(new_set, "cloned_at"))
 
     def test_snapshot_trung_ma_thi_dung(self):
-        _stored("AL Bom Set", "CDMQ-SNAP", {
-            "set_code": "CDMQ-SNAP", "set_name": "Đã có",
+        _stored("AL BOM", "CDMQ-SNAP", {
+            "bom_code": "CDMQ-SNAP", "bom_name": "Đã có",
         }, rows=[{"slug": "x"}])
         with self.assertRaises(ValidationError) as ctx:
             pc.clone_from_version("V-SNAP", "CDMQ-SNAP")
@@ -669,14 +662,14 @@ class TestProductCloneApi(CloneTestBase):
         self.assertEqual(frappe.db.inserts, [])
 
     def test_preview_khong_co_quyen_doc(self):
-        frappe.denied = {("AL Bom Set", "read")}
+        frappe.denied = {("AL BOM", "read")}
         result = self.api.preview_product_clone(SOURCE_SET)
         self.assertFalse(result["ok"])
         self.assertIn("quyền", result["error"])
         self.assertEqual(frappe.db.inserts, [])
 
     def test_create_khong_co_quyen_thi_khong_tao(self):
-        frappe.denied = {("AL Bom Set", "create")}
+        frappe.denied = {("AL BOM", "create")}
         result = self.api.create_product_clone(
             SOURCE_SET, "CDMQ-MOI", "Cửa đi mới")
         self.assertFalse(result["ok"])
@@ -688,7 +681,7 @@ class TestProductCloneApi(CloneTestBase):
             SOURCE_SET, "CDMQ-MOI", "Cửa đi mới")
         self.assertTrue(result["ok"])
         self.assertEqual(result["redirect"],
-                         {"doctype": "AL Bom Set", "name": "CDMQ-MOI"})
+                         {"doctype": "AL BOM", "name": "CDMQ-MOI"})
 
     def test_ma_trong_tu_dat_ma_chua_trung(self):
         """Để trống mã ⇒ máy tự đặt; lần hai ⛔ chết vì mã cũ (lỗi cũ)."""
@@ -718,8 +711,8 @@ class TestProductCloneApi(CloneTestBase):
         self.assertTrue(frappe.logs)
 
     def test_loi_nghiep_vu_tra_cau_tieng_viet_khong_traceback(self):
-        _stored("AL Bom Set", "CDMQ-MOI", {
-            "set_code": "CDMQ-MOI", "set_name": "Đã có",
+        _stored("AL BOM", "CDMQ-MOI", {
+            "bom_code": "CDMQ-MOI", "bom_name": "Đã có",
         }, rows=[{"slug": "x"}])
         result = self.api.create_product_clone(
             SOURCE_SET, "CDMQ-MOI", "Trùng")

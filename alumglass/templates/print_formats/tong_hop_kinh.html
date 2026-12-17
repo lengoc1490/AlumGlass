@@ -1,0 +1,3 @@
+{# Tổng hợp kính — danh sách cắt, không gom giữa các sản phẩm. Đọc kết quả tính
+   giá đã lưu, KHÔNG tính lại. #}
+{{ frappe.call('alumglass.api.pricing_reports.render_quotation_report_html', quotation=doc.name, report_type='glass') | safe }}

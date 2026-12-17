@@ -42,12 +42,14 @@ _PRODUCT_TYPE_REL = os.path.join(
 _DROP_REL = os.path.join(_PATCH_DIR, "drop_supplier_price_list_doctypes.py")
 _CLEANUP_REL = os.path.join(
     _PATCH_DIR, "cleanup_legacy_scrap_and_cross_row.py")
+_MASTER_CLEANUP_REL = os.path.join(
+    _APP_ROOT, "alumglass", "setup", "master_data_cleanup.py")
 
 
 def _matches(row, filters):
     for key, expected in (filters or {}).items():
         actual = row.get(key)
-        if isinstance(expected, tuple) and expected:
+        if isinstance(expected, (tuple, list)) and expected:
             op, operand = expected[0], expected[1]
             if op == "in":
                 if actual not in operand:
@@ -77,8 +79,13 @@ class _FakeDB:
             return True if name in self.state["doctypes"] else None
         return None
 
-    def set_value(self, doctype, name, values, update_modified=True):
-        self.state["set_values"].append((doctype, name, dict(values)))
+    def set_value(self, doctype, name, field_or_dict, value=None,
+                  update_modified=True):
+        if isinstance(field_or_dict, dict):
+            values = dict(field_or_dict)
+        else:
+            values = {field_or_dict: value}
+        self.state["set_values"].append((doctype, name, values))
         rows = self.state["rows"].get(doctype, [])
         for row in rows:
             if row.get("name") == name:
@@ -160,6 +167,7 @@ def _build_frappe(state):
     frappe.log_error = lambda **kwargs: state["logs"].append(kwargs)
     frappe.get_traceback = lambda: ""
     frappe.logger = lambda *a, **k: types.SimpleNamespace(
+        info=lambda *args, **kw: None,
         warning=lambda *args, **kw: None,
         error=lambda *args, **kw: None)
     return frappe
@@ -385,7 +393,7 @@ class TestDropSupplierPriceListPatch(unittest.TestCase):
             "rows": {
                 "Workspace Sidebar Item": [
                     {"name": "SBI-1", "link_to": "AL Supplier Price List"},
-                    {"name": "SBI-2", "link_to": "AL Bom Set"},
+                    {"name": "SBI-2", "link_to": "AL BOM"},
                 ],
             },
             "set_values": [], "deleted": [], "ddl": [], "logs": [],
@@ -530,6 +538,143 @@ class TestCleanupLegacyScrapPatch(unittest.TestCase):
             _restore(saved)
         self.assertEqual(state["deleted"], [])
         self.assertEqual(state["set_values"], [])
+
+
+# ══════════════════════════════════════════════════════════════════════
+# 5. master_data_cleanup — làm trống item-related trong JSON snapshot
+# ══════════════════════════════════════════════════════════════════════
+def _snapshot_state():
+    snapshot = {
+        "bom_code": "BOM-CDMQ-2C",
+        "set_code": "BOM-CDMQ-2C",
+        "representative_item": "NHOM-XINGFA",
+        "item_code": "NHOM-XINGFA",
+        "default_accessory_set": "ACC-CDMQ-2C",
+        "accessory_set": "ACC-CDMQ-2C",
+        "variable_set": "VS-CDMQ",
+        "profile_system": "XINGFA_55",
+        "product_type": "DOOR",
+        "items": [
+            {
+                "slug": "khung_dung",
+                "line_name": "Khung đứng",
+                "item_code": "NHOM-XINGFA",
+                "price_base_item": "NHOM-XINGFA",
+                "default_glass_master": "KINH-LOWE-24",
+                "item_group": "NHOM_XINGFA",
+                "width": "H_mm",
+                "qty": "2",
+                "calc_pattern": "LENGTH_TO_WEIGHT",
+                "default_accessory_set": "X-GIU-NGUYEN",
+            }
+        ],
+    }
+    return {
+        "tables": {"AL BOM Version"},
+        "columns": {"AL BOM Version": {"name", "bom_set_snapshot"}},
+        "doctypes": {"AL BOM Version", "AL BOM", "AL Bom Item"},
+        "rows": {
+            "DocField": [
+                {"parent": "AL Bom Item", "fieldname": "item_code",
+                 "fieldtype": "Link", "options": "Item"},
+                {"parent": "AL Bom Item", "fieldname": "price_base_item",
+                 "fieldtype": "Link", "options": "Item"},
+                {"parent": "AL BOM", "fieldname": "representative_item",
+                 "fieldtype": "Link", "options": "Item"},
+                {"parent": "AL BOM", "fieldname": "default_accessory_set",
+                 "fieldtype": "Link", "options": "AL Accessory Set"},
+                {"parent": "AL Accessory Set", "fieldname": "item_code",
+                 "fieldtype": "Link", "options": "Item"},
+            ],
+            "Custom Field": [],
+            "AL BOM Version": [
+                {"name": "V1", "bom_set_snapshot": json.dumps(snapshot)},
+                {"name": "V2", "bom_set_snapshot": "[not json"},
+                {"name": "V3", "bom_set_snapshot": json.dumps({
+                    "bom_code": "B2",
+                    "items": [{"item_code": "", "price_base_item": None,
+                               "width": "W_mm"}],
+                })},
+            ],
+        },
+        "set_values": [], "deleted": [], "ddl": [], "logs": [],
+        "commits": 0,
+    }
+
+
+class TestMasterDataCleanupSnapshot(unittest.TestCase):
+    def test_lam_trong_json_item_giu_cau_truc_va_field_khac(self):
+        state = _snapshot_state()
+        mod, saved = _load_patch(_MASTER_CLEANUP_REL, state)
+        try:
+            first = mod.clear_snapshot_item_links()
+            second = mod.clear_snapshot_item_links()
+        finally:
+            _restore(saved)
+        self.assertEqual(first, [{
+            "doctype": "AL BOM Version",
+            "field": "bom_set_snapshot",
+            "rows": 1,
+        }])
+        self.assertEqual(second, [],
+                         "chạy lại khi đã sạch ⛔ ghi thêm")
+        self.assertEqual(len(state["set_values"]), 1)
+
+        rows = {r["name"]: r for r in state["rows"]["AL BOM Version"]}
+        snap = json.loads(rows["V1"]["bom_set_snapshot"])
+        # Field item-related bị làm trống (kể cả trong dòng con).
+        self.assertEqual(snap["representative_item"], "")
+        self.assertEqual(snap["item_code"], "")
+        row = snap["items"][0]
+        self.assertEqual(row["item_code"], "")
+        self.assertEqual(row["price_base_item"], "")
+        self.assertEqual(row["item_group"], "")
+        # Field khác giữ nguyên — kể cả bộ phụ kiện và kính (⛔ phải Item).
+        self.assertEqual(snap["default_accessory_set"], "ACC-CDMQ-2C")
+        self.assertEqual(snap["accessory_set"], "ACC-CDMQ-2C")
+        self.assertEqual(row["default_accessory_set"], "X-GIU-NGUYEN")
+        self.assertEqual(row["default_glass_master"], "KINH-LOWE-24")
+        self.assertEqual(row["width"], "H_mm")
+        self.assertEqual(row["qty"], "2")
+        self.assertEqual(row["calc_pattern"], "LENGTH_TO_WEIGHT")
+        self.assertEqual(snap["bom_code"], "BOM-CDMQ-2C")
+        # JSON hỏng giữ nguyên; bản đã sạch ⛔ bị ghi lại.
+        self.assertEqual(rows["V2"]["bom_set_snapshot"], "[not json")
+        self.assertEqual(json.loads(rows["V3"]["bom_set_snapshot"])["items"][0],
+                         {"item_code": "", "price_base_item": None,
+                          "width": "W_mm"})
+
+    def test_danh_sach_field_lay_tu_metadata_khong_qua_rong(self):
+        state = _snapshot_state()
+        mod, saved = _load_patch(_MASTER_CLEANUP_REL, state)
+        try:
+            fields = mod._snapshot_item_link_fields()
+        finally:
+            _restore(saved)
+        self.assertEqual(
+            fields,
+            ["item_code", "item_group", "price_base_item",
+             "representative_item"])
+        self.assertNotIn("default_accessory_set", fields)
+        self.assertNotIn("default_glass_master", fields)
+
+    def test_ham_thuan_xu_ly_ca_list_va_idempotent(self):
+        state = _snapshot_state()
+        mod, saved = _load_patch(_MASTER_CLEANUP_REL, state)
+        try:
+            data = [{"item_code": "X", "qty": "1",
+                     "default_accessory_set": "ACC-1"}]
+            cleaned, changed = mod.clear_item_values_in_json(
+                data, ["item_code"])
+            again, changed_again = mod.clear_item_values_in_json(
+                cleaned, ["item_code"])
+        finally:
+            _restore(saved)
+        self.assertTrue(changed)
+        self.assertEqual(cleaned, [{"item_code": "", "qty": "1",
+                                    "default_accessory_set": "ACC-1"}])
+        self.assertFalse(changed_again)
+        self.assertEqual(again, cleaned)
 
 
 if __name__ == "__main__":

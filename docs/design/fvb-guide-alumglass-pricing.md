@@ -21,7 +21,7 @@
 1. FVB là gì & vì sao có nó
 2. Doctype Formula Variable Binding a–z
 3. 17 source_type built-in + 2 custom alumglass
-4. Scope semantics (global / doctype / doctype+field · AL Bom Set scope)
+4. Scope semantics (global / doctype / doctype+field · AL BOM scope)
 5. Batch resolution & hiệu năng
 6. Test binding (Validate Config / Test Source / Test With Doc / Preview Batch)
 7. Ứng dụng alumglass trong tính giá (3 tầng · FVB tham gia B1/B2/B5/B6 · seeds thật)
@@ -71,7 +71,7 @@ Thứ tự B1 hiện tại (code `bom_orchestrator.b1_gather_inputs`, comment "P
 ```
 1.1 al_bom_vars.extra_vars
 1.2 Formula Global Variable (đọc thẳng doctype — giá trị tức thời)
-1.4 _resolve_fb_context()      ← FB resolve TRƯỚC (FVB theo scope AL Bom Set)
+1.4 _resolve_fb_context()      ← FB resolve TRƯỚC (FVB theo scope AL BOM)
 1.3 _resolve_system_variables(fill_missing_only=True)   ← legacy CHỈ fill biến chưa có
 1.4b _profile_child_vars (child-table override direct-capture)
 1.5 user bom_vars (ghi đè)
@@ -106,11 +106,11 @@ DocType: `formula_builder/formula_builder/doctype/formula_variable_binding/formu
 | `source_config` | JSON | Config của source_type (validate theo `config_schema` của type; form sinh động từ schema — `get_source_type_schema`). | `aluminum_price_composite`: `{price_list, material_category, pricing_mode: exact_match|multiplier_chain}`. |
 | `resolve_priority` | Int = 100 | Thứ tự ưu tiên khi nhiều binding cùng variable/scope (asc). | `_get_pricing_bindings` order `resolve_priority asc`; B1 lấy giá trị "đầu tiên khác default" theo thứ tự này. |
 | `batch_group` | Data | Nhóm batch tùy ý (hiếm dùng; mặc định gom theo fingerprint của handler). | Đọc trong `batch_binding_resolver`. |
-| `applies_to_doctype` | Link → DocType (trống = global) | Giới hạn scope: binding chỉ resolve khi doc hiện tại thuộc doctype này (hoặc con). | B1 system-var: `AL Bom Set`. Pricing binding: trống (global, gọi trực tiếp với row context). |
+| `applies_to_doctype` | Link → DocType (trống = global) | Giới hạn scope: binding chỉ resolve khi doc hiện tại thuộc doctype này (hoặc con). | B1 system-var: `AL BOM`. Pricing binding: trống (global, gọi trực tiếp với row context). |
 | `applies_to_field` | Data | Giới hạn thêm tới 1 field của doctype. | `binding_scope` dùng để filter chính xác theo field (A5). |
 | `data_type` | Select: Float/Int/Currency/Percent/Check/Data/Object | Kiểu trả về. | Map từ `AL Variable Library` qua `_DTYPE_MAP` khi seed system var (Float/Int/Currency/Check → giữ; Data/Select/Link → Data). |
 | `default_value` | Data | Giá trị mặc định khi resolve lỗi/thiếu — lưới an toàn. | Engine B1 **bỏ qua chuỗi rỗng** khi merge (`_resolve_fb_context` golden-safe guard). |
-| `is_global` | Check = 0 | 1 = binding áp dụng mọi scope (không cần doc context). | System var `is_global=0` + `applies_to_doctype=AL Bom Set`; constant global `is_global=1`. |
+| `is_global` | Check = 0 | 1 = binding áp dụng mọi scope (không cần doc context). | System var `is_global=0` + `applies_to_doctype=AL BOM`; constant global `is_global=1`. |
 | `is_active` | Check = 1 | 0 = tắt binding mà không xóa (DB prefilter `is_active=1`). | `binding_scope.get_scope_bindings*` lọc `is_active=1`; `_get_pricing_bindings` fallback cũ cũng filter `is_active=1`. |
 
 Bộ field mà layer platform dùng khi trả binding: `BINDING_FIELDS` trong `binding_scope.py`
@@ -134,7 +134,7 @@ Danh sách built-in theo `data_source_registry.py`, gom nhóm A–F như ADR
 | A — Literal & System (không cần doc) | `constant` | Hằng số (VAT, hệ số) — cast theo `data_type` | ✓ | **Có** — FVB constant global cho VAT_RATE/OH_VC_PCT/OH_QLY_PCT (D3 Group 1) |
 | A | `global_default` | Đọc 1 giá trị từ Global Defaults | ✓ | — |
 | A | `session_variable` | user/roles/company/today/now/lang | thấp | — |
-| B — Đọc doc liên kết (cần doc context) | `linked_doctype_field` | Đọc **1 field** từ doc liên kết (workhorse) | ✓ | **Có** — system vars OFFSET_*/NC_SX_PCT… scope AL Bom Set (D3 Group 2 / D6) |
+| B — Đọc doc liên kết (cần doc context) | `linked_doctype_field` | Đọc **1 field** từ doc liên kết (workhorse) | ✓ | **Có** — system vars OFFSET_*/NC_SX_PCT… scope AL BOM (D3 Group 2 / D6) |
 | B | `whole_doctype` | Trả **toàn bộ** doc liên kết thành Object | ✓ | — (Object không vào inputs B1) |
 | B | `child_table_aggregate` | sum/avg/min/max/count/list child table + filter | ✓ | — |
 | B | `dynamic_link` | Target doctype động (Dynamic Link) | ✗ | — |
@@ -184,18 +184,18 @@ Chữ ký (`formula_builder/api/formula_builder.py::get_live_context`):
 (Object → objects dict + placeholder), gộp scalar field của doc (`source="field"`), `crossTables`,
 legacy Formula Global Variables → trả `{success, variables, crossTables, objects, json_str}`.
 
-### 4.3 AL Bom Set scope trong engine alumglass
+### 4.3 AL BOM scope trong engine alumglass
 
 `bom_orchestrator._resolve_fb_context()` chọn scope:
 
 ```
 scope_doctype = "Quotation Item"; scope_docname = quotation_item_name
-nếu resolve được AL Bom Set (qua AL BOM Version → AL BOM → bom_set):
-    scope_doctype = "AL Bom Set"; scope_docname = bom_set.name
+nếu resolve được AL BOM (qua AL BOM Version → AL BOM → bom_set):
+    scope_doctype = "AL BOM"; scope_docname = bom_set.name
 ```
 
-**Vì sao "AL Bom Set"?** Chuỗi `Quotation Item → AL BOM → AL BOM Version → AL BOM → AL Bom Set`;
-AL Bom Set là doc duy nhất có **link trực tiếp** tới AL Profile System (`profile_system`) và
+**Vì sao "AL BOM"?** Chuỗi `Quotation Item → AL BOM → AL BOM Version → AL BOM → AL BOM`;
+AL BOM là doc duy nhất có **link trực tiếp** tới AL Profile System (`profile_system`) và
 AL Product Type (`product_type`) — chính là 2 nguồn của system variable FVB (D3). Quotation Item
 không có link này nên scope cũ không resolve được.
 
@@ -257,7 +257,7 @@ Form `Formula Variable Binding` (JS `formula_variable_binding.js`, module FB_ADM
 | --- | --- | --- | --- |
 | **Validate Config** | `validate_source_config` theo `config_schema` (registry) | Kiểm tra `source_config` khớp schema của source_type trước khi lưu | Sau khi sửa JSON config |
 | **Test Source** (không doc) | `test_data_source` | Build binding tối thiểu + gọi handler với config hiện tại | Kiểm tra nguồn có chạy được không khi chưa có doc |
-| **Test With Doc** | `test_data_source_with_doc` | Load doc thật (scope đã chọn) + resolve context đầy đủ rồi test | Kiểm tra trên doc thật (vd AL Bom Set có link profile thật) |
+| **Test With Doc** | `test_data_source_with_doc` | Load doc thật (scope đã chọn) + resolve context đầy đủ rồi test | Kiểm tra trên doc thật (vd AL BOM có link profile thật) |
 | **Preview Batch Groups** | `preview_batch_groups` | Xem binding sẽ resolve thành nhóm batch nào | Trước khi bật binding per-line |
 
 Nguồn danh sách type / schema: `source_type_registry.list_source_types()`,
@@ -277,7 +277,7 @@ Nguồn danh sách type / schema: `source_type_registry.list_source_types()`,
 ```
 ┌─ Tầng 3 — CẤU HÌNH (FVB records, master data) ─────────────────────────────┐
 │  Formula Variable Binding: constant globals · system vars · pricing · bucket │
-│  AL Variable Library / AL Profile System / AL Product Type / AL Bom Set      │
+│  AL Variable Library / AL Profile System / AL Product Type / AL BOM      │
 │  AL Cost Template / AL Cost Bucket / AL Pricing Dimension + Mapping          │
 └───────────────┬──────────────────────────────────────────────────────────────┘
 ┌─ Tầng 2 — PLATFORM formula_builder (resolve "thế nào") ─────────────────────┐
@@ -299,7 +299,7 @@ Nguồn danh sách type / schema: `source_type_registry.list_source_types()`,
 
 | Phase | Điểm tham gia FVB / FB | Hàm engine | Ghi chú |
 | --- | --- | --- | --- |
-| **B1.4** | `get_live_context` scope AL Bom Set → global constant + system variable | `_resolve_fb_context()` | FB-first sau flip Phase 3a; 1.3 fill-missing |
+| **B1.4** | `get_live_context` scope AL BOM → global constant + system variable | `_resolve_fb_context()` | FB-first sau flip Phase 3a; 1.3 fill-missing |
 | **B2** | Pricing binding `COMPOSITE_MATERIAL_PRICE` → `resolve_all_bindings_batch` row-context | `_fetch_composite_prices_via_fb()` → `_get_pricing_bindings()` | Handler `aluminum_price_composite` exact_match |
 | **B5** | Leaf Cost Bucket `source_type="aggregate_from_items"` + `source_config` hợp lệ | `_resolve_cost_buckets_via_fb()` | Chưa có source_config → sum Python (default hiện tại) |
 | **B6** | `FormulaEngine` (FB) + `safe_funcs` + cache `engine_cache` | `b6_calculate_cost_template()` | ⛔ đã bỏ `FlexibleFormulaEngine`/`EngineConfig`; lookup_calc_pattern/lookup_rule/roundup truyền qua `safe_funcs=` |
@@ -310,8 +310,8 @@ Nguồn danh sách type / schema: `source_type_registry.list_source_types()`,
 | Nguồn | Patch / Setup | Seed gì | Cấu hình binding |
 | --- | --- | --- | --- |
 | Global constants | `patches/v28_9/seed_fvb_from_variable_library.py` (D3, Group 1) | Mọi Formula Global Variable (is_active, value_source=CONSTANT, kiểu số) → vd `VAT_RATE`, `OH_VC_PCT`, `OH_QLY_PCT` | `source_type="constant"`, `source_config={"value": cval}`, `applies_to_doctype=""`, `is_global=1`, `default_value=constant_value` |
-| System vars 2 doctype nguồn | D3 Group 2 (v28_9) | AL Profile System → `OFFSET_FRAME/OFFSET_GLASS/OFFSET_FIXED/OFFSET_DO_NGANG` (link `profile_system`); AL Product Type → `NC_SX_PCT/NC_LD_PCT/PROFIT_MARGIN` (link `product_type`) | `source_type="linked_doctype_field"`, `source_config={link_field, target_doctype, target_field}`, `applies_to_doctype="AL Bom Set"`, `is_global=0`, `resolve_priority=100`, dtype từ `_DTYPE_MAP` |
-| System vars FULL | `patches/v28_11/seed_fvb_full_from_variable_library.py` (D6) | Tổng quát hóa D3: mọi system var có `source_doctype+source_field` mà AL Bom Set có link field (dò bằng `system_variable_resolver.resolve_source_link_fields`) → seed FVB; **không** có link → KHÔNG seed, log "D6 FALLBACK", engine 1.3 lo | `linked_doctype_field`, scope AL Bom Set, không chain_link_lookup; idempotent `_binding_exists`/`_other_binding_exists` |
+| System vars 2 doctype nguồn | D3 Group 2 (v28_9) | AL Profile System → `OFFSET_FRAME/OFFSET_GLASS/OFFSET_FIXED/OFFSET_DO_NGANG` (link `profile_system`); AL Product Type → `NC_SX_PCT/NC_LD_PCT/PROFIT_MARGIN` (link `product_type`) | `source_type="linked_doctype_field"`, `source_config={link_field, target_doctype, target_field}`, `applies_to_doctype="AL BOM"`, `is_global=0`, `resolve_priority=100`, dtype từ `_DTYPE_MAP` |
+| System vars FULL | `patches/v28_11/seed_fvb_full_from_variable_library.py` (D6) | Tổng quát hóa D3: mọi system var có `source_doctype+source_field` mà AL BOM có link field (dò bằng `system_variable_resolver.resolve_source_link_fields`) → seed FVB; **không** có link → KHÔNG seed, log "D6 FALLBACK", engine 1.3 lo | `linked_doctype_field`, scope AL BOM, không chain_link_lookup; idempotent `_binding_exists`/`_other_binding_exists` |
 | Bucket handler cũ | `patches/v28_11/migrate_cost_bucket_aggregate_to_aggregate_from_items.py` (C2) | FVB `cost_bucket_aggregate` → viết lại `aggregate_from_items` | `source_config = {rows_source:"snapshot", snapshot_doctype:"AL BOM Version", snapshot_name:"{{resolved.bom_version}}", snapshot_field:"bom_set_snapshot", rows_path:"items", aggregate:"sum", value_field:<sum_field cũ>, filters:[[k,"=",v]…]}` |
 | **Pricing binding** | `setup/install_fb_bindings.py` (auto-seed trong `hooks._after_migrate`/`_after_install`) | `COMPOSITE_MATERIAL_PRICE` | `source_type="aluminum_price_composite"`, `source_config={pricing_mode:"exact_match", price_list:<ĐỘNG>}`, `applies_to_doctype=""`, `is_global=1`, `data_type="Currency"`, `default_value="0"` |
 
@@ -351,11 +351,11 @@ Sản phẩm: **Cửa đi nhôm mở quay 1 cánh `CD1C-MH`**. Người dùng nh
 | `aluminum_surface` | POWDER_COATED |
 | `installation_height_m` | 3 (không nhập → lấy default 3 ở B1.6) |
 
-Master data liên quan (khai trong AL BOM → AL Bom Set → snapshot của AL BOM Version):
+Master data liên quan (khai trong AL BOM → AL BOM → snapshot của AL BOM Version):
 
 | Master data `[MH]` | Trường quan trọng |
 | --- | --- |
-| AL Bom Set `BOM-SET-MH-1C` | `product_type=DOOR-MH`, `profile_system=MINH-55`, `variable_set=VS-MH-1C`, `default_accessory_set=ACC-MH-1C` |
+| AL BOM `BOM-SET-MH-1C` | `product_type=DOOR-MH`, `profile_system=MINH-55`, `variable_set=VS-MH-1C`, `default_accessory_set=ACC-MH-1C` |
 | AL Product Type `DOOR-MH` | `nc_sx_pct=8`, `nc_ld_pct=12`, `profit_margin=10` |
 | AL Profile System `MINH-55` | `offset_frame=50`, `offset_glass=50`, `offset_fixed=50`, `offset_do_ngang=50` (child `system_variables` đồng bộ 4 giá trị) |
 | Formula Global Variable | `VAT_RATE=10`, `OH_VC_PCT=3`, `OH_QLY_PCT=3` (value_source=CONSTANT, is_active) |
@@ -405,7 +405,7 @@ Dialog "Tham số BOM" lưu thẳng các biến user thành JSON (đúng dạng 
 
 Các override key `_accessory_set` / `_profile_system` / `_cost_template` / `glass_master_map`
 CHỈ xuất hiện khi người dùng đổi khác default của BOM (OPT-IN — quotation.js "Chỉ lưu khi user đổi
-khác default BOM"). Ví dụ này không đổi gì → dùng default của AL Bom Set.
+khác default BOM"). Ví dụ này không đổi gì → dùng default của AL BOM.
 
 ### Bước 2 — B0: version pinning
 
@@ -427,16 +427,16 @@ v1 → snapshot dùng để tính:
 | `VAT_RATE` | 10 | **0.10** | 1.2 Formula Global Variable **+ 1.4 FVB `constant` global** (D3 Group 1) | global |
 | `OH_VC_PCT` | 3 | **0.03** | 1.2 + 1.4 FVB `constant` global | global |
 | `OH_QLY_PCT` | 3 | **0.03** | 1.2 + 1.4 FVB `constant` global | global |
-| `OFFSET_FRAME` | 50 | 50 | 1.4 FVB `linked_doctype_field` (AL Profile System MINH-55 qua `bom_set.profile_system`) + 1.4b child-table override 50 | AL Bom Set |
-| `OFFSET_GLASS` | 50 | 50 | như trên | AL Bom Set |
-| `OFFSET_FIXED` | 50 | 50 | như trên | AL Bom Set |
-| `OFFSET_DO_NGANG` | 50 | 50 | như trên | AL Bom Set |
-| `NC_SX_PCT` | 8 | **0.08** | 1.4 FVB `linked_doctype_field` (AL Product Type DOOR-MH qua `bom_set.product_type`) | AL Bom Set |
-| `NC_LD_PCT` | 12 | **0.12** | như trên | AL Bom Set |
-| `PROFIT_MARGIN` | 10 | **0.10** | như trên | AL Bom Set |
+| `OFFSET_FRAME` | 50 | 50 | 1.4 FVB `linked_doctype_field` (AL Profile System MINH-55 qua `bom_set.profile_system`) + 1.4b child-table override 50 | AL BOM |
+| `OFFSET_GLASS` | 50 | 50 | như trên | AL BOM |
+| `OFFSET_FIXED` | 50 | 50 | như trên | AL BOM |
+| `OFFSET_DO_NGANG` | 50 | 50 | như trên | AL BOM |
+| `NC_SX_PCT` | 8 | **0.08** | 1.4 FVB `linked_doctype_field` (AL Product Type DOOR-MH qua `bom_set.product_type`) | AL BOM |
+| `NC_LD_PCT` | 12 | **0.12** | như trên | AL BOM |
+| `PROFIT_MARGIN` | 10 | **0.10** | như trên | AL BOM |
 
 > Điểm mấu chốt: `OFFSET_*`/`NC_*`/`PROFIT_MARGIN` KHÔNG chạy legacy 1.3 nữa — FVB đã seed
-> (D3/D6) nên `get_live_context` (scope AL Bom Set, doc `BOM-SET-MH-1C`) resolve và merge trước;
+> (D3/D6) nên `get_live_context` (scope AL BOM, doc `BOM-SET-MH-1C`) resolve và merge trước;
 > legacy 1.3 `fill_missing_only=True` chỉ fill biến chưa có (không biến nào thiếu trong ví dụ này).
 > Child-table override (1.4b) ghi lại cùng giá trị 50 — không đổi kết quả.
 > Normalize % (1.7): mọi biến suffix `_PCT/_MARGIN/_RATE` có giá trị >1 → chia 100 (idempotent).
@@ -658,7 +658,7 @@ B7  _resolve_final_price → al_gia_vat 5,018,373.36 · _resolve_pre_vat_price �
 | Bước | FVB / FB tham gia | Kết quả số `[MH]` |
 | --- | --- | ---: |
 | B0 | — | version v1 snapshot |
-| B1 | FVB constant + linked_doctype_field (scope AL Bom Set) | %, offsets, decimals |
+| B1 | FVB constant + linked_doctype_field (scope AL BOM) | %, offsets, decimals |
 | B2 | `COMPOSITE_MATERIAL_PRICE` (aluminum_price_composite, global, resolve_all_bindings_batch row-context) | giá 100,000 / 1,000,000 |
 | B3/B4 | FormulaEngine (FB, không phải FVB) | line_total 100,000…1,440,000 |
 | B5 | `aggregate_from_items` (bật khi source_config) / sum Python | VL_* tổng 3,276,000 |

@@ -1,44 +1,51 @@
-# -*- coding: utf-8 -*-
-"""Print Format 'Báo giá AlumGlass' — C5 (báo giá tối thiểu).
+"""Print Format báo giá & bộ báo cáo của AlumGlass (Quotation).
 
-Đọc dữ liệu ĐÃ TÍNH SẴN từ Quotation Item:
-  - `al_bom_result` (JSON: buckets, cost_template, lines)
-  - `al_bom`, `al_bom_version`, `al_gia_ban`, `al_gia_vat`
-KHÔNG tính lại — báo giá chỉ là tầng trình bày trên data có sẵn.
+Từ đợt 2026-12-17:
+  - «Báo giá AlumGlass» là bản in báo giá khách hàng theo mẫu mới (đầu báo giá
+    ALUMGLASS, bảng STT/Ảnh/Mã SP KH/Mã SP/Diễn giải/Kích thước/SL/ĐVT/Đơn
+    giá/Thành tiền, cộng tiền hàng + VAT + tổng thanh toán, chữ ký).
+  - Kèm 5 Print Format báo cáo vật tư/chi phí cho Quotation (xem
+    `setup/pricing_report_formats.py`).
 
-Template nằm ở `templates/print_formats/bao_gia.html`. Quyết định thiết kế:
-  - Không dùng CSS `zoom`/`@media screen` → tương thích wkhtmltopdf lẫn browser
-    (xem memory eup-dntt-bulk-print-wkhtmltopdf.md).
-  - Idempotent: không ghi đè Print Format đã tồn tại.
+Tất cả đọc dữ liệu ĐÃ TÍNH SẴN của Quotation (al_bom_result, al_bom_vars…),
+KHÔNG tính lại; phần dựng HTML nằm ở `api/pricing_reports.py` để dùng chung
+với trang Pricing Center. Template là Jinja mỏng gọi hàm máy chủ, ⛔ dùng CSS
+zoom (wkhtmltopdf không hỗ trợ).
 """
 import frappe
 
+from alumglass.setup.pricing_report_formats import (
+    create_pricing_report_print_formats,
+    ensure_quotation_print_format,
+)
+
 PRINT_FORMAT_NAME = "Báo giá AlumGlass"
 TEMPLATE_PATH = "templates/print_formats/bao_gia.html"
+PRINT_FORMAT_DESCRIPTION = (
+    "Báo giá AlumGlass — bản in báo giá khách hàng từ dữ liệu đã tính của "
+    "Quotation (al_bom_result, al_bom_vars). Không tính lại."
+)
 
 
 def create_bao_gia_print_format():
-    """Tạo Print Format 'Báo giá AlumGlass' nếu chưa tồn tại. Trả về True nếu đã tạo."""
-    if frappe.db.exists("Print Format", PRINT_FORMAT_NAME):
-        return False
+    """Tạo/cập nhật «Báo giá AlumGlass» + 5 Print Format báo cáo.
 
-    with open(
-        frappe.get_app_path("alumglass", TEMPLATE_PATH), "r", encoding="utf-8"
-    ) as f:
-        template = f.read()
-
-    frappe.get_doc({
-        "doctype": "Print Format",
-        "name": PRINT_FORMAT_NAME,
-        "doc_type": "Quotation",
-        "module": "Selling",
-        "standard": "No",
-        "custom_format": 1,
-        "print_format_type": "Jinja",
-        "html": template,
-        "description": "Báo giá AlumGlass — đọc al_bom_result (JSON) + al_gia_ban/al_gia_vat "
-                       "từ Quotation Item. Không tính lại.",
-    }).insert(ignore_permissions=True)
-    frappe.db.commit()
-    frappe.logger("alumglass").info("Đã tạo Print Format '%s'." % PRINT_FORMAT_NAME)
-    return True
+    Idempotent: đã có thì cập nhật nếu template đổi, chưa có thì tạo mới.
+    Trả về True nếu có tạo/cập nhật.
+    """
+    changed = ensure_quotation_print_format(
+        PRINT_FORMAT_NAME, TEMPLATE_PATH, PRINT_FORMAT_DESCRIPTION
+    )
+    try:
+        if create_pricing_report_print_formats():
+            changed = True
+    except Exception:
+        # Bộ 5 Print Format báo cáo lỗi không được phá `bench migrate` /
+        # cài app — ghi Nhật ký lỗi để quản trị bổ sung, bản in báo giá vẫn chạy.
+        frappe.log_error(
+            title="AlumGlass: không tạo được Print Format báo cáo vật tư",
+            message=frappe.get_traceback(),
+        )
+    if changed:
+        frappe.db.commit()
+    return changed

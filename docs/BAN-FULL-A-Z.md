@@ -843,7 +843,7 @@ _handle_child_table_lookup.resolve_batch = _resolve_child_table_lookup_batch
           "key_value": "OFFSET_DO_NGANG", "value_field": "value",
           "filter_active_field": "is_active" } },
       { "source_type": "linked_doctype_field", "config": {
-          "target_doctype": "AL Bom Set", "target_field": "offset_crossbar" } },
+          "target_doctype": "AL BOM", "target_field": "offset_crossbar" } },
       { "source_type": "constant", "config": { "value": 0 } }
     ]
   }

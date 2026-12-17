@@ -82,7 +82,7 @@ def _restore(saved):
 class TestValidateUniqueCombo(unittest.TestCase):
     def setUp(self):
         self.metas = {
-            "AL Bom Set": [
+            "AL BOM": [
                 {"fieldname": "items", "label": "Items", "fieldtype": "Table",
                  "options": "AL Bom Item"},
             ],
@@ -96,7 +96,7 @@ class TestValidateUniqueCombo(unittest.TestCase):
 
     def test_cau_loi_dung_nhan_khong_phoi_hash_hay_tu_ky_thuat(self):
         doc = self.mod.ALFormulaField()
-        doc.target_doctype = "AL Bom Set"
+        doc.target_doctype = "AL BOM"
         doc.child_table = "items"
         doc.fieldname = "width"
         doc.name = ""
@@ -105,7 +105,7 @@ class TestValidateUniqueCombo(unittest.TestCase):
             doc._validate_unique_combo()
         msg = str(ctx.exception)
         self.assertIn("Công thức rộng", msg)
-        self.assertIn("AL Bom Set", msg)
+        self.assertIn("AL BOM", msg)
         self.assertIn("một dòng khác", msg)
         self.assertIn("lọc theo ô này", msg)
         for banned in ("FF-HASH123", "Field", "Doctype", "Child table",
@@ -117,7 +117,7 @@ class TestValidateUniqueCombo(unittest.TestCase):
         mod, saved = _load({})
         try:
             doc = mod.ALFormulaField()
-            doc.target_doctype = "AL Bom Set"
+            doc.target_doctype = "AL BOM"
             doc.child_table = "items"
             doc.fieldname = "width"
             doc.name = ""
@@ -126,7 +126,7 @@ class TestValidateUniqueCombo(unittest.TestCase):
                 doc._validate_unique_combo()
             msg = str(ctx.exception)
             self.assertIn("ô dữ liệu", msg)
-            self.assertIn("AL Bom Set", msg)
+            self.assertIn("AL BOM", msg)
             self.assertNotIn("width", msg)
         finally:
             _restore(saved)

@@ -144,7 +144,7 @@ Quotation (cha): 13 trường tổng tiền
 
 ```
 ┌─ TẦNG 3 — CẤU HÌNH (dữ liệu, không phải code) ───────────────────────────┐
-│  AL Bom Set / AL Bom Item        ← hình học & thành phần sản phẩm        │
+│  AL BOM / AL Bom Item        ← hình học & thành phần sản phẩm        │
 │  AL Cost Template (Item)         ← công thức giá thành → giá bán         │
 │  AL Cost Bucket                  ← nhóm chi phí                          │
 │  Item Price (+ custom_pd_*)      ← giá vật tư theo composite key         │
@@ -194,9 +194,9 @@ Quotation (cha): 13 trường tổng tiền
 | DocType | Vai trò trong tính giá | Engine đọc ở bước |
 |---|---|---|
 | **Quotation Item** | Đầu vào thô (biến người dùng nhập) + đầu ra (giá) | B0, B1 (đọc) · B7 (ghi) |
-| **AL BOM** | Cầu nối: BOM ↔ Bom Set, và `current_version` | B0, `_get_bom_set` |
+| **AL BOM** | Định nghĩa đầy đủ sản phẩm (kèm dòng vật tư) và `current_version` | B0, `_get_bom` |
 | **AL BOM Version** | **Snapshot bất biến** — nguồn duy nhất của hình học & công thức | B0 (chốt), B2 (đọc snapshot) |
-| **AL Bom Set** | Khai báo sản phẩm: profile system, product type, variable set, bộ phụ kiện, có bật hao hụt không | B1 (scope FB), B2 (phụ kiện) |
+| **AL BOM** | Khai báo sản phẩm: profile system, product type, variable set, bộ phụ kiện, có bật hao hụt không | B1 (scope FB), B2 (phụ kiện) |
 | **AL Bom Item** | **Từng dòng vật tư**: công thức `width/height/qty`, category, calc pattern, cost bucket, rule | B2, B3, B4 |
 | **AL Accessory Set / AL Accessory Item** | Bộ phụ kiện (tay nắm, khoá, bản lề) | B2 `_load_accessories()` |
 | **AL Cost Template / AL Cost Template Item** | Công thức từ TONG_VL → GIA_VAT | B6 |
@@ -284,7 +284,7 @@ Nguồn: `b2_prefetch_master_data` `:826+`, `b3_build_formulas` `:1936+`, `b4` `
 | `input_vars` | JSON | Biến riêng của dòng → `{slug}__{tên}` |
 | `supplier_location` `install_position` `cut_angle` `note` | Data | Chỉ để hiển thị (đi thẳng vào `lines[]`) |
 
-⚠️ **Hành vi hiện tại:** danh sách field-nào-là-công-thức lấy từ `AL Bom Set.formula_fieldnames`;
+⚠️ **Hành vi hiện tại:** danh sách field-nào-là-công-thức lấy từ `AL BOM.formula_fieldnames`;
 nếu Bom Set không khai, engine dùng mặc định tại `bom_orchestrator.py:208`:
 
 ```python
@@ -690,7 +690,7 @@ mới nạp.
 |---|---|---|---|
 | 1 | **Sản phẩm** | `product_header` (HTML) | Vẽ bởi `_render_product_header()` `:782` — ảnh `item_image` + tên + mã sản phẩm |
 | 2 | **Chọn BOM** | `al_bom`, `al_bom_name`, `al_bom_version`, `al_brand` | `al_bom` đổi ⇒ `_on_bom_change()`; 3 field còn lại ⇒ auto-preview |
-| 3 | **Cấu hình BOM** | `al_bom_set`, `al_accessory_set`, `al_profile_system`, `al_cost_template` | **Editable** (A2/A3) — đổi khác mặc định ⇒ lưu override `_bom_set`… |
+| 3 | **Cấu hình BOM** | `al_accessory_set`, `al_profile_system`, `al_cost_template` | **Editable** (A2/A3) — đổi khác mặc định ⇒ lưu override `_accessory_set`, `_profile_system`, `_cost_template`… |
 | 4 | **Tham số sản phẩm** | `vars_container` (HTML) | **Vùng biến động** — re-render tại chỗ, ⛔ không tạo lại dialog |
 | 5 | **Biến mở rộng (tùy chọn)** | `extra_vars` (Table) | 3 cột con: `var_name` (Link → `AL Variable Library`, lọc `is_system = 0`), `var_type`, `var_value` |
 | 6 | **Kết quả Preview** | `preview_html` (HTML) | |
@@ -803,7 +803,7 @@ resolve sẵn — client ⛔ không phải tự đoán.
 | `_glass_controls` | `glass_master_map: {rep: mã kính}` — chỉ ghi khi **có ≥ 1 ô** |
 | `_color_controls` | `color_master_map: {rep: mã màu}` — như trên |
 | Bảng `extra_vars` | `extra_vars: {tên: giá trị}` — `Float`/`Int` ⇒ `parseFloat` (NaN ⇒ 0); `Check` ⇒ boolean |
-| `_collect_overrides()` | `_bom_set` · `_accessory_set` · `_profile_system` · `_cost_template` · `_bom_name` · `_brand` |
+| `_collect_overrides()` | `_accessory_set` · `_profile_system` · `_cost_template` · `_bom_name` · `_brand` |
 
 Rồi ghi xuống **dòng trên form** (2026-11-21: ⛔ ghi DB): `al_bom_vars` (JSON), `al_bom`,
 `al_bom_version`; **và tự set `item_code` / `item_name`** từ `_bom_meta` (representative item của
@@ -970,7 +970,7 @@ liệu ngầm và tránh vòng qua quy trình duyệt. Đây là **thay đổi s
 |---|---|---|---|
 | 1.1 | `extra_vars` | `Quotation Item.al_bom_vars` → `extra_vars` | — |
 | 1.2 | Global variables | `Formula Global Variable` (cache Redis TTL 60s) | 1.1 |
-| **1.4** | **FB `get_live_context`** ⭐ chạy TRƯỚC 1.3 (FB-first) | `Formula Variable Binding` scope **AL Bom Set** | 1.1–1.2 |
+| **1.4** | **FB `get_live_context`** ⭐ chạy TRƯỚC 1.3 (FB-first) | `Formula Variable Binding` scope **AL BOM** | 1.1–1.2 |
 | 1.3 | Resolver hệ thống cũ (`fill_missing_only=True`) | `AL Variable Library` → `source_doctype.source_field` | **chỉ biến CHƯA có** |
 | 1.4b | Child table profile | `AL Profile System.system_variables` | 1.4 |
 | 1.5 | Biến người dùng nhập | `al_bom_vars` (phẳng) | tất cả |
@@ -990,13 +990,13 @@ rồi FB ghi đè cùng giá trị). Biến **chưa** seed vẫn rơi về resol
 
 ```python
 get_live_context(json.dumps({
-    "current_doctype": scope_doctype,     # ưu tiên "AL Bom Set", fallback "Quotation Item"
+    "current_doctype": scope_doctype,     # ưu tiên "AL BOM", fallback "Quotation Item"
     "current_docname": scope_docname,
 }))
 ```
 
-**Vì sao scope là `AL Bom Set`?** Chuỗi `Quotation Item → AL BOM → AL BOM Version → AL BOM →
-AL Bom Set`. `AL Bom Set` là doc **duy nhất** có link trực tiếp tới `profile_system` và
+**Vì sao scope là `AL BOM`?** Chuỗi `Quotation Item → AL BOM → AL BOM Version → AL BOM →
+AL BOM`. `AL BOM` là doc **duy nhất** có link trực tiếp tới `profile_system` và
 `product_type` — đúng 2 nguồn của biến hệ thống. `Quotation Item` ⛔ không có link đó.
 
 Sau khi FB trả về, engine **chỉ nhận scalar**:
@@ -1040,7 +1040,7 @@ Luật: biến có tên kết thúc bằng `_PCT` / `_MARGIN` / `_RATE`, **hoặ
 | Thứ tự nguồn bộ phụ kiện | Nguồn |
 |---|---|
 | 1 | `al_bom_vars._accessory_set` (hoặc `accessory_set`) |
-| 2 | `AL Bom Set.default_accessory_set` |
+| 2 | `AL BOM.default_accessory_set` |
 
 Mỗi dòng `AL Accessory Item` được **append vào `self.bom_items`** như một dòng BOM bình thường,
 với mặc định khi bỏ trống: `calc_pattern = "COUNT"`, `cost_bucket = "VL_PK"`,
@@ -1199,7 +1199,7 @@ normalized = self._normalize_items_ref(str(expr))   # items.kinh_tren.width → 
 
 # tổng số lượng
 "{slug}__total_qty" = "{slug}__unit_qty * {slug}__qty"
-# ⚠️ khi AL Bom Set bật apply_scrap_pct:
+# ⚠️ khi AL BOM bật apply_scrap_pct:
 "{slug}__total_qty" = "({slug}__unit_qty * {slug}__qty) * (1 + {slug}__scrap_pct/100)"
 
 # thành tiền
@@ -1456,7 +1456,7 @@ frappe.db.commit()                                                # 1 commit duy
 
 | Bước | Đối tượng FB | Hàm alumglass gọi |
 |---|---|---|
-| B1.4 | `get_live_context(scope_json)` — scope `AL Bom Set` | `_resolve_fb_context()` `:672` |
+| B1.4 | `get_live_context(scope_json)` — scope `AL BOM` | `_resolve_fb_context()` `:672` |
 | B2 (giá) | `resolve_all_bindings_batch` / handler `aluminum_price_composite` | `_fetch_composite_prices_via_fb()` `:1530` |
 | B2 (hằng số) | `resolve_all_bindings_batch` + `source_type = constant` | `fb_config.get_named_constant()` |
 | B3 | `table_formula_builder.normalize_global` | `_normalize_items_ref()` `:2114` |
@@ -1669,7 +1669,7 @@ quả** (chúng độc lập mà), nhưng **thứ tự hiển thị trong trace 
 | **Engine** | `FormulaEngine` cho B6 (nay gọi **thẳng**, ⛔ không qua `FlexibleFormulaEngine`) + `safe_funcs`; **cache** engine theo vân tay công thức tự viết (`engine/engine_cache.py`) | Gọi thẳng `:2465-2527` | 🟢 (cache: xem dòng **Cache** dưới) |
 | **Engine** | `normalize_global` (B3) | Gọi `table_formula_builder` | 🟢 |
 | **Biểu thức** | `safe_eval.compile_expression` | Dùng ở B4/B6 **và** ở `AL Quantity Calc Method` (re-export `:17`) — ⛔ không `eval()` trần chỗ nào | 🟢 |
-| **Data source** | `get_live_context` (B1.4) | Dùng, scope `AL Bom Set` | 🟢 |
+| **Data source** | `get_live_context` (B1.4) | Dùng, scope `AL BOM` | 🟢 |
 | **Data source** | `resolve_all_bindings_batch` (B2, B5) | Dùng cho **cả** giá lẫn gom bucket | 🟢 |
 | **Scope binding** | `binding_scope.get_scope_bindings_multi` | Dùng đúng `:1281–1317`, kèm log cảnh báo khi FB bản cũ thiếu | 🟢 ⭐ |
 | **Đăng ký** | `@register_source` + `hooks.fb_source_types` | 2 source type (`hooks.py:79-82`), có `config_schema`, fingerprint, `default_cache_ttl` | 🟢 |
@@ -1906,7 +1906,7 @@ của type **⛔ không tồn tại trong mã**). ✅[V] Điều này **có lợ
 >
 > ⚠️ **Đã lệch từ 2026-12-15:** ví dụ dưới đây là bộ phụ kiện **cũ** `ACC-CDMQ-2C`
 > (3 dòng, `VL_PK = 2.000.000`, golden `22.717.289`). Bộ mặc định mới của
-> `BS-CDMQ-2C` là `ACC-CDMQ-2C-DRAHO` (14 dòng, cần 3 biến lựa chọn `loai_khoa`,
+> `BOM-CDMQ-2C` là `ACC-CDMQ-2C-DRAHO` (14 dòng, cần 3 biến lựa chọn `loai_khoa`,
 > `loai_ban_le`, `loai_tay_nam`); tổ hợp «Khóa đơn điểm + Bản lề Cối + Tay nắm cửa đi»
 > có `VL_PK = 995.900`, `GIA_VAT ≈ 21.095.250`. Các bước tính giá (B0–B7) không đổi;
 > mốc kiểm mới và cách chọn biến xem `docs/usage/huong-dan-setting-a-z-cdmq.vi.md` §6, §12.
@@ -1930,7 +1930,7 @@ Mọi số bên dưới lấy từ `bom_set_snapshot` của bản đó.
 
 ### Bước 2 — B1: gom biến
 
-FB (`get_live_context`, scope `AL Bom Set`) phủ các biến `OFFSET_*` và `NC_*` qua FVB đã seed.
+FB (`get_live_context`, scope `AL BOM`) phủ các biến `OFFSET_*` và `NC_*` qua FVB đã seed.
 1.3 chỉ còn fill biến chưa seed. 1.7 chuẩn hoá: `8 → 0.08`, `12 → 0.12`, `16 → 0.16`,
 `3 → 0.03`, `10 → 0.10`.
 
@@ -2154,7 +2154,7 @@ Làm theo đúng thứ tự — thiếu bước sau thì bước trước vô ng
 | 10 | Khai **nhóm chi phí** | `AL Cost Bucket` | `bucket_code` — phải khớp `cost_bucket` của mọi dòng BOM |
 | 11 | Khai **công thức giá thành** | `AL Cost Template` + Item | **thứ tự dòng đúng**, cờ `is_final_price` / `is_pre_vat_price` |
 | 12 | Khai **bộ phụ kiện** | `AL Accessory Set` + Item | `qty_formula`, `unit_price`, `calc_pattern`, `cost_bucket` |
-| 13 | Khai **sản phẩm BOM** | `AL Bom Set` + `AL Bom Item` | mỗi dòng đủ `slug`, `category`, `calc_pattern`, `cost_bucket`, công thức `width/height/qty`; `apply_scrap_pct` nếu muốn hao hụt |
+| 13 | Khai **sản phẩm BOM** | `AL BOM` + `AL Bom Item` | mỗi dòng đủ `slug`, `category`, `calc_pattern`, `cost_bucket`, công thức `width/height/qty`; `apply_scrap_pct` nếu muốn hao hụt |
 | 14 | Khai **giá** | `Item Price` | mỗi item phải khớp **ít nhất 1 dòng** theo composite key (hoặc 1 dòng không gắn dimension làm phương án dự phòng) |
 | 15 | Nối BOM | `AL BOM` | `bom_set` trỏ đúng Bom Set, có `current_version` |
 | 16 | **Tạo & xuất bản phiên bản** | `AL BOM Version` | ⚠️ **bắt buộc** — B0 sẽ `throw` nếu BOM chưa có phiên bản nào |
@@ -2227,7 +2227,7 @@ Làm theo đúng thứ tự — thiếu bước sau thì bước trước vô ng
 6. **Cờ `is_final_price` / `is_pre_vat_price` quyết định dòng nào là giá bán.** ⛔ Đừng đổi tên
    `line_code` và trông chờ engine nhận ra — engine đọc **cờ**; không có cờ mới fallback về tên
    `GIA_VAT`/`GIA_BAN`.
-7. **Hao hụt vật tư là OPT-IN.** `AL Bom Set.apply_scrap_pct` phải bật, khi đó
+7. **Hao hụt vật tư là OPT-IN.** `AL BOM.apply_scrap_pct` phải bật, khi đó
    `total_qty ×= (1 + scrap_pct/100)` với `scrap_pct` lấy từ `AL Material Category.default_scrap_pct`.
    Tắt ⇒ hệ số = 1 ⇒ ⛔ kết quả không đổi (an toàn với category chưa cấu hình).
 8. **Hệ số màu chỉ chạy ở chế độ `multiplier_chain`, mà chế độ này ⛔ không đổi được qua UI.**
@@ -2269,7 +2269,7 @@ Làm theo đúng thứ tự — thiếu bước sau thì bước trước vô ng
 |---|---|---|---|
 | B0 | `Quotation Item`, `AL BOM`, `AL BOM Version` | `bom_version`, `bom_code` | — |
 | B1 | `al_bom_vars`, `Formula Global Variable`, `Formula Variable Binding`, `AL Variable Library`, `AL Profile System` | `self.inputs` | — |
-| B2 | `bom_set_snapshot`, `AL Bom Set`, `AL Accessory Set`, `Item`, `Item Price`, `AL Glass Master`, `AL Material Category`, `AL Rule` (rule chọn mã) | `bom_items`, `row_literals`, `_glass_data` | — |
+| B2 | `bom_set_snapshot`, `AL BOM`, `AL Accessory Set`, `Item`, `Item Price`, `AL Glass Master`, `AL Material Category`, `AL Rule` (rule chọn mã) | `bom_items`, `row_literals`, `_glass_data` | — |
 | B3 | `bom_items` + `row_literals` | `bom_formulas`, `inputs["items"]` | — |
 | B4 | `bom_formulas` + `inputs` | `bom_result`, `bom_engine_errors` | — |
 | B5 | `bom_result`, `AL Cost Bucket` | `buckets` | — |

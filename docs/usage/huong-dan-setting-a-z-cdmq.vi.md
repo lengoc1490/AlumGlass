@@ -191,6 +191,11 @@ Khai ô **Type** thế nào thì ô giá trị ở bộ biến hiện đúng ki�
 
 > Ba biến lựa chọn phụ kiện (`loai_khoa`, `loai_ban_le`, `loai_tay_nam`) nằm trong `VS-CDMQ`
 > (bản 2 cánh) và **bắt buộc chọn** trước khi tính giá — xem §6.
+>
+> ⚠️ Từ đợt dữ liệu mẫu mới (`seed_sample_bom_example`): nếu không còn bộ
+> phụ kiện nào dùng `loai_tay_nam`, patch gỡ dòng này khỏi `VS-CDMQ`; nếu còn
+> dùng thì giữ dòng với `is_required = 0`. Bản ghi `AL Variable Library`
+> `loai_tay_nam` vẫn còn (không xoá setting biến).
 
 ### 3.5 Biến hệ thống — tích "System Variable?" rồi khai nguồn
 
@@ -280,7 +285,7 @@ Bộ biến là **danh sách chọn từ Thư viện biến**: mỗi dòng chọ
 
 ## 5. Bộ BOM — trái tim của sản phẩm
 
-**Mở:** `AL Bom Set` → `BS-CDMQ-2C` (14 dòng) / `BS-CDMQ-4C` (22 dòng).
+**Mở:** `AL BOM` → `BOM-CDMQ-2C` (14 dòng) / `BOM-CDMQ-4C` (22 dòng).
 
 Mỗi dòng = **một loại vật tư**, gồm: slug, cách chọn mã, **công thức chiều rộng**, **công thức chiều
 cao**, **công thức số lượng**, **cách tính** (kg / m² / m / đếm), **nhóm chi phí**, **giá lấy ở đâu**.
@@ -370,7 +375,7 @@ DON → keo thường).
 
 ## 6. Bộ phụ kiện — tay nắm, khóa, bản lề
 
-**Mở:** `AL Accessory Set` → `ACC-CDMQ-2C-DRAHO` (bộ mặc định của `BS-CDMQ-2C`) / `ACC-CDMQ-4C`.
+**Mở:** `AL Accessory Set` → `ACC-CDMQ-2C-DRAHO` (bộ mặc định của `BOM-CDMQ-2C`) / `ACC-CDMQ-4C`.
 Bộ cũ `ACC-CDMQ-2C` vẫn còn trong dữ liệu mẫu (không xoá); hướng dẫn chi tiết bộ theo lựa chọn:
 [Bộ phụ kiện theo lựa chọn](bo-phu-kien-theo-lua-chon.vi.md).
 
@@ -529,7 +534,7 @@ Hồ sơ **chỉ lọc gợi ý** — ⛔ không đổi giá trị tính, ⛔ kh
 | **Product Type** | DOOR | DOOR |
 | **Brand** | XINGFA | XINGFA |
 | **Mã sản phẩm** (Representative Item — Link tới **Item** bán ra, ⛔ không phải mã BOM) | `NHOM-XINGFA` | `NHOM-XINGFA` |
-| **BOM Set** | `BS-CDMQ-2C` | `BS-CDMQ-4C` |
+| **BOM Set** | `BOM-CDMQ-2C` | `BOM-CDMQ-4C` |
 | **Default Cost Template** | `CT-01-STANDARD` | `CT-01-STANDARD` |
 
 Sản phẩm mới: **New** → điền các ô trên → **Lưu** → tạo **Phiên bản giá** (`AL BOM Version`,

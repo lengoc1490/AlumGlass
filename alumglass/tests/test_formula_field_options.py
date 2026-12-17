@@ -254,7 +254,7 @@ class TestResolveOptions(unittest.TestCase):
             ["trigger_condition"])
 
     def test_bang_con_hop_le(self):
-        self._meta("AL Bom Set", [
+        self._meta("AL BOM", [
             _entry("items", "Table", "AL Bom Item"),
             _entry("width", "Small Text"),
         ])
@@ -264,20 +264,20 @@ class TestResolveOptions(unittest.TestCase):
             _entry("height", "Small Text"),
         ])
         self.assertEqual(
-            self.mod._resolve_formula_field_options("AL Bom Set", "items"),
+            self.mod._resolve_formula_field_options("AL BOM", "items"),
             ["width", "height"])
 
     def test_bang_con_khong_ton_tai_bao_loi(self):
-        self._meta("AL Bom Set", [_entry("items", "Table", "AL Bom Item")])
+        self._meta("AL BOM", [_entry("items", "Table", "AL Bom Item")])
         with self.assertRaises(RuntimeError) as ctx:
-            self.mod._resolve_formula_field_options("AL Bom Set", "khong_co")
+            self.mod._resolve_formula_field_options("AL BOM", "khong_co")
         self.assertIn("khong_co", str(ctx.exception))
         self.assertIn("bảng con", str(ctx.exception))
 
     def test_field_khong_phai_bang_con_bao_loi(self):
-        self._meta("AL Bom Set", [_entry("width", "Small Text")])
+        self._meta("AL BOM", [_entry("width", "Small Text")])
         with self.assertRaises(RuntimeError) as ctx:
-            self.mod._resolve_formula_field_options("AL Bom Set", "width")
+            self.mod._resolve_formula_field_options("AL BOM", "width")
         self.assertIn("không phải bảng con", str(ctx.exception))
 
     def test_doctype_khong_ton_tai_bao_loi(self):
@@ -298,7 +298,7 @@ class TestGetFormulaFields(unittest.TestCase):
     def test_dung_editor_opts_tu_bang_widget(self):
         self.state["rows"]["AL Formula Field"] = [{
             "name": "FF-1",
-            "target_doctype": "AL Bom Set",
+            "target_doctype": "AL BOM",
             "child_table": "items",
             "fieldname": "width",
             "sort_order": 10,
@@ -311,7 +311,7 @@ class TestGetFormulaFields(unittest.TestCase):
             {"parent": "FF-1", "widget": "show_toolbar",
              "widget_type": "Boolean", "enabled": 0, "value": ""},
         ]
-        rows = self.mod.get_formula_fields("AL Bom Set")
+        rows = self.mod.get_formula_fields("AL BOM")
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["fieldname"], "width")
         self.assertEqual(rows[0]["id_field"], "slug")
@@ -323,13 +323,13 @@ class TestGetFormulaFields(unittest.TestCase):
         self.state["doctypes"] = {"AL Formula Field"}
         self.state["rows"]["AL Formula Field"] = [{
             "name": "FF-1",
-            "target_doctype": "AL Bom Set",
+            "target_doctype": "AL BOM",
             "child_table": "items",
             "fieldname": "width",
             "editor_opts": json.dumps({"height": "70px"}),
             "sort_order": 10,
         }]
-        rows = self.mod.get_formula_fields("AL Bom Set")
+        rows = self.mod.get_formula_fields("AL BOM")
         self.assertEqual(rows[0]["editor_opts"], {"height": "70px"})
 
 

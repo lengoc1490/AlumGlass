@@ -1,54 +1,49 @@
 ---
-title: "AlumGlass Quotation Print (Print Format)"
+title: "AlumGlass quotation & material reports (Print Format)"
 contexts:
   - "print-format/Báo giá AlumGlass"
+  - "print-format/Tổng hợp chi tiết vật tư AlumGlass"
+  - "print-format/Phân tích nhóm chi phí AlumGlass"
+  - "print-format/Tổng hợp nhôm AlumGlass"
+  - "print-format/Tổng hợp kính AlumGlass"
+  - "print-format/Tổng hợp phụ kiện AlumGlass"
 tags: [sales-crm]
 doc_type: print_format
 ---
 
-# AlumGlass Quotation Print
+# AlumGlass quotation & material report Print Formats
 
-> Save-before-print rules live in the canonical guide (Vietnamese):
-> `docs/usage/tinh-gia-bao-gia.vi.md` §7.
+Six Print Formats are available for a **Quotation**. All of them read the
+**stored calculation results** on the Quotation and its items — they never
+recalculate prices.
 
-## What this is
-
-The **"Báo giá AlumGlass"** Print Format prints/exports a quotation from
-**Quotation** to PDF. It does **not** recalculate prices — it prints the numbers
-currently on the quotation line.
+| Print Format | Purpose |
+|---|---|
+| **Báo giá AlumGlass** | Customer-facing quotation: ALUMGLASS header, recipient/project/address, item table (photo, customer code, product code, description, size, qty, UoM, unit price, amount), subtotal, VAT, grand total, terms, signature. |
+| **Tổng hợp chi tiết vật tư AlumGlass** | Material summary grouped by aluminium, glass, hardware and auxiliary materials, with group subtotals and grand total. |
+| **Phân tích nhóm chi phí AlumGlass** | Horizontal cost pivot per product (material, labour, machine if present, overhead, profit, total). Columns with no real data are hidden. |
+| **Tổng hợp nhôm AlumGlass** | 1D aluminium cut list — one row per cut bar per product (not merged across products), with colour, kg/m, weight, supplier, install position. |
+| **Tổng hợp kính AlumGlass** | Glass cut list: width/height, pieces, colour, area, unit price, amount. |
+| **Tổng hợp phụ kiện AlumGlass** | Hardware and auxiliary materials aggregated by material code across the whole quotation, with the products that use them. |
 
 ## How to use
 
-1. Open a **Quotation** whose lines have been priced.
-2. **Save** the quotation if you have just recalculated prices.
-3. Click **Menu → Print → Báo giá AlumGlass** (or the Print button on the form).
-4. Check: each product line shows the BOM + version + **pre-VAT price** +
-   **VAT-inclusive price**; the lower part shows the cost breakdown (from
-   materials to the VAT-inclusive price), the totals by cost bucket, and the
-   **grand total**.
+1. Open a **Quotation** with priced items.
+2. **Save** the quotation if needed.
+3. **Menu → Print** → choose one of the six formats.
 
-When printing **from the quotation form** while unsaved calculated prices remain,
-the system opens a **Save then print** / **Cancel** dialog so the printout matches
-the numbers on screen.
+## Data source
 
-## Source data
-
-The template reads the numbers on the quotation line (no recalculation):
-
-| Shown on the printout | Taken from |
-|---|---|
-| BOM + frozen version | the quotation line |
-| Pre-VAT / VAT-inclusive price | the quotation line |
-| Detailed cost breakdown (buckets, cost items) | the saved calculation result on the line |
+The six formats share one HTML renderer in
+`alumglass/api/pricing_reports.py`. Saved Quotation fields supply customer,
+project, address, terms and totals; each item's `al_bom_result` (stored JSON)
+and `al_bom_vars` supply material/cost reports. Nothing is recalculated.
 
 ## Notes
 
-- Lines **not yet priced** print empty — calculate those lines before printing.
-- Large BOMs calculate in the background: wait until the result reaches the line;
-  while still calculating, the price is not available.
-- **Limitation:** the save prompt only exists when printing **from the quotation
-  form**. Printing from the list view, bulk print, or opening a print link
-  directly has **no** such check yet — save first.
-- The template avoids CSS zoom — works on both **wkhtmltopdf** and browser
-  preview. If font/size looks off on wkhtmltopdf, use the browser preview
-  (memory `eup-dntt-bulk-print-wkhtmltopdf`).
+- Items without a stored calculation result appear empty in material reports.
+- Print formats are installed/updated automatically by
+  `alumglass/setup/print_format.py` (already called from `_after_install` /
+  `_after_migrate`); run `bench migrate` after deploying.
+- Templates only call server renderers via `frappe.call`; no CSS `zoom` is used
+  (wkhtmltopdf compatible).

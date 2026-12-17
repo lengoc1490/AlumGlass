@@ -13,7 +13,7 @@
 > [thiết kế gộp cấu hình](../design/gop-noi-cau-hinh-bien-va-tinh-toan.md).
 >
 > 🔴 **Cập nhật 2026-12-15 (dọn master data):** các field/literal đã bỏ — `scrap_pct` (và
-> `default_scrap_pct`, `apply_scrap_pct`), `AL Slug Library.group_tag`, `AL Bom Set.formula_fieldnames`,
+> `default_scrap_pct`, `apply_scrap_pct`), `AL Slug Library.group_tag`, `AL BOM.formula_fieldnames`,
 > `AL Formula Field.id_field/editor_opts`, `AL Rule.current_version`; bốn ô `AL Profile System.offset_*`
 > chuyển vào bảng con `system_variables`. Mọi câu dưới đây nhắc chúng là lịch sử — trạng thái hiện tại
 > xem [huong-dan-truong-du-lieu-alumglass.md](../huong-dan-truong-du-lieu-alumglass.md) và
@@ -82,10 +82,10 @@ bench build --app alumglass         # nạp JS mới (hooks.py đã bump v=1.2.0
 | `AL Variable Settings` → Row Literals | **10** dòng (có `max_area_m2`) | như trên |
 | `AL Formula Field` | **11** dòng `is_active=1` | như trên |
 
-Kiểm thêm: form `AL Bom Set` phải có field **Variable Profile**. Thiếu ⇒ đối chiếu
+Kiểm thêm: form `AL BOM` phải có field **Variable Profile**. Thiếu ⇒ đối chiếu
 [troubleshooting.md](troubleshooting.md) mục 2.6.
 
-> **Đã có sẵn `P_BOM_DEFAULT`** cho `AL Bom Set` (patch `seed_bom_profile` tự gán cho bản ghi đang
+> **Đã có sẵn `P_BOM_DEFAULT`** cho `AL BOM` (patch `seed_bom_profile` tự gán cho bản ghi đang
 > trống). Ví dụ dưới đây vẫn tạo profile riêng `P_BOM_CUA_DI` để đi qua **từng bước cấu hình**;
 > nếu chỉ cần dùng ngay, mở `P_BOM_DEFAULT` và đối chiếu các mục 2–4, ⛔ **đừng** thêm
 > `cost_bucket`/`row_literal` vào profile Bom Set (xem cảnh báo đầu mục 3).
@@ -196,7 +196,7 @@ Desk → `AL Variable Profile` → **New**.
 > biến vẫn hiện trong gợi ý, lưu được, nhưng **tính ra 0 và không báo lỗi**. Profile mẫu đúng để
 > dùng là `P_BOM_DEFAULT` (mục 0.2) — 6 nhóm, không có 3 nhóm này.
 >
-> Nếu tự tạo profile cho `AL Bom Set`: ⛔ **đừng thêm** `cost_bucket`, `row_literal` trần,
+> Nếu tự tạo profile cho `AL BOM`: ⛔ **đừng thêm** `cost_bucket`, `row_literal` trần,
 > `cost_template_line`. Cần vật liệu/chi phí ⇒ dùng ở `AL Cost Template`; cần giá trị dòng ⇒
 > `items.<slug>.<field>`.
 
@@ -225,13 +225,13 @@ Cột `#` chỉ để dẫn chiếu, ⛔ không phải field.
 | 1 | Lấy **mọi** cost bucket đang bật có tên bắt đầu `VL_` ⇒ `VL_NHOM`, `VL_KINH`, `VL_PK`. `name_prefix` **phân biệt hoa thường**. |
 | 2 | Cùng nguồn nhưng tiền tố `TONG_` ⇒ `TONG_VL`. Tách nhóm để nó đứng riêng, không lẫn với 3 bucket vật liệu. |
 | 3 | Lấy biến thư viện hệ thống có `category = system` ⇒ `OFFSET_FRAME`, `NC_PCT`. `source_ref = *` nghĩa là mọi bản ghi của nguồn, rồi `category_tag` lọc tiếp. |
-| 4 | `AUTO` = bộ biến của **chính bản ghi** (`AL Bom Set.variable_set`). Chữ `AUTO` phải **viết HOA**. |
+| 4 | `AUTO` = bộ biến của **chính bản ghi** (`AL BOM.variable_set`). Chữ `AUTO` phải **viết HOA**. |
 | 5 | Chỉ hằng số `VAT_RATE`; `var_type = Float` là điều kiện khớp **chính xác**. `require_value = 1` ⇒ nếu hằng số rỗng thì biến bị loại hẳn (với `VAT_RATE` có `constant_value` nên vẫn hiện). |
 | 6 | `AUTO` = mọi Formula Variable Binding áp cho ngữ cảnh (doctype cha + doctype dòng con). Site chưa có binding ⇒ nhóm này rỗng, ⛔ không phải lỗi. |
 | 7 | Danh sách common var hiện cho profile này. ⛔ **Đừng dùng `var_name in [...]`** — đó là cú pháp tài liệu cũ, field này chỉ nhận danh sách ngăn `\|`. |
 | 8 | Các row literal engine nạp theo dòng. Xem cảnh báo ở mục 5 về `width`/`height`/`qty`. |
 | 9 | `slug_reference` **không sinh biến** — nó bật/tắt phần `references` (gợi ý `items.<slug>.<field>`). `source_ref` phải là **tên bảng con thật** (`items`), ⛔ không dùng `*`. |
-| 10 | Dòng `line_code` đứng **trước** dòng đang sửa. `only_fields` giới hạn: chỉ hiện khi sửa `calc_formula`. Ở ngữ cảnh `AL Bom Set` nguồn này trả rỗng vì Bom Set không có Link tới Cost Template. |
+| 10 | Dòng `line_code` đứng **trước** dòng đang sửa. `only_fields` giới hạn: chỉ hiện khi sửa `calc_formula`. Ở ngữ cảnh `AL BOM` nguồn này trả rỗng vì Bom Set không có Link tới Cost Template. |
 | 11 | **Đang tắt.** Bật lên sẽ kéo **toàn bộ** biến user của Library vào, gây trùng tên với rule 4 và rule 7. Để đây làm ví dụ “đừng bật”. |
 | 12 | **Đang tắt.** Bật lên thì `NC_PCT` biến mất: **Exclude luôn thắng Include** (rule 3 vẫn khớp, nhưng bị loại trước). |
 
@@ -268,7 +268,7 @@ Form profile → bảng **Biến chéo dòng (slug)** → 1 dòng.
 
 ### 4.1 Field nào engine **thật sự** inject
 
-| Field trong `cross_row.fields` | Engine tạo ở đâu | Runtime có giá trị | Validate `AL Bom Set` nhận |
+| Field trong `cross_row.fields` | Engine tạo ở đâu | Runtime có giá trị | Validate `AL BOM` nhận |
 |---|---|---|---|
 | `width`, `height`, `qty` | B3 dựng `{slug}__<field>` từ field công thức của `AL Bom Item` | ✅ | ✅ `FORMULA_FIELDS` |
 | `unit_qty` | B3 synthetic `{slug}__unit_qty` (kết quả `lookup_calc_pattern`) | ✅ | ✅ `ENGINE_SYNTHETIC_FIELDS` |
@@ -280,7 +280,7 @@ Form profile → bảng **Biến chéo dòng (slug)** → 1 dòng.
 > ⚠ `unit_qty` **không phải lúc nào cũng là m²**: đơn vị do `calc_pattern` quyết định (kính = m²,
 > nhôm = m). Đừng nhân `unit_qty` với đơn giá m² mà chưa kiểm `calc_pattern` của dòng.
 
-> ✅ **Vì sao bảng trên có cột “Validate nhận”:** từ bản vá 2026-11-13, `AL Bom Set` kiểm
+> ✅ **Vì sao bảng trên có cột “Validate nhận”:** từ bản vá 2026-11-13, `AL BOM` kiểm
 > `items.<slug>.<field>` bằng **superset**: `FORMULA_FIELDS` (`width/height/qty/show_condition`)
 > + `ENGINE_SYNTHETIC_FIELDS` (`unit_qty/total_qty/line_total`) + **row literal đang bật** trong
 > `AL Variable Settings` (`unit_price`, `glass_thick`, `glass_type`, `scrap_pct`, `calc_pattern`,
@@ -337,7 +337,7 @@ Ví dụ này dùng 5 trong số đó; 3 dòng còn lại cứ để nguyên.
 
 | Field | Giá trị ví dụ | Tác dụng |
 |---|---|---|
-| `preview_doctype` | `AL Bom Set` | DocType mặc định khi bấm **Xem trước danh sách biến** |
+| `preview_doctype` | `AL BOM` | DocType mặc định khi bấm **Xem trước danh sách biến** |
 | `default_profile` | **để trống** | Patch v28_14 cố ý không set. Chỉ áp cho doctype **đã khai field Link** tới `AL Variable Profile`; doctype khác ⛔ không nhận |
 
 > ⚠ `AL Variable Settings` là **Single**. Sửa bằng form; ⛔ đừng `insert` một document đầy đủ lên
@@ -351,12 +351,12 @@ Bảng dưới là 8 dòng cho ví dụ (patch seed đã tạo sẵn đúng các
 
 | target_doctype | child_table | fieldname | id_field | editor_opts | sort_order | is_active |
 |---|---|---|---|---|---|---|
-| `AL Bom Set` | `items` | `width` | `slug` | `{"height":"70px"}` | 10 | 1 |
-| `AL Bom Set` | `items` | `height` | `slug` | `{"height":"70px"}` | 20 | 1 |
-| `AL Bom Set` | `items` | `qty` | `slug` | `{"height":"70px"}` | 30 | 1 |
-| `AL Bom Set` | `items` | `show_condition` | `slug` | `{"height":"70px"}` | 40 | 1 |
-| `AL Bom Set` | `items` | `item_condition_formula` | `slug` | `{"height":"70px"}` | 50 | 1 |
-| `AL Bom Set` | `items` | `rule_input_expr` | `slug` | `{"height":"70px"}` | 60 | 1 |
+| `AL BOM` | `items` | `width` | `slug` | `{"height":"70px"}` | 10 | 1 |
+| `AL BOM` | `items` | `height` | `slug` | `{"height":"70px"}` | 20 | 1 |
+| `AL BOM` | `items` | `qty` | `slug` | `{"height":"70px"}` | 30 | 1 |
+| `AL BOM` | `items` | `show_condition` | `slug` | `{"height":"70px"}` | 40 | 1 |
+| `AL BOM` | `items` | `item_condition_formula` | `slug` | `{"height":"70px"}` | 50 | 1 |
+| `AL BOM` | `items` | `rule_input_expr` | `slug` | `{"height":"70px"}` | 60 | 1 |
 | `AL Accessory Set` | `items` | `qty_formula` | `slug` | `{"height":"70px"}` | 10 | 1 |
 | `AL Cost Template` | `items` | `calc_formula` | *(trống)* | `{"height":"80px","float_popup":true}` | 10 | 1 |
 
@@ -371,14 +371,14 @@ Patch còn 3 dòng cấp cha (đủ 11): `AL Alert Config.trigger_condition`,
    `doctype` — Frappe coi là từ khoá dành riêng, migrate sẽ từ chối.
 3. Bộ `(target_doctype, child_table, fieldname)` phải **duy nhất**; controller chặn lưu nếu trùng.
 
-> Tối thiểu để ví dụ chạy được chỉ cần **2** dòng: `AL Bom Set/items/width` và
+> Tối thiểu để ví dụ chạy được chỉ cần **2** dòng: `AL BOM/items/width` và
 > `AL Cost Template/items/calc_formula`. Các dòng còn lại làm ví dụ đầy đủ.
 
 ---
 
 ## 7. Gán profile cho bản ghi mẹ
 
-Mở `AL Bom Set` `BS-CUA-DI-01`:
+Mở `AL BOM` `BS-CUA-DI-01`:
 
 | Field | Giá trị |
 |---|---|
@@ -389,8 +389,8 @@ Mở `AL Bom Set` `BS-CUA-DI-01`:
 | `items` | 4 dòng theo slug ở mục 1.1 |
 
 > `variable_set` **phải có** thì rule 4 (`variable_set` + `AUTO`) mới thấy biến user. `AUTO` dò
-> theo thứ tự: field Link trực tiếp tới `AL Variable Set` → field Link tới `AL Bom Set` →
-> `product_type`. Với `AL Bom Set`, field `variable_set` rơi đúng bước 1.
+> theo thứ tự: field Link trực tiếp tới `AL Variable Set` → field Link tới `AL BOM` →
+> `product_type`. Với `AL BOM`, field `variable_set` rơi đúng bước 1.
 
 ### Con tự kế thừa — ⛔ không khai gì trên `AL Bom Item`
 
@@ -419,12 +419,12 @@ Thứ tự chọn profile trên server:
 
 | Ô | Giá trị ví dụ |
 |---|---|
-| DocType cần xem trước | `AL Bom Set` (mặc định lấy từ `AL Variable Settings.preview_doctype`) |
+| DocType cần xem trước | `AL BOM` (mặc định lấy từ `AL Variable Settings.preview_doctype`) |
 | Bản ghi | `BS-CUA-DI-01` |
 | Bảng con | `items` |
 | Field đang sửa | `width` |
 
-4. Bấm **Xem trước**. Dialog hiện: `Profile: P_BOM_CUA_DI — BOM cửa đi 2 cánh · DocType: AL Bom Set ·
+4. Bấm **Xem trước**. Dialog hiện: `Profile: P_BOM_CUA_DI — BOM cửa đi 2 cánh · DocType: AL BOM ·
    Bảng con: items · Field: width` và `Tổng: 18 · Bị luật loại: 6` (số minh hoạ).
 
 ### 8.1 Bảng kết quả mẫu (đọc theo 6 cột của dialog)
@@ -443,12 +443,12 @@ Thứ tự chọn profile trên server:
 | 04 · Hằng số | `VAT_RATE` | VAT_RATE — Thuế GTGT | Float | 0.08 | Formula Global Variable |
 | 06 · Thông số nhập | `n_panel` | n_panel — Số cánh | Int | — | AL Variable Settings · Common Variables |
 | 06 · Thông số nhập | `installation_height_m` | installation_height_m — Cao lắp đặt (m) | Float | — | AL Variable Settings · Common Variables |
-| 07 · Dòng hiện tại | `unit_price` | unit_price — Đơn giá | Float | — | AL Bom Set (chứng từ hiện tại) |
-| 07 · Dòng hiện tại | `calc_pattern` | calc_pattern — Pattern | Data | — | AL Bom Set (chứng từ hiện tại) |
-| 07 · Dòng hiện tại | `line_total` | line_total — Thành tiền | Float | — | AL Bom Set (chứng từ hiện tại) |
-| 07 · Dòng hiện tại | `width` | width — Chiều rộng | Float | — | AL Bom Set (chứng từ hiện tại) |
-| 07 · Dòng hiện tại | `height` | height — Chiều cao | Float | — | AL Bom Set (chứng từ hiện tại) |
-| 07 · Dòng hiện tại | `qty` | qty — Số lượng | Float | — | AL Bom Set (chứng từ hiện tại) |
+| 07 · Dòng hiện tại | `unit_price` | unit_price — Đơn giá | Float | — | AL BOM (chứng từ hiện tại) |
+| 07 · Dòng hiện tại | `calc_pattern` | calc_pattern — Pattern | Data | — | AL BOM (chứng từ hiện tại) |
+| 07 · Dòng hiện tại | `line_total` | line_total — Thành tiền | Float | — | AL BOM (chứng từ hiện tại) |
+| 07 · Dòng hiện tại | `width` | width — Chiều rộng | Float | — | AL BOM (chứng từ hiện tại) |
+| 07 · Dòng hiện tại | `height` | height — Chiều cao | Float | — | AL BOM (chứng từ hiện tại) |
+| 07 · Dòng hiện tại | `qty` | qty — Số lượng | Float | — | AL BOM (chứng từ hiện tại) |
 
 Nhóm **05 · Binding** không có dòng nào (site chưa có `Formula Variable Binding` cho 2 doctype này).
 
@@ -567,7 +567,7 @@ Kết quả:
 |---|---|---|---|
 | **Client — khi đang gõ** | `cost_template.js` → `validateRowSoon` (debounce 400 ms) | ngoặc cân bằng, ký tự hợp lệ, biến/hàm lạ so với **universe đầy đủ** (`include_all_sources=1`), `line_code` của các dòng trước | `show_alert` **đỏ** / cảnh báo **cam**; ⛔ **không chặn lưu** — chỉ phản hồi ngay |
 | **Client — lúc bấm Lưu** | `al_cost_template.js` (JS của doctype) → `validate(frm)`, gọi `validate_formula` trong `public/js/cost_template.js` | chạy lại `validate_formula` cho **mọi dòng**; gom lỗi | `frappe.validated = false` + `msgprint` ⇒ **chặn lưu** |
-| **Server — `AL Bom Set`** | `ALBomSet.validate` → `_validate_child_formulas` | `width`, `height`, `qty`, `show_condition` (+ `item_condition_formula` khi mode = Formula) | `frappe.throw` ⇒ **chặn lưu** |
+| **Server — `AL BOM`** | `ALBomSet.validate` → `_validate_child_formulas` | `width`, `height`, `qty`, `show_condition` (+ `item_condition_formula` khi mode = Formula) | `frappe.throw` ⇒ **chặn lưu** |
 | **Server — `AL Accessory Set`** | `ALAccessorySet.validate` | `qty_formula` | `frappe.throw` ⇒ **chặn lưu** |
 | **Server — `AL Cost Template`** | `ALCostTemplate.validate` | thiếu công thức / ngoặc lệch ⇒ chặn; biến-hàm lạ ⇒ **chỉ `msgprint` cam** | vẫn **lưu được** ở tầng server (client đã chặn trước đó — trừ khi gọi API bỏ qua client) |
 
@@ -586,7 +586,7 @@ items.kinh_tren.glass_thick + scrap_pct
 ```
 
 - `glass_thick` và `scrap_pct` **không** có trong danh sách rule 8 của profile ⇒ autocomplete không gợi ý.
-- Server `AL Bom Set` kiểm bằng universe đầy đủ (row literal đang bật + superset cross-row) ⇒ **lưu được**.
+- Server `AL BOM` kiểm bằng universe đầy đủ (row literal đang bật + superset cross-row) ⇒ **lưu được**.
 - Runtime: `kinh_tren__glass_thick` và `{slug}__scrap_pct` đều được engine nạp ⇒ có giá trị thật.
 
 **Ca B — gõ sai thật thì bị chặn.**
@@ -596,7 +596,7 @@ items.khung_giua.width
 ```
 
 - `khung_giua` không có trong `BS-CUA-DI-01` ⇒ `khung_giua__width` không nằm trong `known_names`.
-- `AL Bom Set` **throw**: “Công thức không hợp lệ … Biến không khai báo”.
+- `AL BOM` **throw**: “Công thức không hợp lệ … Biến không khai báo”.
 - Nếu bỏ qua được (ví dụ dữ liệu cũ), engine vẫn trả **0 âm thầm** — xem
   [troubleshooting.md](troubleshooting.md) mục 2.7.
 
@@ -622,7 +622,7 @@ TONG_VL + VL_KINHH
 
 Field này **không** đi qua `FormulaValidator` (không phải biểu thức toán học); engine chỉ parse
 regex `items.<slug>.<field>` rồi tra `row_literals`/`glass_data` của dòng đích. Vì vậy:
-slug sai hoặc field không được nạp ⇒ **0 âm thầm**. `AL Bom Set` có cảnh báo cam khi lưu, nhưng
+slug sai hoặc field không được nạp ⇒ **0 âm thầm**. `AL BOM` có cảnh báo cam khi lưu, nhưng
 ⛔ không throw (để không khoá dữ liệu cũ). Cảnh báo chỉ hiện với dòng có
 `item_selection_mode = Rule`.
 
@@ -810,7 +810,7 @@ Giá trị minh hoạ: `2,5724 × 705.000 = 1.813.542`.
 {
   "doctype": "AL Variable Settings",
   "default_profile": null,
-  "preview_doctype": "AL Bom Set",
+  "preview_doctype": "AL BOM",
   "common_variables": [
     {"doctype": "AL Common Variable", "var_name": "W_mm", "var_label": "Chiều rộng (mm)", "var_type": "Float", "group_label": "BOM Input Variables", "sort_order": 10, "is_active": 1},
     {"doctype": "AL Common Variable", "var_name": "H_mm", "var_label": "Chiều cao (mm)", "var_type": "Float", "group_label": "BOM Input Variables", "sort_order": 20, "is_active": 1},
@@ -837,7 +837,7 @@ Giá trị minh hoạ: `2,5724 × 705.000 = 1.813.542`.
 ```json
 {
   "doctype": "AL Formula Field",
-  "target_doctype": "AL Bom Set",
+  "target_doctype": "AL BOM",
   "child_table": "items",
   "fieldname": "width",
   "id_field": "slug",

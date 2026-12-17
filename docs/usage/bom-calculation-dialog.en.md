@@ -31,8 +31,9 @@ form opens with existing rows and are never duplicated when the grid re-renders.
 ## "Select BOM" section
 
 Pick a **BOM** and a **BOM Version**. Below it, **Product info** shows read-only
-cells in a 2-column layout: **BOM**, **Bom Set**, **Variable Set**, **Profile
-system**, **Aluminum brand**, **Accessory set**. Each cell shows `name (code)`;
+cells in a 2-column layout: **BOM**, **Variable Set**, **Profile system**,
+**Aluminum brand**, **Accessory set** (the BOM already holds its full structure
+and item rows, so there is no separate "BOM Set" field). Each cell shows `name (code)`;
 missing data shows **"—"**. Changing the BOM re-renders this section and the
 parameter section in place (no new window, no flicker).
 

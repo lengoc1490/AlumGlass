@@ -4,16 +4,16 @@ import frappe
 from frappe.model.document import Document
 
 # ── Field công thức trên AL Bom Item (Small Text, dùng Formula Builder) ──
-# Đồng bộ TAY với public/js/formula_setup.js -> "AL Bom Set" refresh
+# Đồng bộ TAY với public/js/formula_setup.js -> "AL BOM" refresh
 # (formulaFields list) — JS không đọc được Python nên khai báo ở cả 2 nơi.
 # FORMULA_FIELDS = field thực sự tham gia DAG cross-row (items.slug.field)
-# — dùng làm cross_row_fields khi build known_names (al_bom_set.py).
+# — dùng làm cross_row_fields khi build known_names (al_bom.py).
 FORMULA_FIELDS = ("width", "height", "qty", "show_condition")
 # Synthetic field engine B3 (bom_orchestrator.b3_build_formulas) LUÔN tạo cho
 # MỌI dòng — đây là HỢP ĐỒNG ENGINE, ⛔ KHÔNG phải cấu hình người dùng có thể
 # tắt (khác row literal: admin tắt dòng trong AL Variable Library thì engine vẫn
 # tạo). Khai ở đây để validate `items.<slug>.<field>` không chặn oan; xem
-# al_bom_set._cross_row_known_fields().
+# al_bom._cross_row_known_fields().
 ENGINE_SYNTHETIC_FIELDS = ("unit_qty", "total_qty", "line_total")
 
 
@@ -103,8 +103,8 @@ def assert_item_rules_hop_le(items):
 
     VÌ SAO là hàm MODULE-LEVEL dùng chung: Frappe v14 **không** gọi
     `validate()` của dòng con khi lưu chứng từ cha (xem chú thích ở
-    `ALBomSet.validate` — cùng lý do với `backfill_input_vars`), nên lối đi
-    THẬT là `ALBomSet.validate()`. Vẫn giữ lời gọi trong `ALBomItem.validate`
+    `ALBOM.validate` — cùng lý do với `backfill_input_vars`), nên lối đi
+    THẬT là `ALBOM.validate()`. Vẫn giữ lời gọi trong `ALBomItem.validate`
     phòng khi Frappe đổi hành vi; cả hai đi qua ĐÚNG hàm này để câu chữ ⛔ bị
     chép làm hai bản rồi trôi lệch.
 
@@ -208,7 +208,7 @@ class ALBomItem(Document):
         # được user chọn theo TỪNG vị trí trong dialog "Kính theo vị trí"
         # (glass_groups → glass_master_map) lúc lập báo giá/sản xuất — engine
         # đọc lại ở B2 (bom_orchestrator) để lấy glass_thick/glass_type.
-        # Không thể set cứng 1 mã trong AL Bom Set vì số loại kính thực tế quá
+        # Không thể set cứng 1 mã trong AL BOM vì số loại kính thực tế quá
         # lớn; ép buộc mã mặc định sẽ chặn save cấu hình dòng kính "chọn sau".
         # An toàn: user KHÔNG chọn trong dialog → glass_thick=0/glass_type=""
         # hiển thị rõ ở kết quả (bắt lỗi được, không âm thầm sai).
@@ -231,7 +231,7 @@ class ALBomItem(Document):
             # Lưu, nói rõ tên quy tắc + việc cần làm.
             #
             # ⚠ Frappe v14 KHÔNG gọi validate() dòng con khi lưu cha ⇒ trên
-            # thực tế cổng này chạy ở `ALBomSet.validate()`. Giữ lời gọi ở đây
+            # thực tế cổng này chạy ở `ALBOM.validate()`. Giữ lời gọi ở đây
             # phòng khi Frappe đổi hành vi; cả hai đi qua CÙNG hàm
             # `assert_item_rules_hop_le` để câu chữ ⛔ trôi lệch.
             assert_item_rules_hop_le([self])

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""cross_row_fields của AL Bom Set validate — phủ đúng field engine B3 inject.
+"""cross_row_fields của AL BOM validate — phủ đúng field engine B3 inject.
 
-Bối cảnh: `ALBomSet._validate_child_formulas()` từng truyền
+Bối cảnh: `ALBOM._validate_child_formulas()` từng truyền
 `cross_row_fields=FORMULA_FIELDS` ("width","height","qty","show_condition")
 cho `build_known_names` ⇒ công thức `items.<slug>.unit_price`,
 `items.<slug>.glass_thick`, `items.<slug>.total_qty`... CHẠY ĐƯỢC lúc
@@ -35,8 +35,8 @@ _USED_FAKE_MODULES = (
     "alumglass.al_bom_engine.doctype",
     "alumglass.al_bom_engine.doctype.al_bom_item",
     "alumglass.al_bom_engine.doctype.al_bom_item.al_bom_item",
-    "alumglass.al_bom_engine.doctype.al_bom_set",
-    "alumglass.al_bom_engine.doctype.al_bom_set.al_bom_set",
+    "alumglass.al_bom_engine.doctype.al_bom",
+    "alumglass.al_bom_engine.doctype.al_bom.al_bom",
     "alumglass.al_bom_engine.formula_validate",
     "alumglass.api",
     "alumglass.api.variable_catalog",
@@ -59,7 +59,7 @@ def _load_source(module_name, rel_path):
 
 
 class _LoadWithStubs:
-    """Nạp al_bom_set.py + al_bom_item.py THẬT, stub các phụ thuộc bên ngoài.
+    """Nạp al_bom.py + al_bom_item.py THẬT, stub các phụ thuộc bên ngoài.
 
     Chỉ dùng khi môi trường KHÔNG có frappe (chạy `python3` trần). Mọi module
     ghi vào `sys.modules` được khôi phục nguyên trạng khi thoát context.
@@ -97,7 +97,7 @@ class _LoadWithStubs:
         for name in ("alumglass", "alumglass.al_bom_engine",
                      "alumglass.al_bom_engine.doctype",
                      "alumglass.al_bom_engine.doctype.al_bom_item",
-                     "alumglass.al_bom_engine.doctype.al_bom_set",
+                     "alumglass.al_bom_engine.doctype.al_bom",
                      "alumglass.api"):
             pkg = types.ModuleType(name)
             pkg.__path__ = []
@@ -109,7 +109,7 @@ class _LoadWithStubs:
         fv.build_known_names = lambda *a, **k: set()
         fv.check_formula_fields = lambda *a, **k: []
         fv.validate_rule_input_expr = lambda *a, **k: []
-        # al_bom_set.py (HEAD) import thêm 4 hàm này — thiếu stub thì test
+        # al_bom.py (HEAD) import thêm 4 hàm này — thiếu stub thì test
         # nổ ImportError trước khi kiểm được gì (hỏng sẵn, không liên quan B2).
         fv.load_rule_meta = lambda *a, **k: {}
         fv.lookup_rule_codes = lambda *a, **k: []
@@ -124,7 +124,7 @@ class _LoadWithStubs:
         sys.modules["alumglass.api"].variable_catalog = catalog
         self.catalog = catalog
 
-        # al_bom_set.py (HEAD) import `rule_engine` cho NHÃN câu cảnh báo.
+        # al_bom.py (HEAD) import `rule_engine` cho NHÃN câu cảnh báo.
         # Stub đủ hàm được gọi; logic không thuộc phạm vi test wiring này.
         pkg = types.ModuleType("alumglass.al_formula_rules")
         pkg.__path__ = []
@@ -144,8 +144,8 @@ class _LoadWithStubs:
             "alumglass.al_bom_engine.doctype.al_bom_item.al_bom_item",
             "alumglass/al_bom_engine/doctype/al_bom_item/al_bom_item.py")
         self.al_bom_set = _load_source(
-            "alumglass.al_bom_engine.doctype.al_bom_set.al_bom_set",
-            "alumglass/al_bom_engine/doctype/al_bom_set/al_bom_set.py")
+            "alumglass.al_bom_engine.doctype.al_bom.al_bom",
+            "alumglass/al_bom_engine/doctype/al_bom/al_bom.py")
         return self
 
     def __exit__(self, *exc):
@@ -225,7 +225,7 @@ class TestCrossRowKnownFields(unittest.TestCase):
         self.mod.build_known_names = _fake_build_known_names
         self.mod.check_formula_fields = lambda *a, **k: []
 
-        doc = self.mod.ALBomSet.__new__(self.mod.ALBomSet)
+        doc = self.mod.ALBOM.__new__(self.mod.ALBOM)
         doc.name = "TEST-BOM-SET"
         doc.items = [types.SimpleNamespace(
             slug="kinh_tren", idx=1, item_selection_mode="Rule")]
@@ -241,16 +241,19 @@ class TestCrossRowKnownFields(unittest.TestCase):
     def test_validate_still_validates_formula_fields_only(self):
         """Mở rộng known_names, KHÔNG đổi danh sách field bị validate chính."""
         validated = []
+        captured = {}
 
         self.mod.build_known_names = lambda *a, **k: set()
 
-        def _fake_check(item, fields, known_names, allow_cross_row=False):
+        def _fake_check(item, fields, known_names, allow_cross_row=False,
+                        field_labels=None):
             validated.append(tuple(fields))
+            captured["field_labels"] = dict(field_labels or {})
             return []
 
         self.mod.check_formula_fields = _fake_check
 
-        doc = self.mod.ALBomSet.__new__(self.mod.ALBomSet)
+        doc = self.mod.ALBOM.__new__(self.mod.ALBOM)
         doc.name = "TEST-BOM-SET"
         doc.items = [types.SimpleNamespace(
             slug="kinh_tren", idx=1, item_selection_mode="Rule")]
@@ -258,6 +261,12 @@ class TestCrossRowKnownFields(unittest.TestCase):
         doc._validate_child_formulas()
 
         self.assertEqual(validated, [tuple(self.item_mod.FORMULA_FIELDS)])
+        self.assertEqual(captured["field_labels"], {
+            "width": "Công thức rộng",
+            "height": "Công thức cao",
+            "qty": "Công thức số lượng",
+            "show_condition": "Điều kiện hiện dòng",
+        })
 
 
 if __name__ == "__main__":

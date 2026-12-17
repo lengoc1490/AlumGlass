@@ -26,7 +26,7 @@ khi quyết định. Gói vá được rà trên cùng lineage nên hầu hết 
 | `engine/composite_pricing.py` | THÊM MỚI (60 dòng) | `best_partial_match` dùng chung 2 nhánh |
 | `al_bom_engine/formula_validate.py` | THÊM MỚI (111 dòng) | Validate dùng chung, `normalize_global` đúng chuẩn FB |
 | `al_bom_engine/system_variable_resolver.py` | THÊM MỚI (113 dòng) | `resolve_source_record_names` + `resolve_system_variable_values` — 1 nguồn cho autocomplete lẫn tính BOM |
-| `al_bom_engine/doctype/al_bom_set/al_bom_set.py` | MERGE | thêm `_validate_child_formulas()` |
+| `al_bom_engine/doctype/al_bom/al_bom.py` | MERGE | thêm `_validate_child_formulas()` |
 | `al_bom_engine/doctype/al_bom_item/al_bom_item.py` | MERGE | `FORMULA_FIELDS`, regex check `rule_input_expr` |
 | `al_bom_engine/doctype/al_accessory_set/al_accessory_set.py` | MERGE | `pass` → validate `qty_formula` |
 | `al_bom_engine/doctype/al_ai_intelligence/.../al_alert_config.py` | MERGE | `pass` → validate `trigger_condition` |
@@ -67,7 +67,7 @@ khi quyết định. Gói vá được rà trên cùng lineage nên hầu hết 
 `al_bom_engine/formula_validate.py`: `build_known_names`, `check_formula`,
 `check_formula_fields` — cross-row `items.slug.field` normalize bằng ĐÚNG
 `formula_builder.table_formula_builder.normalize_global`. Wiring chặn cứng lúc save cho
-AL Bom Set (`_validate_child_formulas`), AL Accessory Set, AL Alert Config.
+AL BOM (`_validate_child_formulas`), AL Accessory Set, AL Alert Config.
 
 ### C — Zero hardcode (C1–C9)
 - C1: `_default_price_list()` đọc `Selling Settings.selling_price_list` (fallback "Standard Selling") — thay 2 chỗ hardcode trong `bom_orchestrator`.
@@ -137,7 +137,7 @@ File ghi nhận phần PHASE 2–4 theo brief DEV1 (`working/team-inbox/formula-
 
 ## Vì sao Phase 2–4 (không chỉ Phase 0)
 
-Phase 0 đưa engine + FVB về "đúng thiết kế FB-max" (scope AL Bom Set, snapshot
+Phase 0 đưa engine + FVB về "đúng thiết kế FB-max" (scope AL BOM, snapshot
 `is_final_price`…) nhưng còn nợ:
 - **Seed mới chỉ CỨNG 2 doctype link** (v28_9) → engine chạy hỗn hợp 2 nguồn
   (FVB cho var seed + Variable Library cho var khác). Phase 2 (D6) generalizes.
@@ -172,7 +172,7 @@ Phase 0 đưa engine + FVB về "đúng thiết kế FB-max" (scope AL Bom Set, 
 ## Gate & bước còn thiếu (chưa verify được vì không có site)
 
 1. `bench migrate` → chạy 3 patch v28_11 (sau v28_9/v28_10).
-2. Rà log "D6 FALLBACK" xem var nào không seed được (thiếu link trên AL Bom Set)
+2. Rà log "D6 FALLBACK" xem var nào không seed được (thiếu link trên AL BOM)
    → xác nhận đúng kỳ vọng / thêm link nếu cần.
 3. **Golden CDMQ-2C/4C KHÔNG đổi** — dùng bản migrate + tính lại trên dev khi có site.
 4. Confirm `aggregate_from_items` resolve FVB migrated đúng (test no-site của platform).

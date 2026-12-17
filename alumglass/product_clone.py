@@ -1,47 +1,45 @@
-"""B9/Đ2 — Tạo sản phẩm mới từ một BỘ MẪU.
+"""B9/Đ2 — Tạo sản phẩm mới từ một BOM mẫu (AL BOM).
 
-Mục tiêu: nhân viên chọn 1 bộ đã có (thường là bộ chuẩn, vd CDMQ-2C), đặt mã +
-tên mới, và nhận về **bộ mới độc lập** để chỉ sửa vài ô — thay vì gõ lại
-14–24 dòng × 8 ô.
+Mục tiêu: nhân viên chọn 1 BOM đã có (thường là BOM chuẩn, vd BOM-CDMQ-2C),
+đặt mã + tên mới, và nhận về **BOM mới độc lập** để chỉ sửa vài ô — thay vì
+gõ lại 14–24 dòng × nhiều ô.
 
 Nguyên tắc (theo thiết kế §4.3 Đ2):
 
   · Nhân bản bằng ``frappe.copy_doc`` — copy theo META của DocType, nên field
     thêm sau này tự đi theo. ⛔ map tay từng field: map tay là quên field mới
     ngay lập tức (đúng lớp lỗi D6/F4a của snapshot BOM).
-  · Cả 4 doctype đều ``autoname = field:<mã>`` ⇒ phải đặt mã MỚI **trước khi
+  · Các DocType đều ``autoname = field:<mã>`` ⇒ phải đặt mã MỚI **trước khi
     insert**; mã trùng ⇒ ném lỗi rõ ràng, ⛔ tự thêm số (*-1, *-2) để người
     dùng khỏi nhận mã mình không chọn.
   · Không ghi nguồn gốc ``cloned_from`` / ``cloned_at`` — hai trường này đã
-    bỏ khỏi 4 DocType (dữ liệu nguồn gốc không còn lưu trên bộ mới).
+    bỏ khỏi các DocType.
 
 Các bộ được nhân bản (nếu nguồn có trỏ tới):
 
-  · ``AL Bom Set`` — luôn có (bộ mẫu chính).
-  · ``AL Accessory Set`` — qua ``AL Bom Set.default_accessory_set``.
-  · ``AL Variable Set`` — qua ``AL Bom Set.variable_set``.
-  · ``AL Cost Template`` — qua ``AL BOM.default_cost_template`` của các AL BOM
-    đang trỏ bộ mẫu (AL Bom Set không có ô này).
+  · ``AL BOM`` — luôn có (nguồn chính; chứa đầy đủ định nghĩa sản phẩm và
+    toàn bộ dòng AL Bom Item).
+  · ``AL Accessory Set`` — qua ``AL BOM.default_accessory_set``.
+  · ``AL Variable Set`` — qua ``AL BOM.variable_set``.
+  · ``AL Cost Template`` — qua ``AL BOM.default_cost_template``; BOM mới trỏ
+    sang bộ giá mới.
 
-⚠ Bộ giá mới được tạo nhưng **liên kết tới nó nằm trên AL BOM** — hàm này
-KHÔNG nhân bản AL BOM (ngoài phạm vi Đ2), nên kết quả trả về có cảnh báo nhắc
-người dùng trỏ AL BOM của sản phẩm mới sang bộ giá mới.
+AL Bom Set đã gộp vào AL BOM — không còn nhân bản/tạo AL Bom Set.
 """
 import json
 
 import frappe
 
 # ── Tên DocType (identifier tiếng Anh, đúng tên bảng) ────────────────────
-BOM_SET = "AL Bom Set"
+BOM = "AL BOM"
 ACCESSORY_SET = "AL Accessory Set"
 COST_TEMPLATE = "AL Cost Template"
 VARIABLE_SET = "AL Variable Set"
-BOM = "AL BOM"
 BOM_VERSION = "AL BOM Version"
 
 # Field mã + field tên của từng doctype được nhân bản.
 _KIND_META = {
-    BOM_SET: ("set_code", "set_name"),
+    BOM: ("bom_code", "bom_name"),
     ACCESSORY_SET: ("set_code", "set_name"),
     COST_TEMPLATE: ("template_code", "template_name"),
     VARIABLE_SET: ("set_code", "set_name"),
@@ -49,7 +47,7 @@ _KIND_META = {
 
 # Nhãn người-đọc cho câu lỗi — ⛔ phơi tên DocType trần ra người dùng.
 _KIND_LABEL = {
-    BOM_SET: "bộ BOM",
+    BOM: "bộ BOM",
     ACCESSORY_SET: "bộ phụ kiện",
     COST_TEMPLATE: "bộ giá",
     VARIABLE_SET: "bộ biến",
@@ -63,6 +61,16 @@ _SYSTEM_ROW_FIELDS = frozenset({
 
 # Tuỳ chọn caller được phép truyền trong `options`.
 _OPTION_KEYS = frozenset({"accessory_set", "variable_set", "cost_template"})
+
+#: Nhãn người đọc của các tuỳ chọn — ⛔ phơi khoá kỹ thuật trong cảnh báo.
+_OPTION_KEY_LABELS = {
+    "accessory_set": "bộ phụ kiện",
+    "variable_set": "bộ biến",
+    "cost_template": "mẫu tính giá chi phí",
+}
+_OPTION_LABELS_TEXT = ", ".join(
+    _OPTION_KEY_LABELS[key] for key in ("accessory_set", "variable_set",
+                                        "cost_template"))
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -120,8 +128,8 @@ def _warn_unknown_options(options, warnings):
     unknown = sorted(set(options) - _OPTION_KEYS)
     if unknown:
         warnings.add(
-            "Bỏ qua tuỳ chọn không dùng được: %s. Chỉ nhận accessory_set, "
-            "variable_set, cost_template." % ", ".join(unknown))
+            "Có tuỳ chọn không dùng được nên đã bỏ qua. Chỉ nhận: %s."
+            % _OPTION_LABELS_TEXT)
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -146,68 +154,20 @@ def _source_payload(doctype, name, code, display_name, extra=None):
         "name": name,
         "set_code": code,
         "set_name": display_name,
+        "code": code,
+        "display_name": display_name,
     }
     if extra:
         payload.update(extra)
     return payload
 
 
-def _cost_template_sources(source_set_code, warnings):
-    """Các `AL Cost Template` mà bộ mẫu đang dùng (qua AL BOM).
-
-    AL Bom Set không có ô trỏ Cost Template — liên kết nằm trên AL BOM. Lấy
-    danh sách KHÁC NHAU, sắp xếp cho ổn định (thứ tự chạy lại không đổi mã).
-    """
-    try:
-        rows = frappe.get_all(
-            BOM,
-            filters={"bom_set": source_set_code},
-            fields=["default_cost_template"],
-            limit_page_length=0,
-        ) or []
-    except Exception:
-        warnings.add(
-            "Không đọc được danh sách AL BOM của bộ mẫu nên bỏ qua phần bộ giá "
-            "— bộ mới sẽ dùng lại bộ giá cũ nếu có. Kiểm tra lại AL BOM của "
-            "bộ mẫu rồi tạo lại nếu cần tách bộ giá.")
-        return []
-    names = set()
-    for row in rows:
-        name = _clean(row.get("default_cost_template")
-                      if hasattr(row, "get") else None)
-        if name:
-            names.add(name)
-    return sorted(names)
-
-
-def _cost_template_codes(new_code, override, count, warnings):
-    """Mã cho các bộ giá mới: `<mã>-CT`, `<mã>-CT2`, ... (đổi được qua options)."""
-    if count <= 0:
-        return []
-    defaults = [new_code + "-CT"]
-    defaults.extend("%s-CT%d" % (new_code, index)
-                    for index in range(2, count + 1))
-    if not override:
-        return defaults
-    if isinstance(override, (list, tuple)):
-        given = [_clean(item) for item in override]
-        given = [item for item in given if item]
-    else:
-        given = [_clean(override)]
-    if len(given) > count:
-        warnings.add(
-            "Có %d mã bộ giá được truyền nhưng bộ mẫu chỉ dùng %d bộ giá — "
-            "bỏ qua mã thừa." % (len(given), count))
-        given = given[:count]
-    return given + defaults[len(given):]
-
-
 def _build_plan(source, new_code, new_name, options, warnings):
     """Danh sách việc cần làm: bộ nào, mã nào, tên nào, bao nhiêu dòng."""
-    source_name = getattr(source, "name", None) or _clean(source.get("set_code"))
-    base_name = (_clean(new_name) or _clean(source.get("set_name"))
+    source_name = getattr(source, "name", None) or _clean(source.get("bom_code"))
+    base_name = (_clean(new_name) or _clean(source.get("bom_name"))
                  or new_code)
-    plan = [_plan_row(BOM_SET, source_name, new_code, base_name,
+    plan = [_plan_row(BOM, source_name, new_code, base_name,
                       len(source.get("items") or []))]
 
     # Bộ biến TRƯỚC bộ phụ kiện: AL Accessory Set có ô Link `variable_set`, nên
@@ -229,7 +189,8 @@ def _build_plan(source, new_code, new_name, options, warnings):
                 "tại — bộ mới sẽ không có bộ biến. Kiểm tra lại bộ mẫu."
                 % variable_source)
 
-    accessory_source = _clean(source.get("default_accessory_set"))
+    accessory_source = _clean(source.get("default_accessory_set")
+                              or source.get("pk_set"))
     if accessory_source:
         if frappe.db.exists(ACCESSORY_SET, accessory_source):
             accessory_code = (_clean(options.get("accessory_set"))
@@ -259,32 +220,29 @@ def _build_plan(source, new_code, new_name, options, warnings):
                 "tồn tại — bộ mới sẽ không có bộ phụ kiện. Kiểm tra lại bộ mẫu."
                 % accessory_source)
 
-    cost_sources = _cost_template_sources(source_name, warnings)
-    cost_codes = _cost_template_codes(
-        new_code, options.get("cost_template"), len(cost_sources), warnings)
-    for index, cost_source in enumerate(cost_sources):
-        if not frappe.db.exists(COST_TEMPLATE, cost_source):
+    cost_source = _clean(source.get("default_cost_template"))
+    cost_code = None
+    if cost_source:
+        if frappe.db.exists(COST_TEMPLATE, cost_source):
+            override = options.get("cost_template")
+            if isinstance(override, (list, tuple)):
+                override = next((x for x in override if _clean(x)), "")
+            cost_code = _clean(override) or new_code + "-CT"
+            plan.append(_plan_row(
+                COST_TEMPLATE, cost_source, cost_code,
+                base_name + " — Bộ giá",
+                len(frappe.get_doc(COST_TEMPLATE, cost_source)
+                    .get("items") or [])))
+        else:
             warnings.add(
                 "Bộ mẫu có trỏ tới bộ giá “%s” nhưng bộ giá này không còn — "
                 "bỏ qua, bộ mới sẽ chưa có mẫu tính giá." % cost_source)
-            continue
-        suffix = (" — Bộ giá" if len(cost_sources) == 1
-                  else " — Bộ giá %d" % (index + 1))
-        plan.append(_plan_row(
-            COST_TEMPLATE, cost_source, cost_codes[index],
-            base_name + suffix,
-            len(frappe.get_doc(COST_TEMPLATE, cost_source).get("items") or [])))
-
-    if cost_sources:
-        warnings.add(
-            "Bộ giá mới chưa nối vào sản phẩm nào. Tạo (hoặc mở) sản phẩm cho "
-            "bộ mới rồi chọn Bộ BOM mới và Mẫu tính giá mới ở đó.")
     else:
         warnings.add(
             "Bộ mẫu chưa gắn mẫu tính giá nên bộ mới cũng chưa có — nhớ chọn "
             "mẫu tính giá cho sản phẩm mới trước khi tính giá.")
 
-    item_code = _clean(source.get("item_code"))
+    item_code = _clean(source.get("representative_item"))
     if item_code:
         warnings.add(
             "Bộ mới đang giữ nguyên Mã sản phẩm “%s” của bộ mẫu. Nếu đây là "
@@ -359,7 +317,7 @@ def _insert_clone(source, code, new_name, warnings, extra=None):
 
 
 def _repoint_links(bom_doc, plan):
-    """Bộ BOM mới phải trỏ sang bộ con MỚI, ⛔ dùng chung bộ của bộ mẫu.
+    """BOM mới phải trỏ sang bộ con MỚI, ⛔ dùng chung bộ của bộ mẫu.
 
     Bộ con không được nhân bản (nguồn trỏ tới bộ đã bị xoá) ⇒ **xoá liên kết**
     chứ ⛔ giữ Link trỏ tới bản ghi không tồn tại: giữ lại là insert hỏng, còn
@@ -368,9 +326,10 @@ def _repoint_links(bom_doc, plan):
     planned = {item["doctype"]: item["code"] for item in plan}
     bom_doc.set("default_accessory_set", planned.get(ACCESSORY_SET))
     bom_doc.set("variable_set", planned.get(VARIABLE_SET))
+    bom_doc.set("default_cost_template", planned.get(COST_TEMPLATE))
 
 
-def _execute_plan(plan, source_set_code, warnings):
+def _execute_plan(plan, source_bom_code, warnings):
     bom_plan = plan[0]
     created = []
     try:
@@ -381,13 +340,13 @@ def _execute_plan(plan, source_set_code, warnings):
                 extra=(item.get("extra") or {}).get("repoint"))
             created.append(_created_row(doc, item))
 
-        # Bộ BOM tạo SAU CÙNG: các Link `default_accessory_set` / `variable_set`
+        # BOM tạo SAU CÙNG: các Link `default_accessory_set` / `variable_set`
         # chỉ hợp lệ khi bộ con đã tồn tại.
-        source = frappe.get_doc(BOM_SET, source_set_code)
+        source = frappe.get_doc(BOM, source_bom_code)
         bom_doc = frappe.copy_doc(source)
         bom_doc.name = None
-        bom_doc.set("set_code", bom_plan["code"])
-        bom_doc.set("set_name", bom_plan["name"])
+        bom_doc.set("bom_code", bom_plan["code"])
+        bom_doc.set("bom_name", bom_plan["name"])
         _repoint_links(bom_doc, plan)
         bom_doc.insert()
         created.insert(0, _created_row(bom_doc, bom_plan))
@@ -405,8 +364,9 @@ def _execute_plan(plan, source_set_code, warnings):
             "thử lại (chi tiết đã ghi vào nhật ký lỗi)." % done)
 
     source_payload = _source_payload(
-        BOM_SET, source_set_code, source_set_code,
-        _clean(source.get("set_name")))
+        BOM, source_bom_code,
+        _clean(source.get("bom_code")) or source_bom_code,
+        _clean(source.get("bom_name")))
     return {
         "ok": True,
         "dry_run": False,
@@ -419,47 +379,47 @@ def _execute_plan(plan, source_set_code, warnings):
 # ══════════════════════════════════════════════════════════════════════
 # API nội bộ (dùng bởi alumglass/api/product_clone.py)
 # ══════════════════════════════════════════════════════════════════════
-def clone_product(source_set_code, new_code, new_name=None, options=None,
+def clone_product(source_bom_code, new_code, new_name=None, options=None,
                   dry_run=False):
-    """Nhân bản 1 bộ mẫu thành bộ mới độc lập (Bom Set + bộ con nếu có).
+    """Nhân bản 1 BOM mẫu thành BOM mới độc lập (AL BOM + bộ con nếu có).
 
     Tham số:
-      · ``source_set_code`` — mã `AL Bom Set` nguồn.
-      · ``new_code`` — mã bộ BOM mới (autoname). Trùng ⇒ ném lỗi, ⛔ tự thêm số.
-      · ``new_name`` — tên bộ mới; rỗng ⇒ giữ tên bộ nguồn.
+      · ``source_bom_code`` — mã `AL BOM` nguồn.
+      · ``new_code`` — mã BOM mới (autoname). Trùng ⇒ ném lỗi, ⛔ tự thêm số.
+      · ``new_name`` — tên BOM mới; rỗng ⇒ giữ tên BOM nguồn.
       · ``options`` — dict (hoặc JSON string) cho phép đổi mã từng bộ con:
-        ``accessory_set``, ``variable_set``, ``cost_template``
-        (chuỗi hoặc danh sách chuỗi, theo thứ tự bộ giá phát hiện được).
+        ``accessory_set``, ``variable_set``, ``cost_template``.
       · ``dry_run`` — True ⇒ chỉ trả kế hoạch, ⛔ insert gì.
 
     Trả dict: ``{ok, dry_run, created: [{doctype, name, code, rows}],
     source: {...}, warnings: [...]}``.
     """
-    source_set_code = _clean(source_set_code)
+    source_bom_code = _clean(source_bom_code)
     new_code = _clean(new_code)
-    if not source_set_code:
+    if not source_bom_code:
         _abort("Chưa chọn bộ mẫu cần nhân bản.")
     if not new_code:
         _abort("Chưa nhập mã cho bộ mới. Đây là mã bộ BOM và không được trùng "
                "với bộ đang có.")
-    if not frappe.db.exists(BOM_SET, source_set_code):
-        _abort("Không tìm thấy bộ mẫu “%s”." % source_set_code)
+    if not frappe.db.exists(BOM, source_bom_code):
+        _abort("Không tìm thấy bộ mẫu “%s”." % source_bom_code)
 
     raw_options = options
     options = _normalize_options(options)
     warnings = _Warnings()
     _warn_unknown_options(raw_options, warnings)
-    source = frappe.get_doc(BOM_SET, source_set_code)
+    source = frappe.get_doc(BOM, source_bom_code)
     plan = _build_plan(source, new_code, new_name, options, warnings)
     _assert_codes_free(plan)
 
     if dry_run:
         return _dry_run_result(
             plan,
-            _source_payload(BOM_SET, source_set_code, source_set_code,
-                            _clean(source.get("set_name"))),
+            _source_payload(BOM, source_bom_code,
+                            _clean(source.get("bom_code")) or source_bom_code,
+                            _clean(source.get("bom_name"))),
             warnings)
-    return _execute_plan(plan, source_set_code, warnings)
+    return _execute_plan(plan, source_bom_code, warnings)
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -486,10 +446,8 @@ def _read_snapshot(version, version_name):
     raw = version.get("bom_set_snapshot")
     if raw is None or raw == "" or raw == {} or raw == []:
         _abort(
-            "Phiên bản “%s” không có dữ liệu bộ BOM (bom_set_snapshot trống) — "
-            "không tạo được sản phẩm từ mẫu. Chọn phiên bản khác, hoặc dùng "
-            "nút “Tạo sản phẩm từ bộ này” trên chính bộ BOM."
-            % version_name)
+            "Phiên bản “%s” chưa có dữ liệu bộ BOM nên không thể nhân bản — "
+            "tạo phiên bản mới cho BOM rồi thử lại." % version_name)
     if isinstance(raw, (dict, list)):
         snapshot = raw
     else:
@@ -514,7 +472,7 @@ def _read_snapshot(version, version_name):
 
 def clone_from_version(version_name, new_code, new_name=None, options=None,
                        dry_run=False):
-    """Tạo `AL Bom Set` mới từ snapshot của 1 `AL BOM Version`.
+    """Tạo `AL BOM` mới từ snapshot của 1 `AL BOM Version`.
 
     Nguồn dòng là ``bom_set_snapshot`` (dữ liệu đã chốt lúc tạo version), ⛔
     đọc bộ đang sống: bộ sống có thể đã bị sửa sau khi version được chốt, và
@@ -540,34 +498,51 @@ def clone_from_version(version_name, new_code, new_name=None, options=None,
     snapshot = _read_snapshot(version, version_name)
     warnings = _Warnings()
 
-    base_name = (_clean(new_name) or _clean(snapshot.get("set_name"))
-                 or new_code)
+    base_name = (_clean(new_name) or _clean(snapshot.get("bom_name"))
+                 or _clean(snapshot.get("set_name")) or new_code)
     rows = snapshot.get("items") or []
-    plan = [_plan_row(BOM_SET, version_name, new_code, base_name, len(rows))]
+    plan = [_plan_row(BOM, version_name, new_code, base_name, len(rows))]
     _assert_codes_free(plan)
 
     source_payload = _source_payload(
-        BOM_VERSION, version_name, _clean(snapshot.get("set_code")),
-        _clean(snapshot.get("set_name")),
+        BOM_VERSION, version_name,
+        _clean(snapshot.get("bom_code")) or _clean(snapshot.get("set_code")),
+        _clean(snapshot.get("bom_name")) or _clean(snapshot.get("set_name")),
         {"snapshot_rows": len(rows)})
 
-    warnings.add(
-        "Bản snapshot không lưu liên kết bộ phụ kiện / bộ biến / bộ giá — bộ "
-        "mới chỉ có bảng dòng BOM. Mở bộ mới để chọn lại nếu sản phẩm cần.")
-    warnings.add(
-        "Bản snapshot không lưu Mã sản phẩm (item_code) — bộ mới để trống ô "
-        "này. Mở bộ mới để chọn sản phẩm tương ứng.")
+    snap_fields = ("brand", "profile_system", "variable_set",
+                   "default_accessory_set", "variable_profile",
+                   "default_cost_template")
+    missing_config = not any(snapshot.get(k) for k in snap_fields)
+    if missing_config:
+        warnings.add(
+            "Bản snapshot cũ chưa lưu thông tin cấu hình BOM (hãng nhôm, hệ "
+            "nhôm, bộ biến, bộ phụ kiện, hồ sơ biến, mẫu tính giá) — bộ mới "
+            "để trống các ô này. Mở bộ mới để chọn lại nếu sản phẩm cần.")
+
+    rep_item = (snapshot.get("representative_item")
+                or snapshot.get("item_code"))
+    if not rep_item:
+        warnings.add(
+            "Bản snapshot không lưu Mã sản phẩm — bộ mới để trống ô này. "
+            "Mở bộ mới để chọn sản phẩm tương ứng.")
 
     if dry_run:
         return _dry_run_result(plan, source_payload, warnings)
 
-    doc = frappe.new_doc(BOM_SET)
-    doc.set("set_code", new_code)
-    doc.set("set_name", base_name)
-    for fieldname in ("product_type", "profile_system"):
+    doc = frappe.new_doc(BOM)
+    doc.set("bom_code", new_code)
+    doc.set("bom_name", base_name)
+    for fieldname in ("product_type", "brand", "profile_system",
+                      "variable_set", "default_accessory_set",
+                      "variable_profile", "default_cost_template"):
         value = snapshot.get(fieldname)
         if value:
             doc.set(fieldname, value)
+    if rep_item:
+        doc.set("representative_item", rep_item)
+    if snapshot.get("is_active") is not None:
+        doc.set("is_active", snapshot.get("is_active"))
 
     dropped = 0
     for row in rows:

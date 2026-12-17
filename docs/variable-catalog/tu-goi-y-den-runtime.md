@@ -17,7 +17,7 @@
 >
 > | | |
 > |---|---|
-> | App | `alumglass` — nhánh `main`, HEAD `566cdc2` + thay đổi v28_14 **và bản vá validate cross-row chưa commit** (working tree: `al_bom_item.py`, `al_bom_set.py` sửa; `alumglass/tests/test_bom_set_cross_row_known_fields.py` mới) |
+> | App | `alumglass` — nhánh `main`, HEAD `566cdc2` + thay đổi v28_14 **và bản vá validate cross-row chưa commit** (working tree: `al_bom_item.py`, `al_bom.py` sửa; `alumglass/tests/test_bom_set_cross_row_known_fields.py` mới) |
 > | Formula Builder | nhánh `develop`, HEAD `51cb497` |
 > | Phạm vi | Vòng đời một biến công thức: từ lúc **gợi ý trong autocomplete** đến lúc **engine ra số tiền**; chỉ ra chỗ hai mặt phẳng khớp và chỗ lệch |
 > | Đối tượng | DEV bảo trì, người cấu hình công thức đang gỡ lỗi "gợi ý có mà ra 0" |
@@ -99,7 +99,7 @@ alumglass/engine/*.py` → không có kết quả.
 | Cầu nối | Dùng ở đâu | Hệ quả |
 |---|---|---|
 | `system_variable_resolver.py` | Cả `api/__init__.py::_resolve_doc_values` (gợi ý) và `BomOrchestrator._resolve_system_variables` (runtime) | Giá trị system var hiện trong tooltip là cùng nguồn với giá trị engine dùng — trước đây hai nơi tự viết nên lệch tên biến |
-| `formula_builder.api.formula_builder.get_live_context` | Cả `_get_live_context_vars` (gợi ý) và `_resolve_fb_context` (B1) | Binding resolve cùng handler; scope khác nhau (khi tính giá scope là `AL Bom Set`, khi gợi ý là doctype đang mở) |
+| `formula_builder.api.formula_builder.get_live_context` | Cả `_get_live_context_vars` (gợi ý) và `_resolve_fb_context` (B1) | Binding resolve cùng handler; scope khác nhau (khi tính giá scope là `AL BOM`, khi gợi ý là doctype đang mở) |
 | Chuỗi công thức lưu trong field | Autocomplete chèn vào; engine đọc lại đúng field đó ở B3/B6 | Không có bản sao thứ hai; nhưng engine chuẩn hoá chuỗi trước khi chạy (mục 8) |
 
 Ngoài ba cầu nối trên, mọi thứ khác là **hai hệ độc lập**. Vì vậy một biến có thể:
@@ -197,7 +197,7 @@ không tự đặt `height`.
 rơi xuống **đường legacy 9 nhóm** (mục 5.3). Đây là hành vi tương thích ngược có chủ đích: bản
 ghi cũ không bị đổi danh sách biến khi bật tính năng.
 
-Profile hiện được khai field Link trên **đúng 4 doctype**: `AL Bom Set`, `AL Accessory Set`,
+Profile hiện được khai field Link trên **đúng 4 doctype**: `AL BOM`, `AL Accessory Set`,
 `AL Cost Template`, `AL Alert Config` (`variable_profile` trong JSON). Doctype khác muốn dùng phải
 thêm field Link — không sửa code.
 
@@ -244,7 +244,7 @@ biến số là sai nghĩa.
 - `cost_template_line` cắt danh sách theo `row_index` (`rows[:row_index]`) để tránh tham chiếu
   vòng. Không có `row_index` → **không cắt**, gợi ý cả dòng phía sau (mục 7.4 và 14.7).
 - `variable_set` lấy tên set theo 3 nhánh: field Link trỏ thẳng `AL Variable Set` → đi qua
-  `AL Bom Set.variable_set` → suy theo `product_type` (bản `modified desc` thắng, chốt thêm
+  `AL BOM.variable_set` → suy theo `product_type` (bản `modified desc` thắng, chốt thêm
   `name asc` cho ổn định). Set khai tường minh trong rule Include cũng được thêm vào.
 
 ### 5.3 Đường legacy — 9 nhóm khi bản ghi chưa gán profile
@@ -487,12 +487,12 @@ Có **ba** lớp kiểm, không lớp nào thay lớp nào.
    lỗi hạ tầng → coi như hợp lệ (`fail-open`).
 4. Form `validate` gom lỗi mọi dòng, `frappe.validated = false` → chặn lưu.
 
-### 9.2 Server — `AL Bom Set`
+### 9.2 Server — `AL BOM`
 
 **Ai gọi:** `ALBomSet.validate` → `_validate_child_formulas`.
 
 1. `slugs` = slug các dòng.
-2. `build_known_names("AL Bom Set", name, cross_row_slugs=slugs,
+2. `build_known_names("AL BOM", name, cross_row_slugs=slugs,
    cross_row_fields=_cross_row_known_fields())`.
 3. `check_formula_fields(item, FORMULA_FIELDS, ...)` cho `width/height/qty/show_condition`;
    thêm `item_condition_formula` khi `item_selection_mode == "Formula"`.
@@ -552,7 +552,7 @@ version mới. Không có version nào → `frappe.throw` kèm hướng dẫn t�
 |---|---|---|---|
 | 1.1 | `extra_vars` | `al_bom_vars.extra_vars` | (nền) |
 | 1.2 | Global Variable | `Formula Global Variable` đang bật, qua cache Redis 60 s | 1.1 |
-| 1.4 | FB binding | `get_live_context` scope `AL Bom Set` (không có Bom Set → `Quotation Item`); chỉ merge scalar, bỏ `None`/dict/list/chuỗi rỗng | 1.2 |
+| 1.4 | FB binding | `get_live_context` scope `AL BOM` (không có Bom Set → `Quotation Item`); chỉ merge scalar, bỏ `None`/dict/list/chuỗi rỗng | 1.2 |
 | 1.3 | System Variable (fill-missing) | `AL Variable Library is_system=1` + `source_doctype.source_field`, override child `AL Profile System.system_variables`, rồi `default_value`, rồi `AL Rule` CONSTANT | **chỉ biến chưa có** |
 | 1.4b | Profile System child | `AL Profile System.system_variables` (bật, có giá trị) | 1.4 |
 | 1.5 | User input | `al_bom_vars.extra_vars` + mọi key top-level (trừ `extra_vars`, `accessory_set`, `glass_master`) | **mạnh nhất** |
@@ -582,7 +582,7 @@ Cảnh báo và lỗi B1 đi vào `self.bom_engine_errors`.
 6. Build `self.row_literals[slug]` = `{weight_per_unit, unit_price, calc_pattern, glass_thick,
    glass_type, item_code, scrap_pct, has_weight, color, supplier_location, install_position,
    cut_angle, note}`.
-7. Lưu `formula_fieldnames` từ `AL Bom Set` (JSON) — dùng ở B3.
+7. Lưu `formula_fieldnames` từ `AL BOM` (JSON) — dùng ở B3.
 
 ### B3 — Dựng danh sách công thức
 
@@ -747,7 +747,7 @@ Cache: `frappe.local` theo request (`_request_cache`); `cache_ttl > 0` mới dù
 | **System Variable** | B1: FB → Library (`source_doctype.field`) → child profile → `default_value` → `AL Rule` CONSTANT | Có source record, hoặc có default, hoặc có rule CONSTANT | Không nguồn nào → **không có khoá** → NameError → formula nhận 0 | Có; tooltip nói nguồn |
 | **User Variable** | B1: `al_bom_vars` (top-level + `extra_vars`) → Library `default_value` | Người dùng nhập, hoặc có default | Không nhập, không default → NameError → 0 | Có (`—`) |
 | **Global Variable** | B1 bước 1.2 (mọi record đang bật) | Record `is_active=1` | Bị lớp sau ghi đè nếu trùng tên; record tắt → không có | Có (kèm giá trị) |
-| **Formula Variable Binding** | B1 `_resolve_fb_context` scope `AL Bom Set` | Handler resolve được giá trị khác `None` | Handler lỗi/`None` → `default_value`; nếu vẫn `None` → **không merge** vào inputs | Có (adapter `fvb_scope`) |
+| **Formula Variable Binding** | B1 `_resolve_fb_context` scope `AL BOM` | Handler resolve được giá trị khác `None` | Handler lỗi/`None` → `default_value`; nếu vẫn `None` → **không merge** vào inputs | Có (adapter `fvb_scope`) |
 | **Row Literal** | B2 dựng `row_literals[slug]` → B3 inject `{slug}__{field}` | Luôn có khoá cho 6 field chính (mặc định 0) | `unit_price` 0 khi không có Item Price/composite key; `weight_per_unit` 0 khi Item không khai; `glass_thick` 0 khi chưa chọn kính | Có; giá trị đọc từ dòng hiện tại nếu có `row_index` |
 | **Common Var** | B1 `inputs[name]` (không có tiền tố slug) | Người dùng nhập hoặc Library default | Như user var → NameError → 0 | Có (`—`) |
 | **Slug cross-row** | B3 `items.slug.field` → `slug__field` | Slug tồn tại **và** field đó được engine tạo cho dòng đích | Slug sai/không có dòng → không có khoá → 0 | Có (references) |
@@ -969,7 +969,7 @@ Mỗi mục: dấu hiệu → nguyên nhân trong mã → cách kiểm.
 | Engine tính giá | `alumglass/engine/bom_orchestrator.py` | `run`, `b0..b7`, `_resolve_system_variables`, `_resolve_fb_context`, `_load_accessories`, `_normalize_items_ref`, `_validate_glass_max_area` |
 | Validate dùng chung | `alumglass/al_bom_engine/formula_validate.py` | `build_known_names`, `check_formula`, `check_formula_fields`, `validate_rule_input_expr`, `normalize_cross_row` |
 | Resolve system var | `alumglass/al_bom_engine/system_variable_resolver.py` | `fetch_system_vars`, `resolve_source_record_names`, `resolve_system_variable_values` |
-| Cross-row superset khi validate | `alumglass/al_bom_engine/doctype/al_bom_set/al_bom_set.py` | `_cross_row_known_fields`, `_validate_child_formulas`, `_warn_rule_input_expr` |
+| Cross-row superset khi validate | `alumglass/al_bom_engine/doctype/al_bom/al_bom.py` | `_cross_row_known_fields`, `_validate_child_formulas`, `_warn_rule_input_expr` |
 | Field engine luôn tạo | `alumglass/al_bom_engine/doctype/al_bom_item/al_bom_item.py` | `FORMULA_FIELDS`, `CONDITION_FORMULA_FIELDS`, `ENGINE_SYNTHETIC_FIELDS`, `backfill_input_vars` |
 | Validate Cost Template | `alumglass/al_bom_engine/doctype/al_cost_template/al_cost_template.py` và `.js` | `ALCostTemplate.validate`, `_build_known_names`, `preview_cost_template` |
 | Live context FB | `formula_builder/api/formula_builder.py` | `get_live_context`, `_dedupe_live_variables`, `_split_field_scope`, `_merge_field_scope` |
@@ -1050,7 +1050,7 @@ grep -n "def b1_gather_inputs\|def b3_build_formulas\|def b6_calculate_cost_temp
 grep -n "def build_known_names\|def validate_rule_input_expr" \
      alumglass/al_bom_engine/formula_validate.py
 grep -n "def _cross_row_known_fields" \
-     alumglass/al_bom_engine/doctype/al_bom_set/al_bom_set.py
+     alumglass/al_bom_engine/doctype/al_bom/al_bom.py
 
 # 2) Số adapter và số source_type phải khớp bảng trong tài liệu
 grep -c "@register_adapter" alumglass/variable_sources/adapters.py          # kỳ vọng 10

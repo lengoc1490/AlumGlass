@@ -161,7 +161,7 @@ bước **"Quy tắc tính số lượng"** ngay sau "Tính số lượng" khi d
 
 ### 3.6 Cảnh báo mã quy tắc sai trong công thức
 
-Khi lưu `AL Bom Set` / `AL Accessory Set` / `AL Cost Template`, quét các
+Khi lưu `AL BOM` / `AL Accessory Set` / `AL Cost Template`, quét các
 chuỗi `lookup_rule('MÃ', …)` **có mã dạng literal**:
 
 - mã không tồn tại → cảnh báo kèm lối sửa ("bấm *Chèn tra quy tắc* để chọn
@@ -178,7 +178,7 @@ báo `rule_input_expr` hiện có, để không làm hỏng BOM đang chạy.
 1. Mở `AL Rule` `RULE-NEP-GLASSTHICK`: thấy mô tả + "Độ dày kính (mm) →
    Mã nẹp"; *Thử tra* `10` → `C3209-20`, `12` → `C3210-20`, `17` →
    `C3211-20`; `10,385` → câu nêu dải trống, không phải màn hình trống.
-2. Dòng `nep_kinh_tren` trong `AL Bom Set`: đọc được câu "tra Độ dày kính
+2. Dòng `nep_kinh_tren` trong `AL BOM`: đọc được câu "tra Độ dày kính
    của dòng Kính trên → quy tắc … → mã nẹp" **không cần bấm gì**; *Thử tra*
    dùng đúng độ dày đang có của dòng kính.
 3. Dòng `ban_le` trong `AL Accessory Set`: bấm *Chọn công thức* → *Tra quy

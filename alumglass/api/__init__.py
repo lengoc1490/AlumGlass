@@ -853,7 +853,7 @@ def _resolve_doc_values(doctype, docname):
     """Resolve giá trị THỰC TẾ (Profile System, Product Type...) cho
     autocomplete/preview trong Formula Builder.
 
-    ★ FIX (audit gap): trước đây hardcode `if doctype == "AL Bom Set"` +
+    ★ FIX (audit gap): trước đây hardcode `if doctype == "AL BOM"` +
     mapping field→tên biến bằng tay (`"offset_crossbar".upper()` =
     "OFFSET_CROSSBAR" — SAI, biến thật seed trong AL Variable Library và
     dùng trong công thức là "OFFSET_DO_NGANG"). Nay dùng ĐÚNG 1 nguồn với
@@ -1098,7 +1098,7 @@ def get_formula_context(doctype, docname=None, fieldname=None,
     8. Slug Library — cho cross-row reference
 
     Args:
-        doctype: Tên doctype đang mở (vd: "AL Cost Template", "AL Bom Set")
+        doctype: Tên doctype đang mở (vd: "AL Cost Template", "AL BOM")
         docname: Tên record (để resolve giá trị thực tế / đọc `variable_profile`)
         fieldname: Field công thức đang sửa (để lọc `only_fields` của profile
             và cho luật `applies_to_field` của FVB) — optional, backward compat.
@@ -1410,8 +1410,8 @@ def _resolve_variable_set_name(doctype, docname):
     doctype nào. Tự dò theo field trên chính doctype:
       1. Doctype có field Link -> "AL Variable Set" (tên field gì cũng được)
          → lấy giá trị trực tiếp.
-      2. Không có (1) nhưng có field Link -> "AL Bom Set" → đi qua 1 hop,
-         lấy variable_set của AL Bom Set đó (case AL BOM / AL Bom Engine).
+      2. Không có (1) nhưng có field Link -> "AL BOM" → đi qua 1 hop,
+         lấy variable_set của AL BOM đó (case chứng từ trỏ tới BOM).
       3. Không có (1)/(2) nhưng có field Link -> "AL Product Type" và record
          đã chọn product_type → lấy AL Variable Set đang bật khớp product_type
          (xem quy tắc chọn cố định ở nhánh 3 bên dưới).
@@ -1430,11 +1430,11 @@ def _resolve_variable_set_name(doctype, docname):
     if direct_field:
         return frappe.db.get_value(doctype, docname, direct_field)
 
-    bom_set_field = _find_link_field("AL Bom Set")
-    if bom_set_field:
-        bom_set_name = frappe.db.get_value(doctype, docname, bom_set_field)
-        if bom_set_name:
-            return frappe.db.get_value("AL Bom Set", bom_set_name, "variable_set")
+    bom_field = _find_link_field("AL BOM")
+    if bom_field:
+        bom_name = frappe.db.get_value(doctype, docname, bom_field)
+        if bom_name:
+            return frappe.db.get_value("AL BOM", bom_name, "variable_set")
 
     # 3. Không có field Link trực tiếp: suy ra theo `product_type`.
     #    Doctype có field Link -> "AL Product Type" và record đã chọn giá trị
@@ -1809,27 +1809,12 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
             " nên không xem được danh sách biến theo phiên bản BOM này")
 
     bom = frappe.get_cached_doc("AL BOM", bom_code)
-    if not bom.bom_set:
-        return {
-            "bom_code": getattr(bom, "bom_code", bom_code),
-            "bom_name": getattr(bom, "bom_name", ""),
-            "bom_set": "",
-            "bom_set_code": "",
-            "bom_set_name": "",
-            "variable_set_code": "",
-            "variable_set_name": "",
-            "profile_system_code": "",
-            "profile_system_name": "",
-            "brand": "",
-            "accessory_set_code": "",
-            "accessory_set_name": "",
-            "variables": [],
-        }
-
-    bom_set = frappe.get_cached_doc("AL Bom Set", bom.bom_set)
+    # AL BOM tự mô tả đầy đủ (hãng nhôm, hệ nhôm, bộ biến, bộ phụ kiện, dòng
+    # vật tư). Giữ biến `bom_set` trỏ chính AL BOM để phần dưới đọc cùng một
+    # nguồn và vẫn trả các khoá `bom_set*` cho client cũ.
+    bom_set = bom
 
     # ── Thông tin mở rộng: Hệ profile, Hãng nhôm, Phụ kiện (accessory set) ──
-    # Bom Set thiếu field tương ứng → trả rỗng (dialog hiển thị "—"), không crash.
     profile_system_code = ""
     profile_system_name = ""
     if bom_set.get("profile_system"):
@@ -1846,13 +1831,15 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
 
     accessory_set_code = ""
     accessory_set_name = ""
-    if bom_set.get("default_accessory_set"):
+    accessory_source = (bom_set.get("default_accessory_set")
+                        or bom_set.get("pk_set"))
+    if accessory_source:
         try:
-            acc = frappe.get_cached_doc("AL Accessory Set", bom_set.default_accessory_set)
-            accessory_set_code = acc.set_code or bom_set.default_accessory_set
+            acc = frappe.get_cached_doc("AL Accessory Set", accessory_source)
+            accessory_set_code = acc.set_code or accessory_source
             accessory_set_name = acc.set_name or ""
         except frappe.DoesNotExistError:
-            accessory_set_code = bom_set.default_accessory_set
+            accessory_set_code = accessory_source
             accessory_set_name = ""
 
     variables = []
@@ -1972,7 +1959,7 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
 
     # ── 3. V6 P11 — glass_groups: MỖI dòng KINH luôn có đúng 1 selector độc
     # lập trong "Kính theo vị trí", KHÔNG bắt buộc phải cấu hình sẵn
-    # `default_glass_master` trên AL Bom Set (xem glass_group_resolver.py để
+    # `default_glass_master` trên AL BOM (xem glass_group_resolver.py để
     # hiểu công thức rep — PHẢI khớp 100% với bom_orchestrator.py).
     from alumglass.al_bom_engine.glass_group_resolver import glass_group_rep
     from alumglass.al_bom_engine.glass_group_resolver import fetch_glass_category_codes
@@ -2183,13 +2170,13 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
         cat_code = item.get("category") or ""
         _add_color_group(item, cat_code, _category_label(cat_code))
 
-    # Phụ kiện: KHÔNG nằm trong bom_set.items — đọc riêng từ AL Accessory Set
+    # Phụ kiện: KHÔNG nằm trong các dòng vật tư của BOM — đọc riêng từ AL Accessory Set
     # (dùng đúng bộ đã resolve accessory_set_code ở trên).
-    if bom_set.get("default_accessory_set"):
+    if accessory_source:
         from alumglass.al_bom_engine.fb_config import get_named_constant
         accessory_category_code = get_named_constant("DEFAULT_ACCESSORY_CATEGORY", default="")
         try:
-            acc_doc = frappe.get_cached_doc("AL Accessory Set", bom_set.default_accessory_set)
+            acc_doc = frappe.get_cached_doc("AL Accessory Set", accessory_source)
             for acc_item in (acc_doc.get("items") or []):
                 _add_color_group(acc_item, accessory_category_code, _("Phụ kiện"))
         except frappe.DoesNotExistError:
@@ -2198,9 +2185,10 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
     return {
         "bom_code": getattr(bom, "bom_code", bom_code),
         "bom_name": getattr(bom, "bom_name", ""),
-        "bom_set": bom.bom_set,
-        "bom_set_code": bom_set.set_code,
-        "bom_set_name": bom_set.set_name,
+        # Khoá tương thích phía gọi cũ — dữ liệu lấy từ chính AL BOM.
+        "bom_set": bom.name,
+        "bom_set_code": bom.get("bom_code") or bom.name,
+        "bom_set_name": bom.get("bom_name") or "",
         "variable_set_code": vs_code,
         "variable_set_name": vs_name,
         "profile_system_code": profile_system_code,

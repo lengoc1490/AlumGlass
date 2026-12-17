@@ -70,7 +70,6 @@
 
 ### BOM
 
-  - **AL Bom Set** → DocType: `AL Bom Set`
   - **AL BOM** → DocType: `AL BOM`
   - **AL BOM Version** → DocType: `AL BOM Version`
   - **AL Design Revision** → DocType: `AL Design Revision`

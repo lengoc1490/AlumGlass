@@ -173,7 +173,7 @@ class _Stubbed(object):
 class FakeCtx(object):
     """Context tối thiểu đủ cho `build_references` (nhánh cross_row)."""
 
-    doctype = "AL Bom Set"
+    doctype = "AL BOM"
 
     def __init__(self, rows):
         self._rows = list(rows)

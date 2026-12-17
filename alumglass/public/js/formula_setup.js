@@ -96,7 +96,7 @@ alumglass.FormulaContext = {
     /** Xóa cache của 1 doctype — MỌI key dạng `doctype::docname::childTable`.
      *
      * Prefix `doctype + "::"` (có `::`) nên KHÔNG khớp nhầm doctype khác có
-     * cùng tiền tố tên, vd "AL Bom Set" vs "AL Bom Set Item". Chỉ xoá đúng
+     * cùng tiền tố tên, vd "AL BOM" vs "AL Bom Item". Chỉ xoá đúng
      * `doctype` trần (key cũ) + các key bắt đầu bằng `doctype::`.
      */
     invalidate(doctype) {

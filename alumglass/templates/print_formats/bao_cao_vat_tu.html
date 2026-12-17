@@ -1,0 +1,4 @@
+{# Tổng hợp chi tiết vật tư của Quotation — nhóm theo nhóm vật tư (nhôm, kính,
+   phụ kiện, vật tư phụ), có cộng nhóm và tổng cộng. Đọc kết quả tính giá đã
+   lưu, KHÔNG tính lại. #}
+{{ frappe.call('alumglass.api.pricing_reports.render_quotation_report_html', quotation=doc.name, report_type='materials') | safe }}

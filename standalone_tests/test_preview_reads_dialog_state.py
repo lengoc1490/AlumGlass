@@ -178,16 +178,13 @@ def _setup():
     })
     st.set_doc("AL BOM", "BOM-1", {
         "bom_code": "BOM-1", "bom_name": "BOM 1",
-        "bom_set": "ALBS-1", "current_version": "ALBOMV-1"})
+        "items": SNAP_ITEMS, "profile_system": "", "brand": "",
+        "default_accessory_set": "",
+        "current_version": "ALBOMV-1"})
     st.set_doc("AL BOM Version", "ALBOMV-1", {
         "bom": "BOM-1",
         "bom_set_snapshot": json.dumps({"items": SNAP_ITEMS}),
         "cost_template_snapshot": json.dumps({"items": COST_ITEMS}),
-    })
-    st.set_doc("AL Bom Set", "ALBS-1", {
-        "set_code": "BS-1", "set_name": "Bộ 1",
-        "items": SNAP_ITEMS, "profile_system": "", "brand": "",
-        "default_accessory_set": "",
     })
     st.set_doc("AL Glass Master", "GM-01", {"glass_name": "Kính trắng 8ly"})
     st.set_doc("AL Glass Master", "GM-02", {"glass_name": "Kính cường lực"})

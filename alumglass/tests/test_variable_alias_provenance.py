@@ -255,7 +255,7 @@ class TestFieldProvenance(unittest.TestCase):
 # 2-3. Adapter row_literal + references
 # ══════════════════════════════════════════════════════════════════════
 class FakeCtx(object):
-    doctype = "AL Bom Set"
+    doctype = "AL BOM"
 
     def __init__(self, rows=None):
         self._rows = list(rows or [])

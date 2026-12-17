@@ -35,11 +35,11 @@ Từ **Formula Global Variable** (`is_active=1`, `value_source="CONSTANT"`,
 → resolve được ở **mọi scope**. Giá trị giống section 7 legacy (Formula Global
 Variable) của `get_live_context` → không conflict.
 
-### Group 2 — System variable (is_global=0, applies_to_doctype="AL Bom Set")
+### Group 2 — System variable (is_global=0, applies_to_doctype="AL BOM")
 
 Từ **AL Variable Library** (`is_system=1`, có `source_doctype` + `source_field`):
 
-| Variable Library | source_doctype | source_field | link_field trên AL Bom Set |
+| Variable Library | source_doctype | source_field | link_field trên AL BOM |
 | --- | --- | --- | --- |
 | `OFFSET_FRAME` | AL Profile System | `offset_frame` | `profile_system` |
 | `OFFSET_GLASS` | AL Profile System | `offset_glass` | `profile_system` |
@@ -53,15 +53,15 @@ Từ **AL Variable Library** (`is_system=1`, có `source_doctype` + `source_fiel
 | --- | --- |
 | `source_type` | `linked_doctype_field` |
 | `source_config` | `{"link_field": ..., "target_doctype": source_doctype, "target_field": source_field}` |
-| `applies_to_doctype` | `"AL Bom Set"` |
+| `applies_to_doctype` | `"AL BOM"` |
 | `data_type` | map `var_type` → FVB (`Float→Float`, `Int→Int`, `Currency→Currency`, `Check→Check`, `Data/Select/Link→Data`) |
 | `default_value` | `sv.default_value` (giữ nguyên từ Variable Library) |
 | `is_global` | `0` |
 
-**Vì sao scope "AL Bom Set" mà không "Quotation Item"?**
+**Vì sao scope "AL BOM" mà không "Quotation Item"?**
 
 Chuỗi doc trong báo giá: `Quotation Item` → `AL BOM` (al_bom) → `AL BOM Version`
-(al_bom_version) → `AL BOM` (bom) → `AL Bom Set` (bom_set). Chỉ **AL Bom Set**
+(al_bom_version) → `AL BOM` (bom) → `AL BOM` (bom_set). Chỉ **AL BOM**
 có link trực tiếp tới `AL Profile System` (`profile_system`) và `AL Product Type`
 (`product_type`). Quotation Item **không** có link tới 2 doctype này (parent
 Quotation đã **bỏ** `al_profile_system` — V6 P6; profile system là override
@@ -74,8 +74,8 @@ link_field) → rơi về `default_value` → override giá trị thật → **B
 
 `bom_orchestrator._resolve_fb_context()` đổi scope:
 
-1. **Scope ưu tiên "AL Bom Set"** khi resolve được Bom Set (qua
-   `self._get_bom_set()`); ngược lại giữ scope "Quotation Item" (hành vi cũ).
+1. **Scope ưu tiên "AL BOM"** khi resolve được Bom Set (qua
+   `self._get_bom()`); ngược lại giữ scope "Quotation Item" (hành vi cũ).
 2. **Bỏ qua chuỗi rỗng** khi merge (`""` không vào `inputs`) — bảo vệ trường hợp
    FVB `linked_doctype_field` fail → `default_value=""` (OFFSET_*) không override
    giá trị thật từ 1.3.
@@ -124,18 +124,18 @@ patch); `frappe.db.commit()` 1 lần cuối. Chạy lại nhiều lần → khô
 D3 seed CỨNG 2 doctype link (`AL Profile System → profile_system`,
 `AL Product Type → product_type`). D6 generalize **theo data**: seed MỌI System
 Variable (`AL Variable Library.is_system=1` có `source_doctype`+`source_field`)
-mà **AL Bom Set có field Link trỏ tới `source_doctype`** — link field dò bằng
+mà **AL BOM có field Link trỏ tới `source_doctype`** — link field dò bằng
 ĐÚNG hàm engine dùng (`al_bom_engine/system_variable_resolver.py`:
-`resolve_source_link_fields("AL Bom Set")`, refactor từ phần dò meta của
+`resolve_source_link_fields("AL BOM")`, refactor từ phần dò meta của
 `resolve_source_record_names` — D6 thêm hàm public dùng chung).
 
 ## Quy tắc seed / fallback (semantics == engine 1.3)
 
 | Trường hợp | Hành động | Lý do |
 |---|---|---|
-| AL Bom Set có link → source_doctype | Seed FVB `linked_doctype_field`, `applies_to_doctype="AL Bom Set"`, source_config `{link_field, target_doctype, target_field}`, data_type theo `var_type`, default_value từ Variable Library, resolve_priority 100 | Scope FB `_resolve_fb_context` = AL Bom Set → binding resolve từ ĐÚNG doc/nơi 1.3 legacy resolve → cùng nguồn ⇒ giá trị ĐẢM BẢO == 1.3 cũ. Thêm var mới sau này = chỉ cần thêm link trên AL Bom Set. |
-| AL Bom Set KHÔNG có link → source_doctype | **KHÔNG seed** — ghi vào fallback set (log + report) | FVB không resolve được nguồn từ scope engine ⇒ không đảm bảo semantics == 1.3. Engine giữ resolver 1.3 (guard `fill_missing_only`) cho các var này. |
-| Đã có binding CÙNG `(variable_name, "AL Bom Set", global=0)` | Skip (không tạo duplicate) | Idempotent + không đè binding seed v28_9 / cấu hình tay. |
+| AL BOM có link → source_doctype | Seed FVB `linked_doctype_field`, `applies_to_doctype="AL BOM"`, source_config `{link_field, target_doctype, target_field}`, data_type theo `var_type`, default_value từ Variable Library, resolve_priority 100 | Scope FB `_resolve_fb_context` = AL BOM → binding resolve từ ĐÚNG doc/nơi 1.3 legacy resolve → cùng nguồn ⇒ giá trị ĐẢM BẢO == 1.3 cũ. Thêm var mới sau này = chỉ cần thêm link trên AL BOM. |
+| AL BOM KHÔNG có link → source_doctype | **KHÔNG seed** — ghi vào fallback set (log + report) | FVB không resolve được nguồn từ scope engine ⇒ không đảm bảo semantics == 1.3. Engine giữ resolver 1.3 (guard `fill_missing_only`) cho các var này. |
+| Đã có binding CÙNG `(variable_name, "AL BOM", global=0)` | Skip (không tạo duplicate) | Idempotent + không đè binding seed v28_9 / cấu hình tay. |
 | Đã có binding KHÁC active cùng `variable_name` (vd `COMPOSITE_MATERIAL_PRICE`, global constant) | Skip (ghi `other-binding`) | 2 binding cùng tên chỉ gây mơ hồ thứ tự thắng trong get_live_context; FB đã resolve biến đó — seed thêm vô ích. |
 
 **KHÔNG làm chain_link_lookup** — nếu source_doctype cần nối thêm chain từ AL
@@ -162,7 +162,7 @@ không nhân đôi; chạy sau v28_9 không tạo duplicate (check trùng lặp 
 ## Golden
 
 Không đổi (2C=22,717,289 / 4C=47,430,808): FVB mới resolve cùng giá trị với 1.3
-(cùng source doctype + field + scope AL Bom Set). Vars fallback (không seed) →
+(cùng source doctype + field + scope AL BOM). Vars fallback (không seed) →
 không có binding → engine 1.3 giữ nguyên như trước. **KHÔNG verify site** trong
 job này (constraint Owner) — patch chạy ở lần migrate kế tiếp; nếu var mới
-không có link trên AL Bom Set → chúng sẽ nằm trong log "D6 FALLBACK".
+không có link trên AL BOM → chúng sẽ nằm trong log "D6 FALLBACK".

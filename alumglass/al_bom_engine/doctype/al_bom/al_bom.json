@@ -12,17 +12,21 @@
   "product_type",
   "brand",
   "representative_item",
+  "profile_system",
   "is_active",
   "section_1",
-  "bom_set",
+  "variable_set",
+  "default_accessory_set",
   "column_1",
-  "pk_set",
+  "variable_profile",
   "default_cost_template",
   "section_2",
   "current_version",
   "create_new_version_btn",
   "requires_approval_for_new_version",
-  "default_installation_team"
+  "default_installation_team",
+  "section_items",
+  "items"
  ],
  "fields": [
   {
@@ -70,6 +74,12 @@
    "description": "Mã sản phẩm hoàn chỉnh tương ứng với BOM này (hàng hoá thuộc nhóm sản phẩm)."
   },
   {
+   "fieldname": "profile_system",
+   "fieldtype": "Link",
+   "label": "Hệ nhôm",
+   "options": "AL Profile System"
+  },
+  {
    "fieldname": "is_active",
    "fieldtype": "Check",
    "label": "Đang dùng?",
@@ -78,25 +88,32 @@
   {
    "fieldname": "section_1",
    "fieldtype": "Section Break",
-   "label": "Cấu trúc BOM"
+   "label": "Cấu hình BOM"
   },
   {
-   "fieldname": "bom_set",
+   "fieldname": "variable_set",
    "fieldtype": "Link",
-   "label": "Bộ BOM",
-   "reqd": 1,
-   "options": "AL Bom Set"
+   "label": "Bộ biến",
+   "options": "AL Variable Set",
+   "description": "Tập biến đầu vào cho sản phẩm này. Các biến được dùng trong công thức dòng vật tư và hộp thoại báo giá."
+  },
+  {
+   "fieldname": "default_accessory_set",
+   "fieldtype": "Link",
+   "label": "Bộ phụ kiện mặc định",
+   "options": "AL Accessory Set",
+   "description": "Bộ phụ kiện mặc định cho sản phẩm này. Có thể thay đổi khi báo giá."
   },
   {
    "fieldname": "column_1",
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "pk_set",
+   "fieldname": "variable_profile",
    "fieldtype": "Link",
-   "hidden": 1,
-   "label": "Bộ phụ kiện (tuỳ chọn)",
-   "options": "AL Accessory Set"
+   "label": "Hồ sơ biến",
+   "options": "AL Variable Profile",
+   "description": "Bộ lọc danh sách biến gợi ý khi soạn công thức cho các ô công thức của chứng từ này. Để trống = dùng hành vi cũ (toàn bộ các nhóm biến)."
   },
   {
    "fieldname": "default_cost_template",
@@ -136,12 +153,24 @@
    "hidden": 1,
    "label": "Tổ đội lắp đặt mặc định",
    "options": "AL Installation Team"
+  },
+  {
+   "fieldname": "section_items",
+   "fieldtype": "Section Break",
+   "label": "Dòng vật tư"
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Dòng vật tư",
+   "reqd": 1,
+   "options": "AL Bom Item"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-02 00:00:00.000000",
+ "modified": "2026-12-17 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "AL Bom Engine",
  "name": "AL BOM",

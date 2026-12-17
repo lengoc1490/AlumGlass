@@ -20,7 +20,7 @@
 > **Nguồn đối chiếu:** mã trong repo `alumglass` (nhánh `master`, đọc ngày 2026-11-20).
 > Mọi khẳng định đều kèm `file:dòng` hoặc tên hàm. Chỗ chưa kiểm được ghi rõ ở mục 11.
 >
-> **Ví dụ mẫu:** bộ seed `BS-CDMQ-2C` — `alumglass/setup/seed_demo_data.py`, hàm
+> **Ví dụ mẫu:** bộ seed `BOM-CDMQ-2C` — `alumglass/setup/seed_demo_data.py`, hàm
 > `_bom_items_and_set()`.
 >
 > ⚠️ **Số liệu ở mục 7 là ví dụ minh hoạ (số giả định)**, tính tay theo đúng công thức trong mã,
@@ -47,7 +47,7 @@
 
 ## 1. Ví dụ mẫu để bám vào
 
-Bộ `BS-CDMQ-2C` gồm 14 dòng AL Bom Item (`seed_demo_data.py`, `_bom_items_and_set`). Bốn dòng dưới
+Bộ `BOM-CDMQ-2C` gồm 14 dòng AL Bom Item (`seed_demo_data.py`, `_bom_items_and_set`). Bốn dòng dưới
 đây phủ đủ **4 cơ chế chọn mã** mà engine có; các dòng còn lại chỉ là biến thể.
 
 | Slug | Cơ chế | Mã lấy từ đâu | Điểm đáng chú ý |
@@ -57,7 +57,7 @@ Bộ `BS-CDMQ-2C` gồm 14 dòng AL Bom Item (`seed_demo_data.py`, `_bom_items_a
 | `nep_kinh_tren` | Rule | `RULE-NEP-GLASSTHICK` + input `items.kinh_tren.glass_thick` | Mã **phụ thuộc dòng kính** — đổi kính là đổi mã nẹp |
 | `vit` | Fixed | `item_code = VIT-TK-35X16`, qty `10*n_panel + 8` | `calc_pattern = COUNT` → `unit_qty = 1`, số lượng nằm hết ở công thức `qty` |
 
-Dòng phụ kiện (`tay_nam`, `khoa`, `ban_le`) **⛔ không nằm trong AL Bom Set**. Chúng nằm ở
+Dòng phụ kiện (`tay_nam`, `khoa`, `ban_le`) **⛔ không nằm trong AL BOM**. Chúng nằm ở
 `AL Accessory Set` (`ACC-CDMQ-2C`) và được engine **append** vào danh sách dòng lúc chạy —
 `_load_accessories()` (`bom_orchestrator.py:835`). Chi tiết ở mục 6, bước B2.
 
@@ -180,7 +180,7 @@ Nguồn field: `alumglass/al_bom_engine/doctype/al_bom_item/al_bom_item.json`.
   tham chiếu chéo) · B4 (đọc kết quả theo tên).
 - **Giá trị mẫu:** `nep_kinh_tren` → biến `nep_kinh_tren__width`, `nep_kinh_tren__unit_qty`…
 - **Ràng buộc:** slug phải **duy nhất** trong bộ — `ALBomSet._validate_slug_uniqueness()`
-  (`al_bom_set.py:75`).
+  (`al_bom.py:75`).
 - **Lỗi thường gặp:** đổi slug sau khi đã viết công thức ở dòng khác ⇒ công thức cũ trỏ vào tên
   không còn tồn tại ⇒ kết quả 0. Đổi slug phải sửa mọi `items.<slug>...` liên quan.
 
@@ -248,7 +248,7 @@ Không phải "nhãn cho đẹp": nó là **công tắc** quyết định 4 th�
 - **Lỗi thường gặp:**
   - Chọn `Formula`, khai `item_condition_formula` ⇒ lưu được, nhưng **không dòng nào được chọn mã**
     ⇒ giá 0 (trừ khi dòng có sẵn `item_code`). `CONDITION_FORMULA_FIELDS` chỉ dùng để **validate cú
-    pháp** khi lưu (`al_bom_item.py:12`, `al_bom_set.py:108-112`).
+    pháp** khi lưu (`al_bom_item.py:12`, `al_bom.py:108-112`).
   - Đổi `Rule` → `Fixed` mà quên nhập `item_code` ⇒ validate chặn ngay khi lưu (category bật
     `requires_item_code`).
 
@@ -285,7 +285,7 @@ Xem hướng dẫn đầy đủ ở **mục 3**. Tóm tắt ràng buộc:
 
 - **Ý nghĩa (theo tên):** công thức điều kiện chọn item khi mode = `Formula`.
 - **Thực tế:** chỉ được đưa vào **validate cú pháp** (`CONDITION_FORMULA_FIELDS`,
-  `al_bom_set.py:108-112`, trong `_validate_child_formulas`). Không có đoạn mã nào biến kết quả
+  `al_bom.py:108-112`, trong `_validate_child_formulas`). Không có đoạn mã nào biến kết quả
   công thức thành mã item.
 - **Lỗi thường gặp:** tưởng khai công thức trả `1` là dòng được chọn. Không có tác dụng.
 
@@ -320,8 +320,8 @@ trong mã.** Khai vào chỉ nằm đó.
 - **Lỗi thường gặp:** để trống ⇒ không lưu được. Muốn "1 đơn vị" phải ghi `1`, ⛔ không để trống.
 
 > Tất cả `width`/`height`/`qty`/`show_condition` là **field công thức** (`FORMULA_FIELDS`,
-> `al_bom_item.py:11`). Cú pháp sai bị chặn **ngay khi lưu AL Bom Set**
-> (`_validate_child_formulas`, `al_bom_set.py:91-116`), ⛔ không đợi tới lúc báo giá.
+> `al_bom_item.py:11`). Cú pháp sai bị chặn **ngay khi lưu AL BOM**
+> (`_validate_child_formulas`, `al_bom.py:91-116`), ⛔ không đợi tới lúc báo giá.
 
 #### `calc_pattern` — Link AL Quantity Calc Method
 
@@ -809,12 +809,12 @@ Gợi ý chéo dòng được sinh theo **từng CẶP** (slug của dòng × fi
 ⛔ không theo mã kính, ⛔ không theo "dòng kính đại diện".
 
 Cơ chế (`alumglass/variable_sources/adapters.py`):
-- `build_references()` (dòng 822) chọn bảng `items` từ `cross_row` của profile gắn với `AL Bom Set`.
+- `build_references()` (dòng 822) chọn bảng `items` từ `cross_row` của profile gắn với `AL BOM`.
 - `_append_references()` (dòng 782) duyệt **mọi dòng** của bảng, mỗi dòng × **mọi field** trong
   `fields` ⇒ sinh `items.<slug>.<field>` (và thêm dạng chỉ số `items[<i>].<field>` nếu
   `include_index_form = 1`).
 
-Profile mặc định của `AL Bom Set` là `P_BOM_DEFAULT`, seed ở
+Profile mặc định của `AL BOM` là `P_BOM_DEFAULT`, seed ở
 `alumglass/patches/v28_14/seed_bom_profile.py`. `CROSS_ROW_FIELDS` (dòng 70) **có** `glass_thick` và
 `glass_type`. ⇒ Sau khi lọc, vẫn còn đầy đủ:
 
@@ -973,12 +973,12 @@ glass_type: "", max_area_m2: 0}`.
 {slug}__unit_qty   = lookup_calc_pattern({slug}__calc_pattern, {slug}__width,
                                          {slug}__height, {slug}__weight_per_unit [, {…biến phụ}])
 {slug}__total_qty  = {slug}__unit_qty * {slug}__qty
-                     # nếu AL Bom Set.apply_scrap_pct = 1:
+                     # nếu AL BOM.apply_scrap_pct = 1:
                      # ({slug}__unit_qty * {slug}__qty) * (1 + {slug}__scrap_pct/100)
 {slug}__line_total = {slug}__total_qty * {slug}__unit_price
 ```
 
-- **Hao hụt cắt là OPT-IN:** chỉ áp khi `AL Bom Set.apply_scrap_pct = 1` (mặc định **0**). Bật cờ
+- **Hao hụt cắt là OPT-IN:** chỉ áp khi `AL BOM.apply_scrap_pct = 1` (mặc định **0**). Bật cờ
   này là **đổi số liệu thật** (tăng giá thành) — phải review với kinh doanh trước.
 - **`scrap_pct`** lấy từ `AL Material Category.default_scrap_pct` (số nguyên %, vd `3` = 3%).
 - **Dict `items` lồng** vẫn được dựng (`:2153-2162`) nhưng công thức dòng đã chuẩn hoá về tên
@@ -1064,7 +1064,7 @@ giữ 1.0, ⛔ không bị thay bằng multiplier của mapping.
 > Đầu vào: `W_mm = 2400`, `H_mm = 2600`, `TransomHeight_mm = 600`, `n_panel = 2`,
 > `OFFSET_FIXED = 50`, kính chọn `KINH-LOWE-24` (dày 24 mm, loại `LOWE`), giá `NHOM-XINGFA` =
 > 113.000 đ/kg, `KINH-LOWE-24` = 1.150.000 đ/m², `VIT-TK-35X16` = 850 đ/cái.
-> `AL Bom Set.apply_scrap_pct = 0`.
+> `AL BOM.apply_scrap_pct = 0`.
 
 ### Bước 1 — dòng kính sinh `glass_data`
 
@@ -1477,8 +1477,8 @@ Ví dụ số bước theo dòng:
 | Khai báo field | `al_bom_engine/doctype/al_bom_item/al_bom_item.json` |
 | Validate khi lưu dòng | `al_bom_item.py:84` `ALBomItem.validate()` |
 | Backfill `input_vars` | `al_bom_item.py:47` `backfill_input_vars()`; hook `hooks.py:70` |
-| Validate công thức khi lưu Bom Set | `al_bom_set/al_bom_set.py:91` `_validate_child_formulas()` |
-| Cảnh báo `rule_input_expr` | `al_bom_set.py:118` `_warn_rule_input_expr()`; `al_bom_engine/formula_validate.py:95` `validate_rule_input_expr()` |
+| Validate công thức khi lưu Bom Set | `al_bom/al_bom.py:91` `_validate_child_formulas()` |
+| Cảnh báo `rule_input_expr` | `al_bom.py:118` `_warn_rule_input_expr()`; `al_bom_engine/formula_validate.py:95` `validate_rule_input_expr()` |
 | Rule chọn mã (THRESHOLD/LOOKUP) | `al_formula_rules/doctype/al_dynamic_item_rule/al_dynamic_item_rule.py` `resolve()` |
 | Chụp snapshot (loại `is_active=0`) | `al_bom_version/al_bom_version.py:108` `_take_snapshots()` |
 | Chuỗi 7 bước | `engine/bom_orchestrator.py:309` `run()` |

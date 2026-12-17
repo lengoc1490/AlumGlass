@@ -42,7 +42,7 @@ Guard cho qua khi **đồng thời**:
 
 | Tham số | Kiểu | Mặc định | Ý nghĩa |
 |---|---|---|---|
-| `doctype` | str | — | Doctype mẹ đang mở (`AL Bom Set`, `AL Cost Template`, …) |
+| `doctype` | str | — | Doctype mẹ đang mở (`AL BOM`, `AL Cost Template`, …) |
 | `docname` | str | `None` | Tên bản ghi; bỏ trống khi tạo mới hoặc chỉ muốn xem danh mục |
 | `child_table` | str | `None` | Field bảng con đang sửa, ví dụ `items` |
 | `row_index` | int/str | `None` | Chỉ số dòng **0-based** trong `child_table` |
@@ -305,7 +305,7 @@ get_row_literal_names() -> list[str]
 
 - Đọc `AL Variable Settings.row_literals`, chỉ dòng `is_active`.
 - Site chưa migrate / chưa có Settings ⇒ `[]` (không ném lỗi).
-- Dùng bởi `AL Bom Set._warn_rule_input_expr()` để biết field nào engine **thật sự**
+- Dùng bởi `AL BOM._warn_rule_input_expr()` để biết field nào engine **thật sự**
   nạp cho một dòng.
 
 ---
@@ -322,7 +322,7 @@ Trả về (đã parse `editor_opts`):
 
 ```json
 [
-  {"doctype": "AL Bom Set", "child_table": "items", "fieldname": "width",
+  {"doctype": "AL BOM", "child_table": "items", "fieldname": "width",
    "id_field": "slug", "editor_opts": {"height": "70px"}, "sort_order": 10}
 ]
 ```
@@ -405,7 +405,7 @@ Hàm **không** đổi ngữ nghĩa dữ liệu catalog.
 frappe.call({
   method: "alumglass.api.variable_catalog.get_variable_catalog",
   args: {
-    doctype: "AL Bom Set",
+    doctype: "AL BOM",
     docname: frm.docname,
     child_table: "items",
     row_index: 0,
@@ -437,7 +437,7 @@ Giải thích 1 biến:
 ```javascript
 frappe.call({
   method: "alumglass.api.variable_catalog.explain_variable",
-  args: {variable_name: "TONG_M2", doctype: "AL Bom Set", docname: frm.docname},
+  args: {variable_name: "TONG_M2", doctype: "AL BOM", docname: frm.docname},
 });
 ```
 
@@ -471,7 +471,7 @@ bench --site <dev> execute alumglass.api.variable_catalog.get_variable_profile \
   --kwargs '{"doctype": "AL Cost Template", "docname": "<tên record>"}'
 
 bench --site <dev> execute alumglass.api.formula_registry.get_formula_fields \
-  --kwargs '{"doctype": "AL Bom Set"}'
+  --kwargs '{"doctype": "AL BOM"}'
 ```
 
 > `bench execute` chạy trong ngữ cảnh site, thường với user **Administrator**, nên

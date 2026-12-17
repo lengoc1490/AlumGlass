@@ -647,11 +647,11 @@ def test_cleanup_xoa_dang_ky_field_cu_va_giu_field_khac():
     base._reset_stub()
     STUB.set_doc("DocType", "AL Formula Field", {"name": "AL Formula Field"})
     STUB.set_get_all("AL Formula Field", [
-        {"name": "FF-1", "target_doctype": "AL Bom Set", "child_table": "items",
+        {"name": "FF-1", "target_doctype": "AL BOM", "child_table": "items",
          "fieldname": "item_condition_formula"},
-        {"name": "FF-2", "target_doctype": "AL Bom Set", "child_table": "items",
+        {"name": "FF-2", "target_doctype": "AL BOM", "child_table": "items",
          "fieldname": "rule_input_expr"},
-        {"name": "FF-3", "target_doctype": "AL Bom Set", "child_table": "items",
+        {"name": "FF-3", "target_doctype": "AL BOM", "child_table": "items",
          "fieldname": "width"},
         {"name": "FF-4", "target_doctype": "AL Accessory Set",
          "child_table": "items", "fieldname": "rule_input_expr"},
@@ -665,7 +665,7 @@ def test_cleanup_xoa_dang_ky_field_cu_va_giu_field_khac():
         ("AL Formula Field", "FF-1"), ("AL Formula Field", "FF-2")], deleted
     # Chạy lần 2 sau khi bản ghi đã xoá (mô phỏng) ⇒ không xoá thêm.
     STUB.set_get_all("AL Formula Field", [
-        {"name": "FF-3", "target_doctype": "AL Bom Set", "child_table": "items",
+        {"name": "FF-3", "target_doctype": "AL BOM", "child_table": "items",
          "fieldname": "width"},
     ])
     deleted.clear()

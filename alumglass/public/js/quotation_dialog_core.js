@@ -16,7 +16,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-15f";
+alumglass.__build__ = "2026-12-17b";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2330,8 +2330,9 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
     // Vùng biến động là 1 HTML container → re-render khi đổi BOM mà KHÔNG
     // phải tạo lại dialog (fix lỗi render liên tục).
     // V6 Phase 1: thêm header ảnh + mã sản phẩm, các field cấu hình editable
-    // (override lưu vào al_bom_vars dạng _bom_set/_accessory_set/_profile_system/
-    // _cost_template — engine đọc ở Phase 4).
+    // (override lưu vào al_bom_vars dạng _accessory_set/_profile_system/
+    // _cost_template — engine đọc ở Phase 4). AL Bom Set đã gộp vào AL BOM
+    // nên không còn ô "Bộ cấu hình" riêng.
     _build_dialog_fields() {
         // 9 vùng đúng thứ tự mockup `quotation-item-param-dialog` (và
         // `pricing-center`): Sản phẩm → Chọn BOM → Cấu hình BOM → Kích thước
@@ -2376,11 +2377,6 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
 
             // (3) Cấu hình BOM
             section("Cấu hình BOM"),
-            {
-                fieldname: "al_bom_set", fieldtype: "Link", label: __("Bộ cấu hình"),
-                options: "AL Bom Set",
-                onchange: () => this._on_param_edited(),
-            },
             {
                 fieldname: "al_accessory_set", fieldtype: "Link", label: __("Bộ phụ kiện"),
                 options: "AL Accessory Set",
@@ -2601,7 +2597,6 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         };
         if (!m || !m.bom_code) {
             set("al_bom_name", existing._bom_name || "");
-            set("al_bom_set", existing._bom_set || "");
             set("al_accessory_set", existing._accessory_set || "");
             set("al_profile_system", existing._profile_system || "");
             set("al_cost_template", existing._cost_template || "");
@@ -2611,7 +2606,6 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         }
         // Editable fields — giá trị Link = code (autoname field:code nên name==code)
         set("al_bom_name", existing._bom_name || m.bom_name || "");
-        set("al_bom_set", existing._bom_set || m.bom_set_code || m.bom_set || "");
         set("al_accessory_set", existing._accessory_set || m.accessory_set_code || "");
         set("al_profile_system", existing._profile_system || m.profile_system_code || "");
         set("al_cost_template", existing._cost_template || m.cost_template_code || m.cost_template || "");
@@ -5068,7 +5062,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         // Chế độ trang Tính giá nhanh khác chế độ báo giá: nút thật và nơi
         // chứa kết quả khác hẳn ⇒ câu phải theo đúng chế độ đang chạy.
         const message = this.standalone
-            ? __("Kết quả này chưa nằm trong bảng. Bấm «Áp dụng vào dòng đang tính», rồi «+ Thêm dòng vào bảng» và «Lưu nháp trang» nếu muốn giữ lại.")
+            ? __("Kết quả tính giá chưa được áp dụng vào sản phẩm này. Bấm «Áp dụng vào dòng đang tính» để cập nhật giá, rồi «Lưu nháp trang» nếu muốn giữ khi mở lại trang.")
             : __("Bấm «Áp dụng vào dòng», rồi đóng hộp thoại và bấm Lưu báo giá.");
         return `<div class="al-preview-unsaved" style="margin-bottom:6px;padding:6px 8px;
             background:#eef2ff;border:1px solid #c7d2fe;border-radius:4px;font-size:12px;color:#3730a3;">
@@ -5291,7 +5285,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
 
     // ── Override keys từ các field cấu hình editable (V6 Phase 1) ──
     // Chỉ ghi khi user đổi khác default (lấy từ _bom_meta) — engine Phase 4
-    // đọc `_bom_set`/`_accessory_set`/`_profile_system`/`_cost_template`.
+    // đọc `_accessory_set`/`_profile_system`/`_cost_template`.
     _collect_overrides() {
         const out = {};
         const dlg = this.dialog;
@@ -5302,7 +5296,6 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         const defOf = fieldname => (m && m[fieldname] != null) ? m[fieldname] : "";
 
         const overrides = [
-            ["_bom_set", "al_bom_set", "bom_set_code"],
             ["_accessory_set", "al_accessory_set", "accessory_set_code"],
             ["_profile_system", "al_profile_system", "profile_system_code"],
             ["_cost_template", "al_cost_template", "cost_template_code"],

@@ -269,7 +269,7 @@ Patch `alumglass.patches.v1_0.migrate_profile_offsets_to_system_variables` chạ
   biến đã có dòng con (kể cả đang tắt) thì giữ nguyên;
 - ở `AL Variable Library`, với các dòng biến offset đang trỏ tới cột cũ: **giữ**
   `source_doctype = AL Profile System` để máy vẫn tự dò được field Link `profile_system` trên
-  `AL Bom Set` rồi đọc bảng con theo đúng hệ profile, chỉ xóa `source_field` (cột không còn),
+  `AL BOM` rồi đọc bảng con theo đúng hệ profile, chỉ xóa `source_field` (cột không còn),
   không đụng `default_value`;
 - gỡ các `Formula Variable Binding` kiểu `linked_doctype_field` còn trỏ tới bốn cột offset cũ,
   tránh Formula Builder đọc cột đã xóa.
@@ -367,13 +367,13 @@ Ba tỷ lệ trên là **nguồn duy nhất** cho các biến hệ thống `NC_S
 
 ### I. Dọn trường thừa của các bộ và quy tắc tạo sản phẩm từ mẫu
 
-Các bộ `AL Bom Set`, `AL Accessory Set`, `AL Variable Set`, `AL Cost Template` đã bỏ ba trường
+Các bộ `AL BOM`, `AL Accessory Set`, `AL Variable Set`, `AL Cost Template` đã bỏ ba trường
 dấu vết sao chép: `section_provenance`, `cloned_from`, `cloned_at`.
 
 `product_clone.py` không còn ghi các trường này. Nguồn gốc của một bộ người dùng tự đặt mã/tên để
 phân biệt; clone chỉ tạo dữ liệu và báo lỗi trùng mã như trước.
 
-`AL Bom Set` bỏ thêm:
+`AL BOM` bỏ thêm:
 
 - `apply_scrap_pct` — không còn cộng hao hụt theo cờ này;
 - `formula_fieldnames` — danh sách trường công thức JSON riêng của từng bộ đã bị loại bỏ; engine

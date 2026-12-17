@@ -148,7 +148,7 @@ class ALAccessorySet(Document):
         self._validate_selection_columns()
         self._warn_selection_configuration()
         # Cảnh báo (KHÔNG throw) mã quy tắc literal trong `qty_formula` —
-        # cùng mức với cảnh báo Rule Input của AL Bom Set.
+        # cùng mức với cảnh báo Rule Input của AL BOM.
         self._warn_lookup_rule_codes()
 
     def _validate_selection_columns(self):
@@ -266,14 +266,14 @@ class ALAccessorySet(Document):
             if self.name:
                 try:
                     bom_sets = frappe.get_all(
-                        "AL Bom Set",
+                        "AL BOM",
                         filters={"default_accessory_set": self.name},
-                        fields=["name", "set_code", "set_name", "variable_set"],
+                        fields=["name", "bom_code", "bom_name", "variable_set"],
                     ) or []
                 except Exception:
                     bom_sets = []
                 for bs in bom_sets:
-                    bs_label = (_text(_row_get(bs, "set_name"))
+                    bs_label = (_text(_row_get(bs, "bom_name"))
                                 or "bộ BOM này")
                     bs_vs = _text(_row_get(bs, "variable_set"))
                     if not bs_vs:
@@ -352,7 +352,8 @@ class ALAccessorySet(Document):
         for item in self.items:
             errs = check_formula_fields(
                 item, ACCESSORY_FORMULA_FIELDS, known_names,
-                allow_cross_row=True)
+                allow_cross_row=True,
+                field_labels={"qty_formula": "Công thức số lượng"})
             if errs:
                 all_errors.append(row_reference_label(item) + ": " + "; ".join(errs))
         if all_errors:

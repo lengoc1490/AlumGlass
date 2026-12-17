@@ -1,7 +1,7 @@
-"""API "Tạo sản phẩm từ mẫu" (B9/Đ2) — 2 endpoint cho nút trên form AL Bom Set.
+"""API "Tạo sản phẩm từ mẫu" (B9/Đ2) — 2 endpoint cho nút trên form AL BOM.
 
   · ``preview_product_clone`` — kế hoạch nhân bản (chỉ ĐỌC, ⛔ insert).
-  · ``create_product_clone``  — tạo thật (kiểm quyền tạo trên `AL Bom Set`
+  · ``create_product_clone``  — tạo thật (kiểm quyền tạo trên `AL BOM`
     TRƯỚC khi tạo).
 
 Nguyên tắc trả lỗi: **luôn** trả ``{ok: False, error: "<câu tiếng Việt>"}``,
@@ -11,11 +11,11 @@ trị tra khi cần.
 import frappe
 from frappe import _
 
-from alumglass.product_clone import BOM_SET, clone_product
+from alumglass.product_clone import BOM, clone_product
 
 # Nhãn cho câu lỗi quyền — ⛔ phơi tên DocType trần.
 _DOCTYPE_LABEL = {
-    BOM_SET: "bộ BOM",
+    BOM: "bộ BOM",
 }
 
 
@@ -81,29 +81,35 @@ def _assert_can(doctype, ptype, action):
         frappe.PermissionError)
 
 
-def _suggest_code(source_set_code):
+def _suggest_code(source_bom_code):
     """Mã gợi ý khi người dùng chưa nhập — chỉ là GỢI Ý cho bản xem trước."""
-    base = "%s-MOI" % (source_set_code or "BO-MOI")
+    base = "%s-MOI" % (source_bom_code or "BO-MOI")
     code = base
     index = 2
-    while index <= 50 and frappe.db.exists(BOM_SET, code):
+    while index <= 50 and frappe.db.exists(BOM, code):
         code = "%s%d" % (base, index)
         index += 1
     return code
 
 
+def _source_code(source_bom_code, source_set_code):
+    """Nhận cả tên tham số cũ (`source_set_code`) để client cache cũ không gãy."""
+    return (source_bom_code or source_set_code or "").strip()
+
+
 @frappe.whitelist()
-def preview_product_clone(source_set_code, new_code=None, new_name=None,
-                          options=None):
+def preview_product_clone(source_bom_code=None, new_code=None, new_name=None,
+                          options=None, source_set_code=None):
     """Xem trước kế hoạch: bộ nào được tạo, mã gì, bao nhiêu dòng — ⛔ insert.
 
     ``new_code`` rỗng ⇒ dùng mã gợi ý ``<mã nguồn>-MOI`` (bỏ qua mã đã có).
     """
+    source_bom_code = _source_code(source_bom_code, source_set_code)
     try:
-        _assert_can(BOM_SET, "read", "xem")
+        _assert_can(BOM, "read", "xem")
         plan = clone_product(
-            source_set_code,
-            new_code or _suggest_code(source_set_code),
+            source_bom_code,
+            new_code or _suggest_code(source_bom_code),
             new_name=new_name,
             options=options,
             dry_run=True,
@@ -116,22 +122,24 @@ def preview_product_clone(source_set_code, new_code=None, new_name=None,
 
 
 @frappe.whitelist()
-def create_product_clone(source_set_code, new_code, new_name, options=None):
-    """Tạo bộ mới từ bộ mẫu; trả ``created`` + ``redirect`` để client mở form.
+def create_product_clone(source_bom_code=None, new_code=None, new_name=None,
+                         options=None, source_set_code=None):
+    """Tạo bộ mới từ BOM mẫu; trả ``created`` + ``redirect`` để client mở form.
 
-    Quyền: cần quyền **tạo** trên `AL Bom Set`. Các bộ con do Frappe tự kiểm
+    Quyền: cần quyền **tạo** trên `AL BOM`. Các bộ con do Frappe tự kiểm
     quyền lúc insert — lỗi quyền ở đó cũng được trả về dưới dạng câu tiếng Việt.
     """
+    source_bom_code = _source_code(source_bom_code, source_set_code)
     try:
-        _assert_can(BOM_SET, "create", "tạo")
+        _assert_can(BOM, "create", "tạo")
         # Mã trống ⇒ tự đặt mã chưa trùng (…-MOI2, -MOI3…). ⛔ bắt người dùng
         # tự nghĩ mã khi máy đã có sẵn hàm tìm mã trống.
-        new_code = (new_code or "").strip() or _suggest_code(source_set_code)
+        new_code = (new_code or "").strip() or _suggest_code(source_bom_code)
         result = clone_product(
-            source_set_code, new_code, new_name=new_name, options=options)
+            source_bom_code, new_code, new_name=new_name, options=options)
         if result.get("created"):
             top = result["created"][0]
-            result["redirect"] = {"doctype": BOM_SET, "name": top["name"]}
+            result["redirect"] = {"doctype": BOM, "name": top["name"]}
         return result
     except Exception as exc:
         return _error_payload(exc, "alumglass.api.product_clone.create")

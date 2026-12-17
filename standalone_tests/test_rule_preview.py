@@ -427,9 +427,9 @@ def test_load_rule_meta_loi_db_tra_none():
 # (2b) Caller cảnh báo 1 msgprint/lần lưu (AL Bom Set / Accessory Set)
 # ═══════════════════════════════════════════════════════════════════
 def _bom_set(items):
-    from alumglass.al_bom_engine.doctype.al_bom_set.al_bom_set import ALBomSet
+    from alumglass.al_bom_engine.doctype.al_bom.al_bom import ALBOM
 
-    doc = ALBomSet()
+    doc = ALBOM()
     doc._data = {"name": "BOM-THU"}
     doc.items = list(items)
     return doc

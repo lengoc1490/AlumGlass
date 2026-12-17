@@ -65,7 +65,7 @@ def resolve_source_link_fields(doctype):
       - resolve_source_record_names() (engine B1 + api autocomplete) khi cần
         resolve System Variable theo link thật.
       - patch `v28_11.seed_fvb_full_from_variable_library` khi quyết định var
-        nào "seed FVB được" (link_field tồn tại trên AL Bom Set → FVB
+        nào "seed FVB được" (link_field tồn tại trên AL BOM → FVB
         linked_doctype_field resolve ĐÚNG nguồn như engine 1.3 cũ).
     Lấy từ META (không cần docname/record cụ thể).
     """
@@ -92,7 +92,7 @@ def resolve_source_record_names(doctype, docname, system_vars=None):
     rồi rơi về auto-discover — ⛔ không chặn luồng resolve.
 
     Args:
-        doctype, docname: document đang cần resolve context (vd AL Bom Set,
+        doctype, docname: document đang cần resolve context (vd AL BOM,
             hoặc bất kỳ doctype nào khác có field Link phù hợp).
         system_vars: list đã query sẵn (tránh query lại nếu caller đã có).
     """

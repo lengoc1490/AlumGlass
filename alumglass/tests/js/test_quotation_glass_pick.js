@@ -2416,7 +2416,7 @@ check("(12d) kết quả preview ⇒ câu 'Giá vừa tính chưa được lưu�
     // R6: chế độ trang Tính giá nhanh — đúng chuỗi nút của trang.
     dlg.standalone = true;
     const standalone_html = dlg._unsaved_banner();
-    assert(standalone_html.indexOf("Kết quả này chưa nằm trong bảng. Bấm «Áp dụng vào dòng đang tính», rồi «+ Thêm dòng vào bảng» và «Lưu nháp trang» nếu muốn giữ lại.") >= 0,
+    assert(standalone_html.indexOf("Kết quả tính giá chưa được áp dụng vào sản phẩm này. Bấm «Áp dụng vào dòng đang tính» để cập nhật giá, rồi «Lưu nháp trang» nếu muốn giữ khi mở lại trang.") >= 0,
         "chế độ độc lập phải nói đúng các nút của trang Tính giá nhanh");
     assert(standalone_html.indexOf("Lưu báo giá") < 0,
         "chế độ độc lập ⛔ nhắc nút Lưu báo giá");
@@ -4748,7 +4748,7 @@ check("(25e) ĐIỀN cấu hình LẬP TRÌNH lúc mở dialog ⇒ ⛔ đánh d�
     const row = { doctype: "Quotation Item", name: "QTN-ITEM-25E", idx: 1,
         al_bom: "BOM-1", al_bom_version: "V1",
         al_calc_status: "Success", al_bom_result: JSON.stringify(RESULT_V1),
-        al_bom_vars: JSON.stringify({ _bom_set: "SET-1", _brand: "BRAND-1" }) };
+        al_bom_vars: JSON.stringify({ _accessory_set: "ACC-1", _brand: "BRAND-1" }) };
     const frm = makeQuotationFrm("QTN-25E", [row]);
     const call = withCallSpy();
     const proto = quotation.quotation.ItemParamDialog.prototype;
@@ -4757,7 +4757,7 @@ check("(25e) ĐIỀN cấu hình LẬP TRÌNH lúc mở dialog ⇒ ⛔ đánh d�
             d._render_bom_info = proto._render_bom_info;   // bản THẬT
         }, withOnchangeDialog);
         dlg._render_bom_info(true);
-        eq(dlg.dialog.values.al_bom_set, "SET-1",
+        eq(dlg.dialog.values.al_accessory_set, "ACC-1",
             "phải điền được cấu hình từ al_bom_vars (đường lập trình đã chạy)");
         eq(row.__al_result_stale, undefined,
             "điền LẬP TRÌNH ⛔ được đánh dấu kết quả CŨ (mở dialog sạch ⛔ tự tính lại)");

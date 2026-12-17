@@ -475,8 +475,9 @@ def _prepare_orchestrator(extra=None):
         "bom_set_snapshot": json.dumps({"items": SNAP_ITEMS}),
         "cost_template_snapshot": json.dumps({"items": COST_SNAPSHOT_ITEMS}),
     })
-    st.set_doc("AL BOM", "BOM-1", {"current_version": "ALBOMV-1", "bom_set": "ALBS-1"})
-    st.set_doc("AL Bom Set", "ALBS-1", {
+    st.set_doc("AL BOM", "BOM-1", {
+        "bom_code": "BOM-1", "bom_name": "BOM 1",
+        "current_version": "ALBOMV-1",
         "profile_system": "ALPS-1", "product_type": "ALPT-1",
     })
     st.set_doc("AL Profile System", "ALPS-1", {
@@ -487,8 +488,8 @@ def _prepare_orchestrator(extra=None):
             {"variable": "OFFSET_DO_NGANG", "value": "15", "is_active": 1},
         ],
     })
-    # Meta tối thiểu để resolver tự dò field Link trên AL Bom Set.
-    st.set_meta_fields("AL Bom Set", [
+    # Meta tối thiểu để resolver tự dò field Link trên AL BOM.
+    st.set_meta_fields("AL BOM", [
         types.SimpleNamespace(fieldname="profile_system", fieldtype="Link",
                               options="AL Profile System"),
         types.SimpleNamespace(fieldname="product_type", fieldtype="Link",
@@ -1073,11 +1074,13 @@ def _prepare_with_accessories(extra=None):
     AL Accessory Set (tay_nam + ban_le) + RULE-BANLE-QTY THRESHOLD.
     """
     orch = _prepare_orchestrator(extra)
-    _STUB.docs[("AL Bom Set", "ALBS-1")] = FakeDoc({
+    _STUB.docs[("AL BOM", "BOM-1")] = FakeDoc({
+        "bom_code": "BOM-1", "bom_name": "BOM 1",
+        "current_version": "ALBOMV-1",
         "profile_system": "ALPS-1", "product_type": "ALPT-1",
         "default_accessory_set": "ACC-1",
-    }, "ALBS-1")
-    _STUB.cached_docs[("AL Bom Set", "ALBS-1")] = _STUB.docs[("AL Bom Set", "ALBS-1")]
+    }, "BOM-1")
+    _STUB.cached_docs[("AL BOM", "BOM-1")] = _STUB.docs[("AL BOM", "BOM-1")]
     _STUB.set_doc("AL Accessory Set", "ACC-1", {
         "set_code": "ACC-1",
         "items": [

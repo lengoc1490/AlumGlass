@@ -84,7 +84,7 @@ Builder. Engine chỉ làm: đọc config → resolve biến → build formulas 
 AL BOM (bom_code, bom_set, default_cost_template, current_version)
   └─ AL BOM Version (bom_set_snapshot, cost_template_snapshot,
      pricing_dimension_snapshot, Published)   ← P1: + snapshot Pricing Dimension
-       └─ AL Bom Set (product_type, profile_system, variable_set,
+       └─ AL BOM (product_type, profile_system, variable_set,
           default_accessory_set, formula_fieldnames)
             ├─ AL Bom Item  ×N   (slug, item_code, width/height/qty formula,
             │                     calc_pattern, cost_bucket, price_type,
@@ -100,7 +100,7 @@ AL BOM (bom_code, bom_set, default_cost_template, current_version)
 | DocType | File seed | Vai trò | Tiêu thụ ở bước |
 |---|---|---|---|
 | `AL BOM` / `AL BOM Version` | `seed_demo_data.py::_bom/_bom_version` | Điểm định tuyến, snapshot đóng băng cấu hình | B0, B2, B6 |
-| `AL Bom Set` / `AL Bom Item` | `_bom_items_and_set` | Công thức width/height/qty từng dòng, cost_bucket | B2, B3, B4 |
+| `AL BOM` / `AL Bom Item` | `_bom_items_and_set` | Công thức width/height/qty từng dòng, cost_bucket | B2, B3, B4 |
 | `AL Variable Set` / `AL Variable Library` | `_variable_set` / `_variable_library` | Biến user (W_mm, H_mm, n_panel…) + system vars (OFFSET, NC_*, PROFIT) | B1 |
 | `AL Accessory Set` | `_accessory_set` / `_accessory_set_4c` | Phụ kiện VL_PK (tay nắm, khóa, bản lề + qty_formula) | B2 (`_load_accessories`) |
 | `AL Slug Library` | `_slug_library` | Định danh cross-row `items.{slug}.{field}` | B2, B3 |
@@ -116,7 +116,7 @@ AL BOM (bom_code, bom_set, default_cost_template, current_version)
 | `AL Pricing Dimension` / `AL Variable Dimension Mapping` | `_pricing_dimensions` / `_variable_dimension_mapping` | Composite key: màu/xuất xứ/độ dày/bề mặt → custom fieldname trên Item Price. **P1:** snapshot đóng băng vào `AL BOM Version.pricing_dimension_snapshot` lúc publish — engine đọc snapshot trước, không query live | B2 (tra giá) |
 | `AL Color Standard` | `_color_standards` | Màu + `price_multiplier` (DARK ×1.08) | B2 (multiplier_chain — FB handler) |
 | `Formula Global Variable` | `_global_vars` + `_seed_async_threshold` | VAT_RATE, OH_VC_PCT, OH_QLY_PCT, **ASYNC_BOM_THRESHOLD** (P2 — default 150 dòng, chỉnh được) | B1 (+ quyết định sync/async ở `calculate_bom`) |
-| `Formula Variable Binding` | D3 seed system var (AL Bom Set); **D6 (v28_11) seed full** — mọi system var có source_doctype + Link field trên AL Bom Set; **`setup/install_fb_bindings.py` seed `COMPOSITE_MATERIAL_PRICE`** (source_type `aluminum_price_composite`, `pricing_mode=exact_match`, price_list điền động qua `_default_price_list()`); `glass_master_data` mới có handler (`fb_handlers.py`), **binding chưa seed** | Định nghĩa biến FB (pricing, glass_master…) | B1/B2 (FB-max) |
+| `Formula Variable Binding` | D3 seed system var (AL BOM); **D6 (v28_11) seed full** — mọi system var có source_doctype + Link field trên AL BOM; **`setup/install_fb_bindings.py` seed `COMPOSITE_MATERIAL_PRICE`** (source_type `aluminum_price_composite`, `pricing_mode=exact_match`, price_list điền động qua `_default_price_list()`); `glass_master_data` mới có handler (`fb_handlers.py`), **binding chưa seed** | Định nghĩa biến FB (pricing, glass_master…) | B1/B2 (FB-max) |
 | `Item` / `Item Price` | `_items` / `_item_prices` | Trọng lượng riêng (tlr) + bảng giá composite key | B2 |
 
 ### 2.3 Item Price — composite key (nền tảng giá)
@@ -291,7 +291,7 @@ if prices is None:
 > pricing active**. Python fallback `_fetch_composite_prices()` vẫn còn nguyên làm lưới
 > an toàn — chỉ chạy khi không có binding active (hoặc resolve thất bại/trả rỗng). D3
 > rồi **D6 (v28_11)** seed system-var FVB full (mọi system var có
-> `source_doctype`/`source_field` + Link field trên AL Bom Set); kể từ v28_11 B1 resolve
+> `source_doctype`/`source_field` + Link field trên AL BOM); kể từ v28_11 B1 resolve
 > FB **trước** rồi engine 1.3 chỉ fill-missing, và `_get_pricing_bindings()` lọc scope
 > qua `binding_scope.get_scope_bindings_multi`. **Golden CDMQ-2C/4C chưa re-run trên
 > site sau seed** — giá có đổi hay giữ nguyên chưa khẳng định, chờ QA verify lại.
@@ -487,12 +487,12 @@ self.cost_engine_errors = dict(engine.last_errors)
 
 **Nguyên tắc gating:** *FB-max chỉ active khi dữ liệu FB tồn tại.* Không có FVB
 binding/config → resolver cũ chạy → **bảo toàn golden** (D3 chỉ thêm engine
-guard nhỏ trong `_resolve_fb_context`: scope AL Bom Set + bỏ qua chuỗi rỗng +
+guard nhỏ trong `_resolve_fb_context`: scope AL BOM + bỏ qua chuỗi rỗng +
 coerce số — KHÔNG đụng core calculation; chi tiết `docs/design/fvb-seed.md`).
 
 | Điểm | FB-max active khi | Fallback (hiện tại) |
 |---|---|---|
-| B1 `_resolve_fb_context` | FVB seed (D3/D6) → `get_live_context` trả đủ binding; scope ưu tiên **AL Bom Set** để system-var FVB resolve từ Profile System/Product Type | `get_live_context` trả ít binding; engine 1.3 **fill_missing_only** chạy sau FB (v28_11 flip B1: FB resolve trước, legacy chỉ bù biến chưa có) |
+| B1 `_resolve_fb_context` | FVB seed (D3/D6) → `get_live_context` trả đủ binding; scope ưu tiên **AL BOM** để system-var FVB resolve từ Profile System/Product Type | `get_live_context` trả ít binding; engine 1.3 **fill_missing_only** chạy sau FB (v28_11 flip B1: FB resolve trước, legacy chỉ bù biến chưa có) |
 | B2 pricing | ≥1 binding `composite_key_lookup`/`aluminum_price_composite` active | `_fetch_composite_prices` (match Item Price theo composite key) |
 | B5 aggregate | AL Cost Bucket có `source_type="aggregate_from_items"` **và** `source_config` hợp lệ | sum Python trên `bom_result.line_total` |
 | B6 | Luôn chạy `FormulaEngine` (bắt buộc `safe_funcs`) | — (không fallback; thiếu safe_funcs = crash UNKNOWN_FUNCTION lúc `calculate()`) |
@@ -770,7 +770,7 @@ kính 4 + nẹp 2 + keo 2 + gioăng + vít) + phụ kiện 4C.
 | Cost Template qua `FormulaEngine` + global_formulas (C.3.1) | ✅ Đúng | `b6_calculate_cost_template` (bản vá: bỏ lớp bọc `FlexibleFormulaEngine`, thêm cache) |
 | Composite key pricing trong engine B2 (nguyên tắc #28) | ✅ Đúng | `_fetch_composite_prices` (fallback active) |
 | System variables từ DB — AL Variable Library + source_doctype/source_field (nguyên tắc #26) | ✅ Đúng | `_resolve_system_variables` |
-| formula_fieldnames từ AL Bom Set (nguyên tắc #27) | ✅ Đúng | `b3_build_formulas` |
+| formula_fieldnames từ AL BOM (nguyên tắc #27) | ✅ Đúng | `b3_build_formulas` |
 | DataSourceRegistry custom handlers (C.4) | ✅ Đúng | `fb_handlers.py` |
 | safe_eval chống RCE (C.5 + H.5) | ✅ Đúng | `compile_expression` + `ast.Lambda` — nhánh DB calc_fn v28.8 **GIỮ `compile_expression`** (KHÔNG dùng `eval(fn, {"__builtins__": {}})` — sandbox myth bị `().__class__.__base__.__subclasses__()` escape; xem v28 §C.5/H.5). Thêm `_validate_calc_fn` AST whitelist defense-in-depth khi lưu |
 | ConfigSnapshot audit (C.6, F.7) | ✅ Đúng | `b7_save_results` |

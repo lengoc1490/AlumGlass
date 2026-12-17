@@ -105,9 +105,9 @@ function _al_render_prompt(state) {
 	$('<div class="al-cfg-empty-text">')
 		.text(
 			__(
-				"Chọn sản phẩm (BOM) ở ô phía trên. Trang sẽ gom bộ BOM, " +
-					"bộ phụ kiện, bộ biến, mẫu tính giá, hồ sơ biến và các " +
-					"quy tắc đang dùng về một chỗ."
+				"Chọn sản phẩm (BOM) ở ô phía trên. Trang sẽ gom cấu hình " +
+					"của sản phẩm: bộ phụ kiện, bộ biến, mẫu tính giá, hồ sơ " +
+					"biến và các quy tắc đang dùng về một chỗ."
 			)
 		)
 		.appendTo(box);

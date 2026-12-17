@@ -1,0 +1,1803 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AlumGlass · Báo giá & tính giá nhiều sản phẩm</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --primary:#2490ef;--primary-600:#1e7fd4;--primary-700:#1a6db8;
+  --primary-50:#f0f7ff;--primary-100:#dcecfd;--primary-200:#b8d8fa;
+  --success:#2f9e57;--success-bg:#e4f5e9;
+  --warning:#b8741a;--warning-bg:#fff3d6;
+  --danger:#d63b3b;--danger-bg:#fde8e8;
+  --ink:#1f272e;--ink-2:#2c3a47;--ink-3:#3d4955;--ink-4:#525f6b;
+  --muted:#6b7784;--muted-2:#98a2ab;
+  --line:#e6e9ec;--line-2:#d4d9de;--line-3:#eff1f3;
+  --bg:#f5f6f8;--surface:#fff;--surface-2:#f8f9fa;--control:#f3f4f6;
+  --shadow-xs:0 1px 2px rgba(25,39,52,.04);
+  --shadow-md:0 4px 12px rgba(25,39,52,.08);
+  --shadow-lg:0 12px 32px rgba(25,39,52,.16);
+  --ring:0 0 0 3px rgba(36,144,239,.18);
+}
+*{box-sizing:border-box}
+html{scroll-padding-top:120px}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:14px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.shell{max-width:1440px;margin:auto;padding:18px 24px 96px}
+
+/* NAVBAR + PAGE HEAD (Frappe desk) */
+.navbar{height:48px;background:var(--surface);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 24px}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:28px;height:28px;border-radius:7px;background:var(--primary);
+  display:grid;place-items:center;color:#fff;font-weight:700;font-size:14px}
+.brand b{font-size:14px;font-weight:600}
+.nav-search{flex:1;max-width:360px;background:var(--control);border:0;border-radius:8px;
+  padding:7px 12px;color:var(--muted);font-size:13px}
+.avatar{width:28px;height:28px;border-radius:50%;background:var(--primary-100);
+  color:var(--primary-700);display:grid;place-items:center;font-size:12px;font-weight:600}
+.pagehead{position:sticky;top:0;z-index:30;background:var(--surface);
+  border-bottom:1px solid var(--line);padding:10px 24px;
+  display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.crumb{font-size:12px;color:var(--muted)}
+.crumb a{color:var(--muted);text-decoration:none}
+.titlerow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.titlerow h1{font-size:20px;font-weight:700;margin:0;letter-spacing:-.2px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* BUTTONS */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  border:0;border-radius:8px;padding:8px 14px;background:var(--control);color:var(--ink-3);
+  font-size:13px;font-weight:500;line-height:1.2;white-space:nowrap;cursor:pointer;
+  transition:background .15s;list-style:none}
+.btn::-webkit-details-marker{display:none}
+.btn:hover{background:#e7e9ed}
+.btn.primary{background:var(--primary);color:#fff}
+.btn.primary:hover{background:var(--primary-600)}
+.btn.soft{background:var(--primary-50);color:var(--primary-700)}
+.btn.danger{color:var(--danger)}
+.btn.danger:hover{background:var(--danger-bg)}
+.menu{position:relative}
+.menu-list{position:absolute;right:0;top:calc(100% + 6px);min-width:240px;z-index:40;
+  background:var(--surface);border:1px solid var(--line);border-radius:10px;
+  box-shadow:var(--shadow-lg);padding:6px}
+.menu-list button{display:flex;width:100%;text-align:left;border:0;background:none;
+  padding:9px 10px;border-radius:7px;font-size:13px;color:var(--ink-3);gap:8px}
+.menu-list button:hover{background:var(--control)}
+.menu-list hr{border:0;border-top:1px solid var(--line);margin:5px 0}
+
+/* CARDS / SECTIONS */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;
+  box-shadow:var(--shadow-xs);margin-bottom:16px;overflow:hidden}
+.card-h{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;
+  justify-content:space-between;align-items:center;gap:12px}
+.card-h h2{font-size:15px;margin:0;font-weight:600}
+.card-h small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.card-b{padding:20px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;
+  font-size:12px;font-weight:500;background:var(--control);color:var(--muted);white-space:nowrap}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill.green{background:var(--success-bg);color:var(--success)}
+.pill.amber{background:var(--warning-bg);color:var(--warning)}
+.pill.blue{background:var(--primary-100);color:var(--primary-700)}
+.pill.red{background:var(--danger-bg);color:var(--danger)}
+
+.section{border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden}
+.section-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;
+  padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface-2)}
+.section-h b{font-size:14px;font-weight:600;color:var(--ink-2)}
+.section-h small{font-size:12px;color:var(--muted);text-align:right}
+.section-b{padding:16px}
+.subsection{font-size:12px;font-weight:600;color:var(--muted);margin:0 0 10px}
+
+/* FORM */
+.formgrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px 16px}
+.field{min-width:0;display:flex;flex-direction:column}
+.field.span2{grid-column:span 2}.field.span3{grid-column:span 3}
+.field label{font-size:12px;color:var(--muted);margin-bottom:5px;font-weight:500}
+.field input,.field select,.field textarea,.table input,.table select{
+  width:100%;border:1px solid transparent;border-radius:8px;padding:8px 10px;
+  background:var(--control);color:var(--ink-2);font-size:13px;outline:none;transition:.15s}
+.field input:hover,.field select:hover{background:#eceef1}
+.field input:focus,.field select:focus,.table input:focus,.table select:focus{
+  background:var(--surface);border-color:var(--primary);box-shadow:var(--ring)}
+.hint,.system-note{font-size:12px;color:var(--muted-2);margin-top:4px;line-height:1.4}
+.system-note::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;
+  background:var(--primary);margin-right:6px;opacity:.6}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 16px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px}
+.grid3 .span2{grid-column:span 2}
+.info-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.info{background:var(--surface-2);border-radius:8px;padding:9px 12px}
+.info span{display:block;color:var(--muted);font-size:12px}
+.info b{display:block;margin-top:1px;font-size:13px;font-weight:600;color:var(--ink-3)}
+.actionline{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.divider{height:1px;background:var(--line);margin:16px 0}
+
+/* PRODUCT TILES */
+.product-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:16px}
+.product-tile{position:relative;display:flex;gap:12px;padding:12px;background:var(--surface);
+  border:1px solid var(--line);border-radius:10px;cursor:pointer;min-width:0;transition:.15s}
+.product-tile:hover{border-color:var(--primary-200);box-shadow:var(--shadow-md)}
+.product-tile.active{border-color:var(--primary);background:var(--primary-50);box-shadow:var(--ring)}
+.tile-media{position:relative;flex:0 0 84px;width:84px;height:84px;border-radius:8px;
+  overflow:hidden;background:var(--control)}
+.tile-media img{width:100%;height:100%;object-fit:contain;display:block}
+.tile-media-overlay{position:absolute;inset:0;background:rgba(25,39,52,.6);color:#fff;
+  display:flex;align-items:center;justify-content:center;opacity:0;transition:.15s;font-size:18px}
+.tile-media:hover .tile-media-overlay{opacity:1}
+.tile-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.tile-head{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.tile-code{font-size:14px;font-weight:600;color:var(--ink-2)}
+.tile-name{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile-meta{display:flex;flex-wrap:wrap;gap:2px 6px;font-size:12px;color:var(--ink-4)}
+.tile-meta .kh{color:var(--primary-700);font-weight:500}
+.tile-meta .sep{color:var(--muted-2)}
+.tile-price-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:2px}
+.tile-price{font-size:14px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.tile-total{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tile-desc-edit{display:flex;align-items:center;gap:4px;margin-top:4px;padding:3px 4px 3px 8px;
+  border-radius:6px;background:var(--control);min-width:0}
+.tile-desc-edit .desc-text{flex:1;min-width:0;font-size:12px;color:var(--ink-4);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.edit-desc-btn{border:0;background:none;color:var(--muted);padding:2px 6px;border-radius:5px;font-size:13px}
+.edit-desc-btn:hover{background:var(--primary);color:#fff}
+.tile-foot{display:flex;justify-content:space-between;align-items:center;margin-top:auto;
+  padding-top:6px;font-size:12px;color:var(--muted)}
+.tile-active-mark{color:var(--primary)}
+
+/* DETAIL */
+.detail-title{display:flex;align-items:center;gap:14px}
+.detail-product-image{width:72px;height:72px;object-fit:contain;background:var(--control);
+  border-radius:10px;padding:4px;display:block}
+.image-edit{display:flex;flex-direction:column;gap:6px;align-items:center}
+.image-edit button{font-size:12px;padding:4px 10px}
+.detail-title .code{font-size:18px;font-weight:700;color:var(--ink)}
+.detail-title .meta{font-size:13px;color:var(--muted);margin-top:1px}
+.customer-code{font-size:12px;color:var(--primary-700);margin-top:2px}
+.detail-layout{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(320px,.7fr);gap:16px;align-items:start}
+.stack{display:grid;gap:16px}
+aside.stack{position:sticky;top:96px}
+
+/* PRICE BAR (số liệu nổi bật theo kiểu Number Card) */
+.price-bar{display:flex;align-items:center;gap:24px;flex-wrap:wrap;margin-bottom:16px;
+  padding:16px 20px;background:var(--primary-50);border:1px solid var(--primary-200);border-radius:12px}
+.pb-main{flex:0 0 auto;min-width:200px}
+.pb-label{font-size:12px;font-weight:500;color:var(--primary-700)}
+.pb-big{font-size:28px;font-weight:700;letter-spacing:-.6px;line-height:1.2;margin:2px 0;
+  color:var(--ink);font-variant-numeric:tabular-nums}
+.pb-sub{font-size:12px;color:var(--muted)}
+.pb-metrics{flex:1 1 360px;display:flex;gap:28px;flex-wrap:wrap;align-items:center;
+  padding-left:24px;border-left:1px solid var(--primary-200)}
+.pb-metric{display:flex;flex-direction:column;gap:2px}
+.pb-metric span{font-size:12px;color:var(--muted);white-space:nowrap}
+.pb-metric b{font-size:15px;font-weight:600;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pb-actions{display:flex;gap:8px;margin-left:auto}
+.price-bar .btn{background:var(--surface);box-shadow:var(--shadow-xs)}
+.price-bar .btn.primary{background:var(--primary);color:#fff}
+
+.costline{display:flex;justify-content:space-between;align-items:center;padding:9px 0;
+  border-bottom:1px solid var(--line-3);font-size:13px}
+.costline:last-child{border:0}
+.costline span{color:var(--muted)}
+.costline b{font-weight:600;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.costline.total{border-top:1px solid var(--line-2)}
+.costline.total span,.costline.total b{color:var(--ink);font-weight:600}
+.costline.final{background:var(--primary-50);padding:11px 14px;border-radius:8px;margin-top:8px;border:0}
+.costline.final span,.costline.final b{color:var(--primary-700);font-weight:700}
+.summary3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.metric{background:var(--surface-2);border-radius:8px;padding:12px 14px}
+.metric span{font-size:12px;color:var(--muted)}
+.metric b{display:block;font-size:17px;margin-top:3px;font-weight:700;font-variant-numeric:tabular-nums}
+
+/* TABLES */
+.tablewrap{overflow:auto;border-radius:8px}
+.table{width:100%;border-collapse:collapse;min-width:700px;font-size:13px}
+.table th{background:var(--surface-2);color:var(--muted);text-align:left;font-size:12px;
+  font-weight:500;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.table td{padding:9px 10px;border-bottom:1px solid var(--line-3);color:var(--ink-3);white-space:nowrap}
+.table tbody tr:hover td{background:var(--primary-50)}
+.table tr:last-child td{border-bottom:0}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.remove{border:0;background:none;color:var(--muted-2);font-size:18px;width:28px;height:28px;
+  border-radius:6px;display:grid;place-items:center}
+.remove:hover{color:var(--danger);background:var(--danger-bg)}
+.expand{margin-top:12px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.expand summary{padding:10px 14px;cursor:pointer;font-size:13px;font-weight:600;color:var(--ink-3);
+  background:var(--surface-2);display:flex;align-items:center;gap:8px;list-style:none}
+.expand summary::-webkit-details-marker{display:none}
+.expand summary::before{content:"▸";font-size:11px;color:var(--muted);transition:.2s}
+.expand[open] summary::before{transform:rotate(90deg)}
+.expand .inside{padding:12px 14px;border-top:1px solid var(--line)}
+.inline-note{padding:12px 14px;border-radius:10px;background:var(--surface-2);
+  font-size:12.5px;color:var(--ink-4);line-height:1.55}
+
+/* FOOTER TOTALS */
+.bottom{position:fixed;left:0;right:0;bottom:0;z-index:20;background:rgba(255,255,255,.96);
+  backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:10px 24px;
+  display:flex;justify-content:flex-end;box-shadow:0 -4px 16px rgba(25,39,52,.06)}
+.bottom .totals{display:flex;gap:32px;align-items:center}
+.bottom .totals>div{display:flex;flex-direction:column;align-items:flex-end}
+.bottom .totals span{color:var(--muted);font-size:12px}
+.bottom .totals b{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.bottom .totals b.grand{color:var(--primary-700);font-size:20px;font-weight:700}
+
+/* MODAL */
+.modal-backdrop{position:fixed;inset:0;background:rgba(25,39,52,.5);display:none;
+  align-items:center;justify-content:center;padding:20px;z-index:50}
+.modal-backdrop.open{display:flex}
+.modal{background:var(--surface);border-radius:14px;width:min(1100px,96vw);max-height:90vh;
+  overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow-lg)}
+.modal-head{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;
+  justify-content:space-between;align-items:center}
+.modal-head b{font-size:16px;font-weight:600}
+.modal-body{padding:20px;overflow:auto;flex:1}
+.modal-foot{padding:12px 20px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px}
+.catalog-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+.catalog-item{display:flex;gap:12px;border:1px solid var(--line);border-radius:10px;padding:10px;
+  background:var(--surface);align-items:center;text-align:left;transition:.15s}
+.catalog-item:hover{border-color:var(--primary-200)}
+.catalog-item.selected{border-color:var(--primary);background:var(--primary-50);box-shadow:var(--ring)}
+.catalog-item img{width:64px;height:60px;object-fit:contain;background:var(--control);border-radius:8px}
+.catalog-item b{display:block;font-size:13px;font-weight:600;color:var(--ink-2)}
+.catalog-item small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+
+/* REPORTS */
+.report-table{width:100%;border-collapse:collapse;min-width:760px;font-size:13px}
+.report-table th,.report-table td{border:1px solid var(--line);padding:8px 10px;text-align:right;white-space:nowrap}
+.report-table th:first-child,.report-table td:first-child{text-align:left}
+.report-table thead th{background:var(--surface-2);color:var(--ink-3);font-weight:600}
+.report-table tbody tr:hover td{background:var(--primary-50)}
+.report-table tfoot th{background:var(--ink-2);color:#fff;text-align:right}
+.stat-row{display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.stat-box{flex:1;min-width:160px;padding:12px 16px;background:var(--surface-2);border-radius:10px}
+.stat-box span{display:block;font-size:12px;color:var(--muted)}
+.stat-box b{display:block;font-size:20px;font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums}
+.image-drop{border:2px dashed var(--line-2);border-radius:10px;padding:18px;text-align:center;
+  background:var(--surface-2);color:var(--ink-4);cursor:pointer}
+.image-drop:hover{border-color:var(--primary);background:var(--primary-50)}
+.image-drop img{max-width:100%;max-height:190px;display:block;margin:0 auto 10px;object-fit:contain;border-radius:8px}
+
+.toast{position:fixed;right:24px;bottom:84px;background:var(--ink-2);color:#fff;padding:11px 16px;
+  border-radius:10px;font-size:13px;font-weight:500;box-shadow:var(--shadow-lg);opacity:0;
+  transform:translateY(8px);transition:.25s;z-index:60;pointer-events:none;max-width:340px}
+.toast.show{opacity:1;transform:none}
+.hidden{display:none!important}
+.status{font-size:12px;color:var(--success);font-weight:500}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+
+@media(max-width:1200px){
+  .formgrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .detail-layout{grid-template-columns:1fr}
+  aside.stack{position:static}
+  .product-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:900px){
+  .pb-metrics{border-left:0;padding-left:0;flex:1 1 100%;gap:14px 24px}
+  .pb-actions{flex:1 1 100%;margin-left:0}
+  .pb-actions .btn{flex:1}
+}
+@media(max-width:760px){
+  .shell{padding:12px 12px 120px}
+  .navbar,.pagehead{padding-left:14px;padding-right:14px}
+  .nav-search{display:none}
+  .formgrid,.grid3,.info-grid,.grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .field.span3,.grid3 .span2{grid-column:span 2}
+  .product-grid,.catalog-results{grid-template-columns:1fr}
+  .summary3{grid-template-columns:1fr}
+  .bottom{padding:10px 14px}
+  .bottom .totals{gap:16px;width:100%;justify-content:space-between}
+  .bottom .totals b.grand{font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media print{
+  body{background:#fff}.shell{max-width:none;padding:0}
+  .navbar,.pagehead,.actions,.btn,.bottom,.toast,.modal-backdrop{display:none!important}
+  .card{box-shadow:none;break-inside:avoid}
+}
+
+.cl{cursor:pointer;user-select:none;justify-content:flex-start!important}
+.cl::before{content:"";flex:none;width:7px;height:7px;margin:0 10px 3px 2px;border-right:2px solid var(--muted);
+  border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .2s}
+.cl:hover{background:var(--primary-50)}
+.cl>small:last-child,.cl>.actions,.cl>.pill:last-child{margin-left:auto}
+.collapsed>.cl::before{transform:rotate(-45deg)}
+.collapsed>.cl{border-bottom-color:transparent}
+.collapsed>:not(.section-h):not(.card-h){display:none}
+.thumb{width:44px;height:38px;object-fit:contain;background:var(--control);border-radius:6px;vertical-align:middle;display:inline-block}
+.thumb.lg{width:64px;height:54px}
+.grp-row td{background:var(--primary-50);color:var(--primary-700);font-weight:600;text-align:left!important}
+.sub-row td{background:var(--surface-2);font-weight:600}
+.stackbar{display:flex;height:12px;border-radius:99px;overflow:hidden;background:var(--control);margin-bottom:14px}
+.stackbar i{display:block;min-width:2px}
+.cbar{margin-bottom:11px}
+.cbar-top{display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:4px}
+.cbar-top span{display:flex;align-items:center;gap:7px;color:var(--ink-3)}
+.cbar-top span::before{content:"";width:9px;height:9px;border-radius:3px;background:var(--c)}
+.cbar-top b{font-weight:600;font-variant-numeric:tabular-nums}
+.cbar-track{height:8px;background:var(--control);border-radius:99px;overflow:hidden}
+.cbar-track i{display:block;height:100%;border-radius:99px;background:var(--c);transition:width .3s}
+.cbar-pct{color:var(--muted);font-weight:400;margin-left:6px;font-size:12px}
+.table tfoot td{background:var(--surface-2);border-top:1px solid var(--line-2);border-bottom:0}
+</style>
+</head>
+<body>
+<header class="navbar">
+  <div class="brand"><div class="logo">A</div><b>AlumGlass</b></div>
+  <div class="nav-search">Tìm kiếm hoặc nhập lệnh…</div>
+  <div class="avatar" title="Tài khoản">AN</div>
+</header>
+<div class="pagehead">
+  <div>
+    <div class="crumb">Bán hàng › Báo giá › <b>Báo giá mới</b></div>
+    <div class="titlerow"><h1>Tính giá &amp; lập báo giá</h1><span class="pill amber">Chưa lưu</span></div>
+  </div>
+  <div class="actions">
+    <button class="btn" id="toggleAllBtn" onclick="toggleAll()" title="Thu gọn / mở rộng tất cả các phần">Thu gọn tất cả</button>
+    <button class="btn" onclick="resetAll()">Làm mới</button>
+    <details class="menu"><summary class="btn">Báo cáo ▾</summary>
+      <div class="menu-list" onclick="this.closest('details').removeAttribute('open')">
+        <button onclick="openReport('print')">Bản in báo giá khách hàng</button>
+        <hr>
+        <button onclick="openReport('materials')">Tổng hợp chi tiết vật tư</button>
+        <button onclick="openReport('cost')">Phân tích nhóm chi phí</button>
+        <button onclick="openReport('aluminum')">Tổng hợp nhôm (danh sách cắt)</button>
+        <button onclick="openReport('glass')">Tổng hợp kính (danh sách cắt)</button>
+        <button onclick="openReport('hardware')">Tổng hợp phụ kiện &amp; vật tư phụ</button>
+      </div>
+    </details>
+    <button class="btn" onclick="saveQuote()">Lưu</button>
+    <button class="btn primary" onclick="submitQuote()">Gửi duyệt</button>
+  </div>
+</div>
+<div class="shell">
+
+  <section class="card">
+    <div class="card-h">
+      <div>
+        <h2>Khách hàng &amp; thông tin báo giá</h2>
+        <small>Thông tin chung áp dụng cho toàn bộ sản phẩm trong đơn hàng</small>
+      </div>
+      <span class="pill blue">Nháp</span>
+    </div>
+    <div class="card-b">
+      <div class="formgrid">
+        <div class="field span2"><label>Khách hàng *</label><input id="customer" value="Công ty TNHH Xây dựng Minh Phát" placeholder="Chọn Customer"></div>
+        <div class="field"><label>Người liên hệ</label><input id="contact" value="Nguyễn Văn An"></div>
+        <div class="field"><label>Số điện thoại</label><input id="phone" value="0903 123 456"></div>
+        <div class="field"><label>Email</label><input id="email" value="an@minhphat.vn"></div>
+        <div class="field"><label>Ngày báo giá</label><input id="quoteDate" type="date" value="2026-12-17"></div>
+        <div class="field span3"><label>Công trình / Dự án</label><input id="project" value="Nhà phố Minh Phát – Hà Nội"></div>
+        <div class="field span3"><label>Địa chỉ công trình</label><input id="address" value="Khu đô thị Tây Hồ Tây, Hà Nội"></div>
+        <div class="field"><label>Hiệu lực báo giá</label><select id="validity"><option>15 ngày</option><option selected>30 ngày</option><option>45 ngày</option><option>60 ngày</option></select></div>
+        <div class="field"><label>Bảng giá</label><select id="priceList"><option selected>Standard Selling</option><option>Project Selling</option><option>Dealer Selling</option></select></div>
+        <div class="field"><label>Tiền tệ</label><select id="currency"><option selected>VND</option><option>USD</option></select></div>
+        <div class="field"><label>VAT mặc định</label><select id="vat"><option value="0">0%</option><option value="5">5%</option><option value="8">8%</option><option value="10" selected>10%</option></select></div>
+        <div class="field span2"><label>Điều khoản thanh toán</label><input id="payment" value="Đặt cọc 40% · 50% khi giao hàng · 10% sau nghiệm thu"></div>
+        <div class="field span2"><label>Ghi chú chung</label><input id="note" value="Đơn giá đã bao gồm gia công tại xưởng, chưa bao gồm phát sinh ngoài phạm vi hợp đồng."></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-h">
+      <div>
+        <h2>Sản phẩm trong báo giá</h2>
+        <small>Bấm vào thẻ để chọn sản phẩm · bấm ảnh để đổi ảnh · bấm ✎ để sửa diễn giải</small>
+      </div>
+      <div class="actions">
+        <span class="pill green" id="productCount">3 sản phẩm</span>
+        <button class="btn primary" onclick="openProductDialog()">+ Thêm sản phẩm</button>
+      </div>
+    </div>
+    <div class="product-grid" id="productGrid"></div>
+  </section>
+
+  <div class="card" id="detailCard">
+    <div class="card-h">
+      <div class="detail-title">
+        <div class="image-edit">
+          <img class="detail-product-image" id="detailImage" alt="Ảnh sản phẩm">
+          <button class="btn" onclick="openImagePicker()">Đổi ảnh</button>
+        </div>
+        <div>
+          
+          <div class="code" id="detailCode">CDMQ-2C</div>
+          <div class="meta" id="detailName">Cửa đi mở quay 2 cánh · Đang chọn</div>
+          <div class="customer-code" id="detailCustomerCode">Mã SP KH: MP-CD-001</div>
+        </div>
+      </div>
+      <div class="actions">
+        <span class="pill green" id="detailStatus">Đã tính giá</span>
+      </div>
+    </div>
+    <div class="card-b">
+
+      <div class="price-bar">
+        <div class="pb-main">
+          <div class="pb-label">Giá bán mỗi bộ (chưa VAT)</div>
+          <div class="pb-big" id="activeSell">—</div>
+          <div class="pb-sub" id="activeSellVat">Đã bao gồm VAT: —</div>
+        </div>
+        <div class="pb-metrics">
+          <div class="pb-metric"><span>Số lượng</span><b id="activeQty">—</b></div>
+          <div class="pb-metric"><span>Thành tiền chưa VAT</span><b id="activeNet">—</b></div>
+          <div class="pb-metric"><span>VAT</span><b id="activeVat">—</b></div>
+          <div class="pb-metric"><span>Tổng sau VAT</span><b id="activeGrand">—</b></div>
+        </div>
+        <div class="pb-actions">
+          <button class="btn primary" onclick="calculateActive()">Tính lại</button>
+          <button class="btn" onclick="copyActivePrice()">Sao chép giá</button>
+        </div>
+      </div>
+
+      <div class="detail-layout">
+        <div class="stack">
+          <div class="section">
+            <div class="section-h">
+              <b>Chọn BOM &amp; cấu hình sản phẩm</b>
+              <small>BOM / Version / các cấu hình override</small>
+            </div>
+            <div class="section-b">
+              <div class="grid3">
+                <div class="field">
+                  <label>Mã SP của khách hàng</label>
+                  <input id="customerProductCode" placeholder="Nhập mã sản phẩm theo hồ sơ KH" onchange="paramChanged()">
+                  <div class="hint">Mã đối chiếu trên bản vẽ / đơn đặt hàng của khách hàng.</div>
+                </div>
+                <div class="field span2">
+                  <label>Diễn giải sản phẩm trên báo giá</label>
+                  <input id="productDescription" placeholder="Diễn giải theo yêu cầu khách hàng" onchange="paramChanged()">
+                </div>
+                <div class="field">
+                  <label>BOM nội bộ *</label>
+                  <select id="bom" onchange="bomChanged()">
+                    <option value="BOM-CDMQ-2C">BOM-CDMQ-2C</option>
+                    <option value="BOM-CDT-3C">BOM-CDT-3C</option>
+                    <option value="BOM-CSMQ-2C">BOM-CSMQ-2C</option>
+                    <option value="BOM-CDMQ-4C">BOM-CDMQ-4C</option>
+                  </select>
+                </div>
+                <div class="field"><label>BOM Version</label><select id="bomVersion"><option>V3</option><option>V2</option><option>V1</option></select></div>
+                <div class="field"><label>Hãng nhôm</label><select id="brand"><option>PMI</option><option>Xingfa</option><option>Maxpro</option><option>JMA</option><option>Khác</option></select></div>
+                <div class="field"><label>Bom Set</label><select id="bomSet"><option>BS-XF55-CUA-DI</option><option>BS-XF55-CUA-SO</option><option>BS-HE-MAT-DUNG</option></select></div>
+                <div class="field"><label>Phụ kiện</label><select id="accessorySet"><option>PK-KIMKHI-CAO-CAP</option><option>PK-KIMKHI-TIEU-CHUAN</option><option>PK-KIMKHI-NHAP</option></select></div>
+                <div class="field"><label>Hệ Profile</label><select id="profile"><option>XF55</option><option>XF93</option><option>PMI-55</option><option>MAXPRO-65</option></select></div>
+                <div class="field"><label>Cost Template</label><select id="costTemplate"><option>CT-01-STANDARD</option><option>CT-02-PROJECT</option><option>CT-03-EXPORT</option></select></div>
+                <div class="field"><label>Loại sản phẩm</label><select id="productType"><option>Cửa đi</option><option>Cửa sổ</option><option>Vách kính</option><option>Mặt dựng</option></select></div>
+                <div class="field"><label>Đơn vị tính</label><select id="uom"><option>Bộ</option><option>m²</option><option>Cái</option></select></div>
+              </div>
+              <div class="divider"></div>
+              <div class="subsection">Thông tin sản phẩm từ BOM / Master</div>
+              <div class="info-grid" id="bomInfo">
+                <div class="info"><span>BOM</span><b>BOM-CDMQ-2C</b></div>
+                <div class="info"><span>Bom Set</span><b>BS-XF55-CUA-DI</b></div>
+                <div class="info"><span>Variable Set</span><b>VS-CUA-DI-2C</b></div>
+                <div class="info"><span>Hệ profile</span><b>XF55</b></div>
+                <div class="info"><span>Hãng nhôm</span><b>PMI</b></div>
+                <div class="info"><span>Phụ kiện</span><b>PK-KIMKHI-CAO-CAP</b></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-h">
+              <b>Tham số sản phẩm · Biến đầu vào</b>
+              <small>Sinh động từ Variable Set của BOM · bố cục 3 cột</small>
+            </div>
+            <div class="section-b">
+              <div class="grid3" id="inputVars">
+                <div class="field"><label>Chiều rộng (W) · mm</label><input data-param="W" type="number" value="2400" oninput="paramChanged()"></div>
+                <div class="field"><label>Chiều cao (H) · mm</label><input data-param="H" type="number" value="2600" oninput="paramChanged()"></div>
+                <div class="field"><label>Số cánh (n_panel)</label><select data-param="n_panel" onchange="paramChanged()"><option>2</option><option>3</option><option>4</option></select></div>
+                <div class="field"><label>Đố ngang (transom_height) · mm</label><input data-param="transom_height" type="number" value="600" oninput="paramChanged()"></div>
+                <div class="field"><label>Kiểu mở (opening_type)</label><select data-param="opening_type" onchange="paramChanged()"><option>Quay</option><option>Lùa</option><option>Hất</option><option>Xếp trượt</option></select></div>
+                <div class="field"><label>Hướng mở (opening_direction)</label><select data-param="opening_direction" onchange="paramChanged()"><option>Trong</option><option>Ngoài</option><option>Trái</option><option>Phải</option></select></div>
+                <div class="field"><label>Độ dày kính (glass_thick) · mm</label><select data-param="glass_thick" onchange="paramChanged()"><option>8</option><option>10</option><option>12</option><option>24</option></select></div>
+                <div class="field"><label>Loại kính (glass_type)</label><select data-param="glass_type" onchange="paramChanged()"><option>Kính hộp</option><option>Kính đơn</option><option>Kính dán an toàn</option><option>Kính cường lực</option></select></div>
+                <div class="field"><label>Điều kiện lắp đặt</label><select data-param="install_condition" onchange="paramChanged()"><option>Tiêu chuẩn</option><option>Cải tạo</option><option>Công trình cao tầng</option></select></div>
+                <div class="field"><label>Độ cao lắp đặt · m</label><input data-param="install_height" type="number" value="3" step="0.5" oninput="paramChanged()"></div>
+                <div class="field"><label>Số lượng (qty)</label><input data-param="qty" type="number" value="2" min="1" oninput="paramChanged()"></div>
+                <div class="field"><label>Xuất xứ vật tư</label><select data-param="origin" onchange="paramChanged()"><option>Trong nước</option><option>Nhập khẩu</option><option>Chỉ định</option></select></div>
+              </div>
+              <div class="hint" style="margin-top:9px">
+                Các biến thực tế hiển thị theo cấu hình Variable Set của từng BOM.
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-h">
+              <b>Biến hệ thống (tự động)</b>
+              <small>Giá trị đã resolve · cho phép override</small>
+            </div>
+            <div class="section-b">
+              <div class="grid3" id="systemVars">
+                <div class="field"><label>profile_code</label><input data-param="profile_code" value="XF55" oninput="paramChanged()"><div class="system-note">ĐÃ RESOLVE từ AL Profile System</div></div>
+                <div class="field"><label>product_type</label><input data-param="product_type" value="DOOR" oninput="paramChanged()"><div class="system-note">ĐÃ RESOLVE từ Item</div></div>
+                <div class="field"><label>company</label><input data-param="company" value="EuP" oninput="paramChanged()"><div class="system-note">Default · Resolve khi chạy BOM</div></div>
+              </div>
+              <div class="actionline">
+                <button class="btn" onclick="restoreSystemDefaults()">Khôi phục mặc định</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-h">
+              <b>Kính theo vị trí</b>
+              <small>Mỗi nhóm kính có lựa chọn mã kính riêng</small>
+            </div>
+            <div class="section-b">
+              <div class="grid3">
+                <div class="field">
+                  <label>Kính vị trí KINH_TREN</label>
+                  <select data-param="glass_top" onchange="paramChanged()">
+                    <option value="KINH-LOWE-24">Kính hộp LOW-E 24 mm</option>
+                    <option value="KINH-CUONG-LUC-8">Kính cường lực 8 mm</option>
+                    <option value="KINH-DAN-10">Kính dán an toàn 10 mm</option>
+                    <option value="">Chưa chọn</option>
+                  </select>
+                  <div class="system-note">Đã chọn: KINH-LOWE-24 · 1.150.000 đ/m²</div>
+                </div>
+                <div class="field">
+                  <label>Kính vị trí KINH_CANH</label>
+                  <select data-param="glass_sash" onchange="paramChanged()">
+                    <option value="KINH-LOWE-24">Kính hộp LOW-E 24 mm</option>
+                    <option value="KINH-CUONG-LUC-8">Kính cường lực 8 mm</option>
+                    <option value="KINH-DAN-10">Kính dán an toàn 10 mm</option>
+                    <option value="">Chưa chọn</option>
+                  </select>
+                  <div class="system-note">Đang dùng mã cố định trên BOM</div>
+                </div>
+                <div class="field">
+                  <label>Kính vị trí KINH_FIX</label>
+                  <select data-param="glass_fix" onchange="paramChanged()">
+                    <option value="KINH-CUONG-LUC-8">Kính cường lực 8 mm</option>
+                    <option value="KINH-LOWE-24">Kính hộp LOW-E 24 mm</option>
+                    <option value="KINH-DAN-10">Kính dán an toàn 10 mm</option>
+                    <option value="">Chưa chọn</option>
+                  </select>
+                  <div class="system-note">Chưa có mã cố định</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-h">
+              <b>Màu sắc theo vị trí / nhóm vật tư</b>
+              <small>Chỉ hiển thị các nhóm có cấu hình màu đại diện</small>
+            </div>
+            <div class="section-b">
+              <div class="grid3">
+                <div class="field"><label>Nhôm · Màu profile</label><select data-param="color_al" onchange="paramChanged()"><option>Trắng sứ</option><option>Đen mờ</option><option>Ghi xám</option><option>Vân gỗ</option></select></div>
+                <div class="field"><label>Kính · Màu kính</label><select data-param="color_glass" onchange="paramChanged()"><option>Trong</option><option>Xanh đen</option><option>Trà</option><option>Phản quang</option></select></div>
+                <div class="field"><label>Phụ kiện · Màu hoàn thiện</label><select data-param="color_accessory" onchange="paramChanged()"><option>Inox 304</option><option>Đen</option><option>Trắng</option><option>Đồng</option></select></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-h">
+              <b>Biến mở rộng (tùy chọn)</b>
+              <small>Thêm biến ngoài Variable Set · lưu trong al_bom_vars</small>
+            </div>
+            <div class="section-b">
+              <div class="tablewrap">
+                <table class="table" style="min-width:480px">
+                  <thead>
+                    <tr>
+                      <th style="width:38%">Tên biến</th>
+                      <th style="width:20%">Kiểu</th>
+                      <th>Giá trị</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="extraRows">
+                    <tr>
+                      <td><select><option>mosquito_net</option><option>special_hardware</option><option>sound_insulation</option><option>custom_factor</option></select></td>
+                      <td><select><option>Check</option><option>Data</option><option>Float</option><option>Int</option><option>Select</option><option>Link</option><option>Currency</option></select></td>
+                      <td><input value="0" style="border:1px solid var(--line-2);border-radius:5px;padding:5px;width:100%"></td>
+                      <td><button class="remove" onclick="this.closest('tr').remove();paramChanged()">×</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="actionline">
+                <button class="btn" onclick="addExtra()">+ Thêm biến</button>
+                <button class="btn" onclick="toast('Đã mô phỏng import danh sách biến')">Nhập biến</button>
+                <button class="btn" onclick="toast('Đã mô phỏng export danh sách biến')">Xuất biến</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="section-h">
+              <b>Kết quả tính giá BOM</b>
+              <small id="calcTime">Tự tính lại khi thay đổi tham số</small>
+            </div>
+            <div class="section-b">
+              <div class="summary3">
+                <div class="metric"><span>Giá thành / đơn vị</span><b id="unitCost">—</b></div>
+                <div class="metric"><span>Giá bán / đơn vị chưa VAT</span><b id="unitSell">—</b></div>
+                <div class="metric"><span>Số dòng vật tư</span><b id="lineCount">—</b></div>
+              </div>
+              <details class="expand" open>
+                <summary>Chi tiết vật tư <span id="materialCount" style="color:var(--muted);font-weight:400;font-size:10.5px"></span></summary>
+                <div class="inside">
+                  <div class="tablewrap">
+                    <table class="table">
+                      <thead>
+                        <tr>
+                          <th class="num">#</th><th>Ảnh</th><th>Mã vật tư</th>
+                          <th>Tên vật tư</th>
+                          <th class="num">Rộng</th>
+                          <th class="num">Cao</th>
+                          <th class="num">SL</th>
+                          <th class="num">TL</th>
+                          <th class="num">Khối lượng</th>
+                          <th>ĐVT</th>
+                          <th class="num">Đơn giá</th>
+                          <th class="num">Thành tiền</th>
+                          <th>Nhóm CP</th>
+                        </tr>
+                      </thead>
+                      <tbody id="materialRows"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </details>
+              <details class="expand">
+                <summary>Tổng theo nhóm chi phí</summary>
+                <div class="inside" id="bucketRows"></div>
+              </details>
+              <details class="expand">
+                <summary>Chi phí chế tạo / Cost Template</summary>
+                <div class="inside">
+                  <div class="tablewrap">
+                    <table class="table" style="min-width:520px">
+                      <thead>
+                        <tr>
+                          <th>Khoản mục</th>
+                          <th>Công thức</th>
+                          <th>Diễn giải</th>
+                          <th class="num">Giá trị</th>
+                          <th>ĐVT</th>
+                        </tr>
+                      </thead>
+                      <tbody id="costRows"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+
+        <aside class="stack">
+          <div class="section">
+            <div class="section-h">
+              <b>Cơ cấu giá thành</b>
+              <small>Theo Cost Template đang chọn</small>
+            </div>
+            <div class="section-b" id="costSummary"></div>
+          </div>
+
+          <div class="section">
+            <div class="section-h"><b>Biểu đồ theo nhóm chi phí</b><small>Tỷ trọng trong giá bán</small></div>
+            <div class="section-b" id="costChart"></div>
+          </div>
+
+          <div class="inline-note">
+            Lưu ý: kết quả minh họa theo dữ liệu mẫu. Trong AlumGlass thực tế, tham số, nhóm kính, màu sắc, biến hệ thống và biến mở rộng được nạp động từ Variable Set / BOM Meta.
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <section class="card">
+    <div class="card-h">
+      <div>
+        <h2>Tổng hợp báo giá</h2>
+        <small>Tự cộng tổng từ tất cả sản phẩm đã khai báo ở trên</small>
+      </div>
+      <span class="pill blue" id="quoteNo">QTN-DRAFT-0001</span>
+    </div>
+    <div class="card-b">
+      <div class="tablewrap">
+        <table class="table" style="min-width:720px">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Ảnh</th>
+              <th>Sản phẩm / Mã SP KH</th>
+              <th>Kích thước</th>
+              <th class="num">SL</th>
+              <th class="num">Đơn giá</th>
+              <th class="num">Thành tiền</th>
+              <th class="num">VAT</th>
+              <th class="num">Tổng sau VAT</th>
+            </tr>
+          </thead>
+          <tbody id="quoteRows"></tbody>
+        </table>
+      </div>
+      <div class="grid2" style="margin-top:14px;max-width:600px;margin-left:auto">
+        <div></div>
+        <div id="quoteSummary"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="bottom">
+  <div class="totals">
+    <div><span>Tổng trước VAT</span><b id="footerNet">—</b></div>
+    <div><span>VAT</span><b id="footerVat">—</b></div>
+    <div><span>Tổng thanh toán</span><b class="grand" id="footerGrand">—</b></div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="appModal" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <div class="modal-head">
+      <b id="modalTitle">Thao tác</b>
+      <button class="btn" onclick="closeModal()">✕ Đóng</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<input type="file" id="imageFile" accept="image/*" hidden onchange="loadProductImage(this.files[0])">
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const money = n => Math.round(Number(n)||0).toLocaleString('vi-VN') + ' ₫';
+const num = n => Math.round(Number(n)||0).toLocaleString('vi-VN');
+const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, c => (
+  {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
+));
+
+const catalog = [
+  {code:'CDMQ-2C',customerCode:'MP-CD-001',description:'Cửa đi mở quay 2 cánh nhôm hệ XF55, kính hộp Low-E',name:'Cửa đi mở quay 2 cánh',bom:'BOM-CDMQ-2C',w:2400,h:2600,qty:2,base:20652090,version:'V3',set:'BS-XF55-CUA-DI',variable:'VS-CUA-DI-2C',type:'Cửa đi'},
+  {code:'CDT-3C',customerCode:'MP-SL-003',description:'Cửa đi trượt 3 cánh nhôm hệ XF93',name:'Cửa đi trượt 3 cánh',bom:'BOM-CDT-3C',w:3000,h:2400,qty:1,base:24880000,version:'V2',set:'BS-XF93-CUA-LUA',variable:'VS-CUA-LUA-3C',type:'Cửa đi'},
+  {code:'CSMQ-2C',customerCode:'KH-CS-02',description:'Cửa sổ mở quay 2 cánh kính hộp',name:'Cửa sổ mở quay 2 cánh',bom:'BOM-CSMQ-2C',w:1500,h:1400,qty:4,base:8950000,version:'V4',set:'BS-XF55-CUA-SO',variable:'VS-CUA-SO-2C',type:'Cửa sổ'}
+];
+
+let items = [], activeId = 0;
+
+const defaultParams = (x) => ({
+  W:x.w, H:x.h, n_panel: x.code==='CDT-3C'?3:2,
+  transom_height:600, opening_type: x.code==='CDT-3C'?'Lùa':'Quay',
+  opening_direction:'Trong', glass_thick:24, glass_type:'Kính hộp',
+  install_condition:'Tiêu chuẩn', install_height:3, qty:x.qty, origin:'Trong nước',
+  profile_code: x.code==='CDT-3C'?'XF93':'XF55',
+  product_type: x.type==='Cửa sổ'?'WINDOW':'DOOR',
+  company:'EuP', glass_top:'KINH-LOWE-24', glass_sash:'KINH-LOWE-24',
+  glass_fix:'KINH-CUONG-LUC-8', color_al:'Trắng sứ', color_glass:'Trong',
+  color_accessory:'Inox 304'
+});
+
+
+function materialImage(code, group){
+  const bg={VL_NHOM:'#eef3f9',VL_KINH:'#e6f4fb',VL_PK:'#f1edfd',VL_VTP:'#f4f3ef'}[group]||'#eef3f9';
+  const art={
+    VL_NHOM:'<g fill="#cfd9e6" stroke="#5c7390" stroke-width="2.5" stroke-linejoin="round"><path d="M14 12h52v14H30v32h30v-8h6v14H14z"/></g><rect x="35" y="31" width="14" height="14" fill="#fff" stroke="#5c7390" stroke-width="2"/>',
+    VL_KINH:'<rect x="14" y="10" width="52" height="50" rx="2" fill="#cfe9f6" stroke="#5c7390" stroke-width="3"/><path d="M24 52l22-34M36 54l20-26" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".85"/>',
+    VL_PK:'<rect x="12" y="29" width="56" height="12" rx="6" fill="#b4bfcc" stroke="#5c7390" stroke-width="2.5"/><circle cx="22" cy="35" r="10" fill="#d9e0e9" stroke="#5c7390" stroke-width="2.5"/><rect x="40" y="43" width="12" height="15" rx="3" fill="#d9e0e9" stroke="#5c7390" stroke-width="2.5"/>',
+    VL_VTP:'<path d="M10 46c9-16 15 16 24 0s15 16 24 0 8-8 12-3" fill="none" stroke="#4b5866" stroke-width="7" stroke-linecap="round"/><rect x="22" y="14" width="36" height="14" rx="4" fill="#d9e0e9" stroke="#5c7390" stroke-width="2.5"/>'
+  }[group]||'';
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 70"><rect width="80" height="70" rx="8" fill="${bg}"/>${art}</svg>`;
+  return 'data:image/svg+xml;charset=UTF-8,'+encodeURIComponent(svg);
+}
+const matImg=(code,group,cls='')=>`<img class="thumb ${cls}" src="${materialImage(code,group)}" alt="${escapeHtml(code)}">`;
+const prodCell=(img,code)=>`<img class="thumb" src="${img}" alt=""> ${escapeHtml(code)}`;
+
+function makeCollapsible(){
+  document.querySelectorAll('.section-h, .card-h').forEach(h=>{
+    const box=h.parentElement;
+    if(box.id==='detailCard'||h.dataset.cl||!h.nextElementSibling) return;
+    h.dataset.cl='1'; h.classList.add('cl'); h.tabIndex=0;
+    h.setAttribute('role','button'); h.setAttribute('aria-expanded','true');
+    const t=()=>{const c=box.classList.toggle('collapsed'); h.setAttribute('aria-expanded',String(!c));syncToggleBtn();};
+    h.addEventListener('click',e=>{ if(!e.target.closest('button,a,input,select')) t(); });
+    h.addEventListener('keydown',e=>{ if((e.key==='Enter'||e.key===' ')&&e.target===h){e.preventDefault();t();} });
+  });
+}
+function collapsibles(){
+  return [...document.querySelectorAll('.section,.card')].filter(b=>b.id!=='detailCard'&&b.querySelector(':scope>.cl'));
+}
+function syncToggleBtn(){
+  const anyOpen=collapsibles().some(b=>!b.classList.contains('collapsed'))
+    ||[...document.querySelectorAll('details.expand')].some(d=>d.open);
+  const btn=$('toggleAllBtn'); if(btn) btn.textContent=anyOpen?'Thu gọn tất cả':'Mở rộng tất cả';
+}
+function toggleAll(){
+  const collapse=$('toggleAllBtn').textContent.startsWith('Thu');
+  collapsibles().forEach(b=>{
+    b.classList.toggle('collapsed',collapse);
+    b.querySelector(':scope>.cl').setAttribute('aria-expanded',String(!collapse));
+  });
+  document.querySelectorAll('details.expand').forEach(d=>d.open=!collapse);
+  syncToggleBtn();
+}
+
+function renderCostChart(c){
+  const m=c.material;
+  const parts=[['Nhôm',m*.48,'#2490ef'],['Kính',m*.37,'#1fb5c9'],['Phụ kiện (PK)',m*.10,'#7c6df0'],
+    ['Vật tư phụ (VTP)',m*.05,'#b49cf7'],['Nhân công SX (NC_SX)',m*.08,'#f0a63a'],['Nhân công LĐ (NC_LD)',m*.03,'#f6cc7a'],
+    ['Chi phí chung (OH)',c.overhead,'#8a97a5'],['Lợi nhuận',c.profit,'#2f9e57']];
+  const tot=parts.reduce((a,p)=>a+p[1],0)||1;
+  const max=Math.max(...parts.map(p=>p[1]))||1;
+  $('costChart').innerHTML=
+    `<div class="stackbar" role="img" aria-label="Cơ cấu giá bán theo nhóm chi phí">${parts.map(p=>`<i style="width:${p[1]/tot*100}%;background:${p[2]}" title="${p[0]}"></i>`).join('')}</div>`+
+    parts.map(p=>`<div class="cbar" style="--c:${p[2]}"><div class="cbar-top"><span>${p[0]}</span><b>${money(p[1])}<em class="cbar-pct" style="font-style:normal">${(p[1]/tot*100).toFixed(1)}%</em></b></div><div class="cbar-track"><i style="width:${p[1]/max*100}%"></i></div></div>`).join('')+
+    `<div class="costline final"><span>Giá bán / đơn vị</span><b>${money(tot)}</b></div>`;
+}
+
+function init(){
+  items = catalog.map((x,i)=>({
+    ...x, id:i+1, description:x.description||x.name, imageUrl:'',
+    brand:'PMI', accessory:'PK-KIMKHI-CAO-CAP',
+    profile: i===1?'XF93':'XF55', costTemplate:'CT-01-STANDARD',
+    vat:10, dirty:false, price:x.base, params:defaultParams(x)
+  }));
+  renderTiles();
+  selectItem(1);
+}
+
+function active(){ return items.find(x=>x.id===activeId); }
+
+function productImage(x){
+  if(x.imageUrl) return x.imageUrl;
+  if(x.itemImage) return x.itemImage;
+  const sliding = (x.type==='Cửa đi' && x.code==='CDT-3C');
+  const windowType = x.type==='Cửa sổ';
+  const frame = sliding
+    ? '<path d="M55 30h190v245H55z M150 30v245 M245 30v245"/>'
+    : windowType
+      ? '<path d="M65 30h170v245H65z M150 30v245 M65 150h170"/>'
+      : '<path d="M55 30h190v245H55z M150 30v245 M55 150h190"/>';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 310">
+    <rect width="300" height="310" rx="14" fill="#eef3f9"/>
+    <path d="M30 282h240" stroke="#9eacbf" stroke-width="5"/>
+    <g fill="#dceaf7" stroke="#536f91" stroke-width="7" stroke-linejoin="round">${frame}</g>
+    <g fill="none" stroke="#fff" stroke-width="3">
+      <path d="M70 45h70v92H70z M160 45h70v92h-70z"/>
+    </g>
+    <circle cx="${sliding?140:windowType?220:137}" cy="165" r="4" fill="#526987"/>
+    <text x="150" y="300" text-anchor="middle" font-family="Arial" font-size="10" fill="#60738c">${x.code}</text>
+  </svg>`;
+  return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+}
+
+function renderTiles(){
+  $('productGrid').innerHTML = items.map(x => `
+    <div class="product-tile ${x.id===activeId?'active':''}" data-id="${x.id}" onclick="selectItem(${x.id})">
+      <div class="tile-media" onclick="event.stopPropagation(); openImagePickerFor(${x.id})" title="Click để đổi ảnh">
+        <img src="${productImage(x)}" alt="${escapeHtml(x.name)}">
+        <div class="tile-media-overlay">📷</div>
+      </div>
+      <div class="tile-body">
+        <div class="tile-head">
+          <span class="tile-code">${escapeHtml(x.code)}</span>
+          <span class="pill ${x.dirty?'amber':'green'}">${x.dirty?'Cần tính':'Đã tính'}</span>
+        </div>
+        <div class="tile-name">${escapeHtml(x.name)}</div>
+        <div class="tile-meta">
+          <span class="kh">KH: ${escapeHtml(x.customerCode||'—')}</span>
+          <span class="sep">·</span>
+          <span>${num(x.w)}×${num(x.h)} · SL ${x.qty}</span>
+        </div>
+        <div class="tile-price-row">
+          <span class="tile-price">${money(x.price)}</span>
+          <span class="tile-total">Tổng: ${money(x.price*x.qty)}</span>
+        </div>
+        <div class="tile-desc-edit" data-desc-row="${x.id}">
+          <span class="desc-text" onclick="event.stopPropagation(); editProductDescription(${x.id})" title="${escapeHtml(x.description||x.name)}">${escapeHtml(x.description||x.name)}</span>
+          <button class="edit-desc-btn" title="Sửa diễn giải" onclick="event.stopPropagation(); editProductDescription(${x.id})">✎</button>
+        </div>
+        <div class="tile-foot">
+          <span class="bom-tag">${escapeHtml(x.bom)} · ${escapeHtml(x.version)}</span>
+          ${x.id===activeId ? '<span class="tile-active-mark">●</span>' : ''}
+        </div>
+      </div>
+    </div>
+  `).join('');
+  $('productCount').textContent = items.length + ' sản phẩm';
+}
+
+function editProductDescription(id){
+  const x = items.find(v=>v.id===id);
+  if(!x) return;
+  const value = prompt('Sửa diễn giải sản phẩm:', x.description || x.name);
+  if(value===null) return;
+  const v = value.trim();
+  if(!v) return;
+  x.description = v;
+  if(id===activeId) $('productDescription').value = v;
+  renderTiles();
+  renderQuote();
+  toast('Đã đồng bộ diễn giải');
+}
+
+function selectItem(id){
+  if(activeId && active()) syncActive();
+  activeId = id;
+  const x = active();
+  if(!x) return;
+
+  $('detailCode').textContent = x.code;
+  $('detailName').textContent = x.name + ' · BOM nội bộ: ' + x.bom;
+  $('detailCustomerCode').textContent = 'Mã SP KH: ' + (x.customerCode||'Chưa nhập');
+  $('detailImage').src = productImage(x);
+  $('customerProductCode').value = x.customerCode||'';
+  $('productDescription').value = x.description||x.name;
+  $('bom').value = x.bom;
+  $('bomVersion').innerHTML = ['V4','V3','V2','V1'].map(v => `<option ${v===x.version?'selected':''}>${v}</option>`).join('');
+  $('brand').value = x.brand;
+  $('bomSet').value = x.set;
+  $('accessorySet').value = x.accessory;
+  $('profile').value = x.profile;
+  $('costTemplate').value = x.costTemplate;
+  $('productType').value = x.type;
+
+  const params = x.params||defaultParams(x);
+  document.querySelectorAll('[data-param]').forEach(el => {
+    const k = el.dataset.param;
+    if(params[k]!==undefined) el.value = params[k];
+  });
+
+  $('detailStatus').textContent = x.dirty ? 'Tham số đã thay đổi' : 'Đã tính giá';
+  $('detailStatus').className = 'pill ' + (x.dirty?'amber':'green');
+  $('vat').value = String(x.vat);
+  renderTiles();
+  calculateActive(false);
+}
+
+function syncActive(){
+  const x = active(); if(!x) return;
+  x.customerCode = $('customerProductCode').value.trim();
+  x.description = $('productDescription').value.trim();
+  x.params = x.params||defaultParams(x);
+  document.querySelectorAll('[data-param]').forEach(el => {
+    x.params[el.dataset.param] = el.type==='number' ? (Number(el.value)||0) : el.value;
+  });
+  x.w = Number(x.params.W)||x.w;
+  x.h = Number(x.params.H)||x.h;
+  x.qty = Math.max(1, Number(x.params.qty)||1);
+  x.version = $('bomVersion').value;
+  x.brand = $('brand').value;
+  x.set = $('bomSet').value;
+  x.accessory = $('accessorySet').value;
+  x.profile = $('profile').value;
+  x.costTemplate = $('costTemplate').value;
+  x.vat = Number($('vat').value)||0;
+}
+
+function paramChanged(){
+  const x = active(); if(!x) return;
+  syncActive();
+  x.dirty = true;
+  $('detailStatus').textContent = 'Tham số thay đổi · cần tính lại';
+  $('detailStatus').className = 'pill amber';
+  renderTiles();
+  calculateActive(false);
+}
+
+function bomChanged(){
+  const x = active(); if(!x) return;
+  const code = $('bom').value;
+  const match = catalog.find(c => c.bom===code);
+  if(match){
+    x.bom = match.bom; x.code = match.code; x.name = match.name;
+    x.w = match.w; x.h = match.h; x.base = match.base;
+    x.version = match.version; x.set = match.set;
+    x.profile = match.code==='CDT-3C'?'XF93':'XF55';
+    x.type = match.type;
+    selectItem(x.id);
+    toast('Đã nạp cấu hình mặc định theo BOM mới');
+  }
+}
+
+function restoreSystemDefaults(){
+  document.querySelector('[data-param="profile_code"]').value = active().profile;
+  document.querySelector('[data-param="product_type"]').value = active().type==='Cửa sổ'?'WINDOW':'DOOR';
+  document.querySelector('[data-param="company"]').value = 'EuP';
+  paramChanged();
+  toast('Đã khôi phục mặc định biến hệ thống');
+}
+
+function addExtra(){
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td><select><option>mosquito_net</option><option>special_hardware</option><option>sound_insulation</option><option>custom_factor</option></select></td>
+    <td><select><option>Data</option><option>Float</option><option>Int</option><option>Select</option><option>Link</option><option>Check</option><option>Currency</option></select></td>
+    <td><input placeholder="Nhập giá trị" style="border:1px solid var(--line-2);border-radius:5px;padding:5px;width:100%"></td>
+    <td><button class="remove" onclick="this.closest('tr').remove();paramChanged()">×</button></td>`;
+  $('extraRows').appendChild(tr);
+  paramChanged();
+}
+
+function calcModel(x){
+  const w = x.w, h = x.h;
+  const glass = Number((x.params||defaultParams(x)).glass_thick)||24;
+  const area = w*h/1e6;
+  const factor = (w*h)/(2400*2600);
+  const material = x.base*.69*factor*(glass>=20?1:0.88);
+  const labor = material*.11;
+  const overhead = (material+labor)*.06;
+  const cost = material+labor+overhead;
+  const profit = cost*.16;
+  const sell = cost+profit;
+  // [code, name, width, height, qty_per_product, weight_per_m, total_length_or_area_per_product, unit_price, bucket, supplier]
+  const rows = [
+    ['XF55-KB-20','Profile nhôm khung',w,0,2,1.257,w/1000*2,113000,'VL_NHOM','Xingfa Quảng Đông'],
+    ['XF55-CANH-20','Profile cánh',w/2,h,4,1.350,((w/2+h)*4/1000),113000,'VL_NHOM','Xingfa Quảng Đông'],
+    ['KINH-LOWE-24','Kính theo vị trí',w-100,h-100,1,'—',area,1150000,'VL_KINH','Viglacera'],
+    ['C3211-20','Nẹp kính',w,h,4,.312,((w+h)*4/1000),113000,'VL_NHOM','Xingfa Quảng Đông'],
+    ['PK-KIMKHI-01','Bộ phụ kiện',0,0,1,'—',1,720000,'VL_PK','Kinlong'],
+    ['KEO-EPDM-01','Keo & gioăng',0,0,1,'—',1,380000,'VL_VTP','Apollo']
+  ];
+  return {
+    material, labor, overhead, cost, profit, sell,
+    vat: sell*x.vat/100,
+    grand: sell*(1+x.vat/100),
+    rows, area
+  };
+}
+
+function calculateActive(showToast=true){
+  const x = active(); if(!x) return;
+  syncActive();
+  const c = calcModel(x);
+  x.price = c.sell;
+  x.dirty = false;
+  $('detailStatus').textContent = 'Đã tính giá';
+  $('detailStatus').className = 'pill green';
+  $('unitCost').textContent = money(c.cost);
+  $('unitSell').textContent = money(c.sell);
+  $('lineCount').textContent = c.rows.length;
+  $('materialCount').textContent = '(' + c.rows.length + ' dòng)';
+
+  $('materialRows').innerHTML = c.rows.map((r,i) => `
+    <tr>
+      <td class=\"num\">${i+1}</td>
+      <td>${matImg(r[0],r[8])}</td>
+      <td>${r[0]}</td>
+      <td><b>${r[1]}</b></td>
+      <td class="num">${r[2]?num(r[2]):'—'}</td>
+      <td class="num">${r[3]?num(r[3]):'—'}</td>
+      <td class="num">${r[4]}</td>
+      <td class="num">${typeof r[5]==='number'?r[5].toFixed(3):'—'}</td>
+      <td class="num">${typeof r[6]==='number'?r[6].toFixed(3):'—'}</td>
+      <td>${r[8]==='VL_KINH'?'m²':r[8]==='VL_NHOM'?'kg':'bộ'}</td>
+      <td class="num">${num(r[7])}</td>
+      <td class="num"><b>${money(r[6]*r[7])}</b></td>
+      <td><span class="pill">${r[8]}</span></td>
+    </tr>
+  `).join('');
+
+  $('bucketRows').innerHTML = (() => {
+    const g=[['VL_NHOM','Vật liệu nhôm',c.material*.48],['VL_KINH','Vật liệu kính',c.material*.37],
+             ['VL_PK','Phụ kiện',c.material*.10],['VL_VTP','Vật tư phụ',c.material*.05]];
+    return `<div class="tablewrap"><table class="table" style="min-width:420px">
+      <thead><tr><th class="num">#</th><th>Nhóm chi phí</th><th>Ký hiệu nhóm</th><th class="num">Tỷ trọng</th><th class="num">Thành tiền</th></tr></thead>
+      <tbody>${g.map((a,i)=>`<tr><td class="num">${i+1}</td><td>${a[1]}</td><td><span class="pill">${a[0]}</span></td><td class="num">${(a[2]/c.material*100).toFixed(0)}%</td><td class="num"><b>${money(a[2])}</b></td></tr>`).join('')}</tbody>
+      <tfoot><tr><td></td><td><b>Tổng vật liệu</b></td><td></td><td class="num"><b>100%</b></td><td class="num"><b>${money(c.material)}</b></td></tr></tfoot>
+    </table></div>`;
+  })();
+
+  $('costRows').innerHTML =
+    [['NC_SX','8% × TONG_VL','Nhân công sản xuất',c.material*.08],
+     ['NC_LD','3% × TONG_VL','Nhân công lắp đặt',c.material*.03],
+     ['OH_TONG','6% × (VL + NC)','Chi phí chung',c.overhead],
+     ['GIA_THANH','VL + NC + OH','Giá thành',c.cost],
+     ['PROFIT','16% × GIA_THANH','Lợi nhuận mục tiêu',c.profit],
+     ['GIA_BAN','GIA_THANH + PROFIT','Giá bán chưa VAT',c.sell]]
+    .map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td class="num"><b>${money(r[3])}</b></td><td>VND</td></tr>`)
+    .join('');
+
+  $('activeSell').textContent = money(c.sell);
+  $('activeSellVat').textContent = 'Đã bao gồm VAT: ' + money(c.sell+c.vat);
+  $('activeQty').textContent = x.qty + ' bộ';
+  $('activeNet').textContent = money(c.sell*x.qty);
+  $('activeVat').textContent = money(c.vat*x.qty);
+  $('activeGrand').textContent = money(c.grand*x.qty);
+
+  $('costSummary').innerHTML =
+    [['Vật liệu',c.material],['Nhân công',c.labor],['Overhead',c.overhead],['Giá thành',c.cost],['Lợi nhuận',c.profit]]
+    .map((r,i) => `<div class="costline ${i===3?'total':''}"><span>${r[0]}</span><b>${money(r[1])}</b></div>`).join('')
+    + `<div class="costline final"><span>Giá bán / đơn vị</span><b>${money(c.sell)}</b></div>`;
+
+  renderCostChart(c);
+  $('calcTime').textContent = 'Đã tính theo '+x.version+' · '+new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+  renderTiles();
+  renderQuote();
+  if(showToast) toast('Đã tính lại BOM '+x.code);
+}
+
+function renderQuote(){
+  const rows = items.map((x,i)=>{ const c = calcModel(x); return {x,c,i}; });
+  $('quoteRows').innerHTML = rows.map(({x,c,i}) => `
+    <tr>
+      <td>${i+1}</td>
+      <td><img class="thumb lg" src="${productImage(x)}" alt=""></td>
+      <td>
+        <b>${escapeHtml(x.description||x.name)}</b>
+        <div class="muted" style="font-size:10.5px;margin-top:2px">Mã SP KH: ${escapeHtml(x.customerCode||'—')} · Mã SP nội bộ: ${escapeHtml(x.code)}</div>
+        <div class="muted" style="font-size:10.5px">BOM: ${escapeHtml(x.bom)} · ${escapeHtml(x.version)}</div>
+      </td>
+      <td class="num">${num(x.w)} × ${num(x.h)} mm</td>
+      <td class="num">${x.qty}</td>
+      <td class="num">${money(c.sell)}</td>
+      <td class="num">${money(c.sell*x.qty)}</td>
+      <td class="num">${money(c.vat*x.qty)}</td>
+      <td class="num"><b>${money(c.grand*x.qty)}</b></td>
+    </tr>
+  `).join('');
+
+  const net = rows.reduce((s,r) => s + r.c.sell*r.x.qty, 0);
+  const vat = rows.reduce((s,r) => s + r.c.vat*r.x.qty, 0);
+  const grand = net + vat;
+  $('quoteSummary').innerHTML = `
+    <div class="costline"><span>Cộng tiền hàng</span><b>${money(net)}</b></div>
+    <div class="costline"><span>Thuế VAT</span><b>${money(vat)}</b></div>
+    <div class="costline final"><span>Tổng thanh toán</span><b>${money(grand)}</b></div>`;
+  $('footerNet').textContent = money(net);
+  $('footerVat').textContent = money(vat);
+  $('footerGrand').textContent = money(grand);
+}
+
+function openModal(title, body, foot=''){
+  $('modalTitle').textContent = title;
+  $('modalBody').innerHTML = body;
+  $('modalFoot').innerHTML = foot;
+  $('appModal').classList.add('open');
+}
+function closeModal(){ $('appModal').classList.remove('open'); }
+
+function openProductDialog(){
+  const body = `
+    <div class="grid2">
+      <div class="field"><label>Tìm kiếm sản phẩm (mã / tên)</label><input id="catalogSearch" placeholder="Nhập mã hoặc tên sản phẩm..." oninput="filterCatalog()"></div>
+      <div class="field"><label>Nhóm sản phẩm</label><select id="catalogGroup" onchange="filterCatalog()"><option value="">Tất cả</option><option>Cửa đi</option><option>Cửa sổ</option><option>Vách kính</option></select></div>
+    </div>
+    <div class="catalog-results" id="catalogResults"></div>
+    <div class="section" style="margin-top:12px">
+      <div class="section-h"><b>Thông số cơ bản cho dòng báo giá mới</b><small>Cho phép chỉnh sau khi chọn Item</small></div>
+      <div class="section-b grid3">
+        <div class="field"><label>Mã SP khách hàng</label><input id="newCustomerCode" placeholder="Mã trên bản vẽ KH"></div>
+        <div class="field"><label>Diễn giải</label><input id="newDescription" placeholder="Diễn giải sản phẩm"></div>
+        <div class="field"><label>Số lượng</label><input id="newQty" type="number" min="1" value="1"></div>
+        <div class="field"><label>Rộng (mm)</label><input id="newW" type="number" value="2000"></div>
+        <div class="field"><label>Cao (mm)</label><input id="newH" type="number" value="2200"></div>
+        <div class="field"><label>ĐVT</label><select id="newUom"><option>Bộ</option><option>m²</option><option>Cái</option></select></div>
+      </div>
+    </div>`;
+  openModal('Thêm sản phẩm vào báo giá', body,
+    `<button class="btn" onclick="closeModal()">Hủy</button>
+     <button class="btn primary" onclick="confirmAddProduct()">＋ Thêm vào báo giá</button>`);
+  window.selectedCatalogCode = catalog[0].code;
+  filterCatalog();
+}
+
+function filterCatalog(){
+  const q = ($('catalogSearch')?.value||'').toLowerCase();
+  const g = $('catalogGroup')?.value||'';
+  const list = catalog.filter(x => (!q||(x.code+' '+x.name).toLowerCase().includes(q)) && (!g||x.type===g));
+  $('catalogResults').innerHTML = list.map(x => `
+    <button class="catalog-item ${window.selectedCatalogCode===x.code?'selected':''}" onclick="selectCatalog('${x.code}')">
+      <img src="${productImage(x)}">
+      <span>
+        <b>${escapeHtml(x.code)} · ${escapeHtml(x.name)}</b>
+        <small>${escapeHtml(x.bom)} · ${x.w} × ${x.h} mm</small>
+      </span>
+    </button>
+  `).join('') || '<div class="empty">Không tìm thấy sản phẩm phù hợp</div>';
+}
+
+function selectCatalog(code){
+  window.selectedCatalogCode = code;
+  const x = catalog.find(a => a.code===code);
+  if(x){
+    $('newDescription').value = x.description||x.name;
+    $('newW').value = x.w;
+    $('newH').value = x.h;
+    filterCatalog();
+  }
+}
+
+function confirmAddProduct(){
+  const base = catalog.find(c => c.code===window.selectedCatalogCode);
+  if(!base){ toast('Vui lòng chọn một sản phẩm'); return; }
+  const id = Math.max(0,...items.map(x=>x.id))+1;
+  const fresh = {
+    ...base, id,
+    customerCode: $('newCustomerCode').value.trim(),
+    description: $('newDescription').value.trim()||base.name,
+    qty: Math.max(1,Number($('newQty').value)||1),
+    w: Number($('newW').value)||base.w,
+    h: Number($('newH').value)||base.h,
+    uom: $('newUom').value,
+    brand:'PMI', accessory:'PK-KIMKHI-CAO-CAP',
+    profile: base.code==='CDT-3C'?'XF93':'XF55',
+    costTemplate:'CT-01-STANDARD',
+    vat: Number($('vat').value)||10,
+    dirty:true, price:base.base, imageUrl:base.imageUrl||'',
+    params: defaultParams(base)
+  };
+  fresh.params.W = fresh.w;
+  fresh.params.H = fresh.h;
+  fresh.params.qty = fresh.qty;
+  items.push(fresh);
+  closeModal();
+  selectItem(id);
+  toast('Đã thêm '+base.code+' vào báo giá');
+}
+
+let imageTargetId = null;
+function openImagePicker(){ openImagePickerFor(activeId); }
+function openImagePickerFor(id){
+  const x = items.find(v=>v.id===id);
+  if(!x) return;
+  imageTargetId = id;
+  openModal('Thay đổi ảnh sản phẩm · ' + x.code, `
+    <div class="image-drop" id="imageDrop" onclick="$('imageFile').click()">
+      <img id="imagePreview" src="${productImage(x)}">
+      <b>Click để chọn ảnh từ máy tính</b>
+      <div style="margin-top:4px;color:var(--muted)">Kéo thả ảnh vào đây hoặc nhấn Ctrl+V để paste ảnh từ clipboard.</div>
+    </div>
+    <div class="actionline">
+      <button class="btn" onclick="$('imageFile').click()">Chọn file ảnh</button>
+      <button class="btn" onclick="clearProductImage()">Dùng lại ảnh Item.image / mặc định</button>
+    </div>
+    <div class="hint" style="margin-top:9px">Ảnh được lưu trên đúng dòng sản phẩm và hiển thị đồng bộ ở danh sách, chi tiết, báo giá in và phân tích chi phí.</div>
+  `, `<button class="btn" onclick="closeModal()">Đóng</button>
+      <button class="btn primary" onclick="closeModal();renderTiles();renderQuote()">Hoàn tất</button>`);
+  const dz = $('imageDrop');
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.style.borderColor = 'var(--primary)'; });
+  dz.addEventListener('drop', e => { e.preventDefault(); loadProductImage(e.dataTransfer.files[0]); });
+}
+
+function loadProductImage(file){
+  if(!file || !file.type.startsWith('image/')) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const x = items.find(v => v.id === imageTargetId);
+    if(!x) return;
+    x.imageUrl = reader.result;
+    if(x.id === activeId) $('detailImage').src = x.imageUrl;
+    if($('imagePreview')) $('imagePreview').src = x.imageUrl;
+    renderTiles();
+    renderQuote();
+    toast('Đã cập nhật ảnh và đồng bộ toàn bộ báo giá');
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearProductImage(){
+  const x = items.find(v => v.id === imageTargetId);
+  if(!x) return;
+  x.imageUrl = '';
+  if(x.id === activeId) $('detailImage').src = productImage(x);
+  if($('imagePreview')) $('imagePreview').src = productImage(x);
+  renderTiles();
+  renderQuote();
+  toast('Đã khôi phục ảnh Item.image / mặc định');
+}
+
+document.addEventListener('paste', e => {
+  if(!$('appModal')?.classList.contains('open')) return;
+  const item = [...(e.clipboardData?.items||[])].find(i => i.type.startsWith('image/'));
+  if(item){
+    loadProductImage(item.getAsFile());
+    e.preventDefault();
+  }
+});
+
+function saveQuote(){
+  if(!items.length){ toast('Chưa có sản phẩm trong báo giá'); return; }
+  if(active()) syncActive();
+  window.quoteStatus = 'Draft';
+  const snapshot = {
+    quoteNo: window.quoteNo||'QTN-DRAFT', status:'Draft',
+    customer:$('customer').value, project:$('project').value, items
+  };
+  localStorage.setItem('alumglass_quote_draft', JSON.stringify(snapshot));
+  $('quoteNo').textContent = snapshot.quoteNo;
+  toast('Đã lưu báo giá nháp trên trình duyệt (mô phỏng UI)');
+}
+
+function submitQuote(){
+  if(!items.length){ toast('Chưa có sản phẩm trong báo giá'); return; }
+  if(active()) syncActive();
+  if(items.some(x => x.dirty)){ toast('Có sản phẩm chưa tính lại BOM. Hãy tính giá trước khi Submit.'); return; }
+  if(!window.quoteNo || window.quoteStatus!=='Submitted'){
+    const n = Number(localStorage.getItem('al_quote_seq')||0)+1;
+    localStorage.setItem('al_quote_seq', n);
+    window.quoteNo = 'QTN-2026-'+String(n).padStart(5,'0');
+  }
+  window.quoteStatus = 'Submitted';
+  $('quoteNo').textContent = window.quoteNo;
+  localStorage.setItem('alumglass_quote_'+window.quoteNo, JSON.stringify({
+    quoteNo: window.quoteNo, status:'Submitted',
+    customer:$('customer').value, project:$('project').value, items
+  }));
+  localStorage.removeItem('alumglass_quote_draft');
+  toast('Đã Submit · '+window.quoteNo+' (mô phỏng sinh số chứng từ)');
+}
+
+/* ============================================================
+   REPORTS
+   ============================================================ */
+
+/* --- NEW: Tổng hợp NHÔM (danh sách cắt 1D, không gom tổng) --- */
+function reportAluminum(totals){
+  const rows = [];
+  let totalLengthM = 0, totalKg = 0;
+
+  totals.forEach(({x, c}) => {
+    const colorAl = (x.params?.color_al) || 'Trắng sứ';
+    const installPos = (x.params?.install_condition || 'Tiêu chuẩn')
+                     + (x.params?.install_height ? ` · cao ${x.params.install_height}m` : '');
+
+    c.rows.filter(r => r[8] === 'VL_NHOM').forEach(r => {
+      const piecesPerUnit = r[4];
+      const lengthPerUnitM = r[6]; // tổng dài (m) cho 1 sản phẩm
+      const pieceLengthMm = Math.round(lengthPerUnitM / piecesPerUnit * 1000);
+      const totalPieces = piecesPerUnit * x.qty;
+      const kgPerM = r[5];
+      const totalLength = lengthPerUnitM * x.qty;
+      const totalWeightKg = totalLength * kgPerM;
+
+      rows.push({
+        productCode: x.code,
+        customerCode: x.customerCode || '',
+        materialCode: r[0],
+        name: r[1],
+        lengthMm: pieceLengthMm,
+        qty: totalPieces,
+        color: colorAl,
+        kgPerM,
+        totalWeightKg,
+        supplier: r[9] || '—',
+        installPos
+      });
+
+      totalLengthM += totalLength;
+      totalKg += totalWeightKg;
+    });
+  });
+
+  if(!rows.length) return '<div class="empty">Không có vật tư nhôm trong báo giá</div>';
+
+  return `
+    <div class="stat-row">
+      <div class="stat-box"><span>Số dòng cắt</span><b>${rows.length}</b></div>
+      <div class="stat-box"><span>Tổng số thanh</span><b>${rows.reduce((s,r) => s+r.qty, 0)}</b></div>
+      <div class="stat-box"><span>Tổng chiều dài</span><b>${totalLengthM.toFixed(2)} m</b></div>
+      <div class="stat-box"><span>Tổng khối lượng</span><b>${totalKg.toFixed(2)} kg</b></div>
+    </div>
+    <p style="font-size:11px;color:#687178;margin:0 0 12px">
+      ⓘ <b>Danh sách cắt 1D</b>: mỗi dòng là một thanh cần cắt cho một sản phẩm — <b>không gom tổng</b> giữa các sản phẩm để phục vụ tối ưu cắt thanh và mua hàng theo màu/nơi cấp.
+    </p>
+    <div class="tablewrap">
+      <table class="report-table" style="min-width:1180px">
+        <thead>
+          <tr>
+            <th>STT</th>
+            <th>Mã SP</th>
+            <th>Mã KH</th>
+            <th>Ảnh</th><th>Mã vật tư</th>
+            <th style="text-align:left">Diễn giải</th>
+            <th>Dài (mm)</th>
+            <th>SL</th>
+            <th>Màu sắc</th>
+            <th>Tỷ trọng (kg/m)</th>
+            <th>Khối lượng (kg)</th>
+            <th>Nơi cấp</th>
+            <th>Vị trí lắp</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((r,i) => `<tr>
+            <td>${i+1}</td>
+            <td>${escapeHtml(r.productCode)}</td>
+            <td>${escapeHtml(r.customerCode || '—')}</td>
+            <td>${matImg(r.materialCode,'VL_NHOM')}</td>
+            <td>${escapeHtml(r.materialCode)}</td>
+            <td style="text-align:left">${escapeHtml(r.name)}</td>
+            <td>${num(r.lengthMm)}</td>
+            <td>${r.qty}</td>
+            <td>${escapeHtml(r.color)}</td>
+            <td>${r.kgPerM.toFixed(3)}</td>
+            <td>${r.totalWeightKg.toFixed(2)}</td>
+            <td>${escapeHtml(r.supplier)}</td>
+            <td>${escapeHtml(r.installPos)}</td>
+          </tr>`).join('')}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th colspan="9">TỔNG CỘNG</th>
+            <th>${totalKg.toFixed(2)} kg</th>
+            <th colspan="2"></th>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  `;
+}
+
+/* --- NEW: Tổng hợp KÍNH (danh sách cắt, không gom tổng) --- */
+function reportGlass(totals){
+  const rows = [];
+  let totalArea = 0, totalAmount = 0;
+
+  totals.forEach(({x, c}) => {
+    const colorGlass = (x.params?.color_glass) || 'Trong';
+    const installPos = (x.params?.install_condition || 'Tiêu chuẩn')
+                     + (x.params?.install_height ? ` · cao ${x.params.install_height}m` : '');
+
+    c.rows.filter(r => r[8] === 'VL_KINH').forEach(r => {
+      const widthMm = r[2];
+      const heightMm = r[3];
+      const qtyPerUnit = r[4];
+      const areaPerUnit = r[6]; // m² cho 1 sản phẩm
+      const unitPrice = r[7];
+      const totalPieces = qtyPerUnit * x.qty;
+      const areaTotal = areaPerUnit * x.qty;
+      const amountTotal = areaTotal * unitPrice;
+
+      rows.push({
+        productCode: x.code,
+        customerCode: x.customerCode || '',
+        materialCode: r[0],
+        name: r[1],
+        widthMm,
+        heightMm,
+        qty: totalPieces,
+        color: colorGlass,
+        area: areaTotal,
+        unitPrice,
+        amount: amountTotal,
+        supplier: r[9] || '—',
+        installPos
+      });
+
+      totalArea += areaTotal;
+      totalAmount += amountTotal;
+    });
+  });
+
+  if(!rows.length) return '<div class="empty">Không có vật tư kính trong báo giá</div>';
+
+  return `
+    <div class="stat-row">
+      <div class="stat-box"><span>Số dòng kính</span><b>${rows.length}</b></div>
+      <div class="stat-box"><span>Tổng số tấm</span><b>${rows.reduce((s,r) => s+r.qty, 0)}</b></div>
+      <div class="stat-box"><span>Tổng diện tích</span><b>${totalArea.toFixed(2)} m²</b></div>
+      <div class="stat-box"><span>Tổng thành tiền</span><b>${money(totalAmount)}</b></div>
+    </div>
+    <p style="font-size:11px;color:#687178;margin:0 0 12px">
+      ⓘ <b>Danh sách cắt kính</b>: mỗi dòng là một tấm kính cần cắt cho một sản phẩm — <b>không gom tổng</b> giữa các sản phẩm.
+    </p>
+    <div class="tablewrap">
+      <table class="report-table" style="min-width:1200px">
+        <thead>
+          <tr>
+            <th>STT</th>
+            <th>Mã SP</th>
+            <th>Mã KH</th>
+            <th>Ảnh</th><th>Mã vật tư</th>
+            <th style="text-align:left">Diễn giải</th>
+            <th>Rộng (mm)</th>
+            <th>Cao (mm)</th>
+            <th>SL</th>
+            <th>Màu kính</th>
+            <th>Diện tích (m²)</th>
+            <th>Đơn giá</th>
+            <th>Thành tiền</th>
+            <th>Nơi cấp</th>
+            <th>Vị trí lắp</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((r,i) => `<tr>
+            <td>${i+1}</td>
+            <td>${escapeHtml(r.productCode)}</td>
+            <td>${escapeHtml(r.customerCode || '—')}</td>
+            <td>${matImg(r.materialCode,'VL_KINH')}</td>
+            <td>${escapeHtml(r.materialCode)}</td>
+            <td style="text-align:left">${escapeHtml(r.name)}</td>
+            <td>${num(r.widthMm)}</td>
+            <td>${num(r.heightMm)}</td>
+            <td>${r.qty}</td>
+            <td>${escapeHtml(r.color)}</td>
+            <td>${r.area.toFixed(3)}</td>
+            <td>${num(r.unitPrice)}</td>
+            <td><b>${money(r.amount)}</b></td>
+            <td>${escapeHtml(r.supplier)}</td>
+            <td>${escapeHtml(r.installPos)}</td>
+          </tr>`).join('')}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th colspan="9">TỔNG CỘNG</th>
+            <th>${totalArea.toFixed(3)}</th>
+            <th></th>
+            <th>${money(totalAmount)}</th>
+            <th colspan="2"></th>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  `;
+}
+
+/* --- NEW: Tổng hợp PHỤ KIỆN + VTP (gom theo mã vật tư) --- */
+function reportHardware(totals){
+  const map = new Map();
+
+  totals.forEach(({x, c}) => {
+    c.rows.filter(r => r[8] === 'VL_PK' || r[8] === 'VL_VTP').forEach(r => {
+      const key = r[0];
+      const existing = map.get(key) || {
+        code: r[0],
+        name: r[1],
+        group: r[8] === 'VL_PK' ? 'Phụ kiện' : 'Vật tư phụ',
+        uom: 'bộ',
+        qty: 0,
+        unitPrice: r[7],
+        amount: 0,
+        supplier: r[9] || '—',
+        usedIn: new Set()
+      };
+
+      const qty = r[4] * x.qty;
+      existing.qty += qty;
+      existing.amount += qty * r[7];
+      existing.usedIn.add(x.code);
+
+      map.set(key, existing);
+    });
+  });
+
+  const rows = [...map.values()].sort((a,b) =>
+    a.group.localeCompare(b.group) || a.code.localeCompare(b.code));
+
+  if(!rows.length) return '<div class="empty">Không có phụ kiện / vật tư phụ trong báo giá</div>';
+
+  const totalAmount = rows.reduce((s,r) => s + r.amount, 0);
+  const pkCount = rows.filter(r => r.group === 'Phụ kiện').length;
+  const vtpCount = rows.filter(r => r.group === 'Vật tư phụ').length;
+
+  return `
+    <div class="stat-row">
+      <div class="stat-box"><span>Phụ kiện</span><b>${pkCount} mã</b></div>
+      <div class="stat-box"><span>Vật tư phụ</span><b>${vtpCount} mã</b></div>
+      <div class="stat-box"><span>Tổng số lượng</span><b>${rows.reduce((s,r) => s+r.qty, 0)} bộ</b></div>
+      <div class="stat-box"><span>Tổng thành tiền</span><b>${money(totalAmount)}</b></div>
+    </div>
+    <p style="font-size:11px;color:#687178;margin:0 0 12px">
+      ⓘ <b>Gom theo mã vật tư</b> — tổng nhu cầu phụ kiện & vật tư phụ trên toàn bộ báo giá, phục vụ mua hàng.
+    </p>
+    <div class="tablewrap">
+      <table class="report-table" style="min-width:1000px">
+        <thead>
+          <tr>
+            <th>STT</th>
+            <th>Ảnh</th><th>Mã vật tư</th>
+            <th style="text-align:left">Tên vật tư</th>
+            <th>Nhóm</th>
+            <th>ĐVT</th>
+            <th>Tổng SL</th>
+            <th>Đơn giá</th>
+            <th>Thành tiền</th>
+            <th>Nơi cấp</th>
+            <th style="text-align:left">Sử dụng cho SP</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((r,i) => `<tr>
+            <td>${i+1}</td>
+            <td>${matImg(r.code,r.group==='Phụ kiện'?'VL_PK':'VL_VTP')}</td>
+            <td>${escapeHtml(r.code)}</td>
+            <td style="text-align:left">${escapeHtml(r.name)}</td>
+            <td><span class="pill ${r.group==='Phụ kiện'?'blue':''}">${escapeHtml(r.group)}</span></td>
+            <td>${escapeHtml(r.uom)}</td>
+            <td><b>${r.qty}</b></td>
+            <td>${num(r.unitPrice)}</td>
+            <td><b>${money(r.amount)}</b></td>
+            <td>${escapeHtml(r.supplier)}</td>
+            <td style="text-align:left;font-size:10px;color:#687178">${escapeHtml([...r.usedIn].join(', '))}</td>
+          </tr>`).join('')}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th colspan="8">TỔNG CỘNG</th>
+            <th>${money(totalAmount)}</th>
+            <th colspan="2"></th>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  `;
+}
+
+function openReport(type){
+  if(active()) syncActive();
+  const totals = items.map(x => ({x, c:calcModel(x)}));
+  let title = '', html = '';
+
+  if(type==='print'){
+    title = 'BẢN IN BÁO GIÁ KHÁCH HÀNG';
+    const customer = $('customer').value, project = $('project').value;
+    html = `<div class="print-sheet">
+      <div style="display:flex;justify-content:space-between;border-bottom:2px solid #1a6db8;padding-bottom:12px">
+        <div>
+          <h2 style="margin:0;color:#1a6db8">ALUMGLASS</h2>
+          <small style="color:#687178;letter-spacing:1px">GIẢI PHÁP CỬA NHÔM &amp; KÍNH</small>
+        </div>
+        <div style="text-align:right">
+          <h2 style="margin:0;color:#1a6db8">BÁO GIÁ</h2>
+          <b style="font-size:14px">${window.quoteNo||'QTN-DRAFT'}</b>
+          <div style="font-size:11px;color:#687178;margin-top:2px">${$('quoteDate').value}</div>
+        </div>
+      </div>
+      <p><b>Kính gửi:</b> ${escapeHtml(customer)}<br><b>Công trình:</b> ${escapeHtml(project)}<br><b>Địa chỉ:</b> ${escapeHtml($('address').value)}</p>
+      <table class="report-table">
+        <thead><tr><th>STT</th><th>Ảnh</th><th>Mã SP KH</th><th>Mã SP</th><th>Diễn giải</th><th>Kích thước</th><th>SL</th><th>ĐVT</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead>
+        <tbody>${totals.map((r,i) => `<tr>
+          <td>${i+1}</td><td><img class="thumb lg" src="${productImage(r.x)}" alt=""></td><td>${escapeHtml(r.x.customerCode||'')}</td><td>${escapeHtml(r.x.code)}</td>
+          <td style="text-align:left">${escapeHtml(r.x.description||r.x.name)}</td>
+          <td>${r.x.w} × ${r.x.h}</td><td>${r.x.qty}</td><td>${escapeHtml(r.x.uom||'Bộ')}</td>
+          <td>${money(r.c.sell)}</td><td>${money(r.c.sell*r.x.qty)}</td>
+        </tr>`).join('')}</tbody>
+      </table>
+      <div style="margin:16px 0 0 auto;max-width:330px">${$('quoteSummary').innerHTML}</div>
+      <p style="margin-top:35px;text-align:right"><b>ĐẠI DIỆN ĐƠN VỊ BÁO GIÁ</b></p>
+    </div>`;
+  }
+  else if(type==='materials'){
+    title = 'TỔNG HỢP CHI TIẾT VẬT TƯ';
+    const groups=[['VL_NHOM','Nhôm','m'],['VL_KINH','Kính','m²'],['VL_PK','Phụ kiện','bộ'],['VL_VTP','Vật tư phụ (VTP)','bộ']];
+    const map=new Map();
+    totals.forEach(({x,c}) => c.rows.forEach(r => {
+      const o=map.get(r[0])||{code:r[0],name:r[1],group:r[8],qty:0,amount:0,unitPrice:Number(r[7])||0,usedIn:new Set()};
+      const q=(Number(r[6])||0)*x.qty;
+      o.qty+=q; o.amount+=q*(Number(r[7])||0); o.usedIn.add(x.code); map.set(r[0],o);
+    }));
+    const all=[...map.values()];
+    let grand=0;
+    const subs={};
+    const body=groups.map(([g,label,uom]) => {
+      const list=all.filter(r=>r.group===g).sort((a,b)=>a.code.localeCompare(b.code));
+      if(!list.length) return '';
+      const sub=list.reduce((a,r)=>a+r.amount,0); subs[g]=sub; grand+=sub;
+      return `<tr class="grp-row"><td colspan="9">${label} · ${list.length} mã vật tư</td></tr>`
+        + list.map((r,i)=>`<tr>
+            <td>${i+1}</td><td>${matImg(r.code,r.group)}</td><td>${escapeHtml(r.code)}</td>
+            <td style="text-align:left">${escapeHtml(r.name)}</td><td>${uom}</td>
+            <td>${r.qty.toFixed(r.group==='VL_PK'||r.group==='VL_VTP'?0:3)}</td>
+            <td>${num(r.unitPrice)}</td><td><b>${money(r.amount)}</b></td>
+            <td style="text-align:left">${escapeHtml([...r.usedIn].join(', '))}</td></tr>`).join('')
+        + `<tr class="sub-row"><td colspan="7">Cộng ${label}</td><td>${money(sub)}</td><td></td></tr>`;
+    }).join('');
+    html = `<div class="stat-row">${groups.map(([g,l])=>`<div class="stat-box"><span>${l}</span><b>${money(subs[g]||0)}</b></div>`).join('')}</div>
+      <p style="margin:0 0 12px"><b>Báo giá:</b> ${window.quoteNo||'QTN-DRAFT'} · Tổng hợp vật tư của ${items.length} sản phẩm, gom theo nhóm</p>
+      <div class="tablewrap"><table class="report-table" style="min-width:900px">
+        <thead><tr><th>STT</th><th>Ảnh</th><th>Mã vật tư</th><th style="text-align:left">Tên vật tư</th><th>ĐVT</th><th>Tổng nhu cầu</th><th>Đơn giá</th><th>Thành tiền</th><th style="text-align:left">Dùng cho SP</th></tr></thead>
+        <tbody>${body}</tbody>
+        <tfoot><tr><th colspan="7">TỔNG CỘNG</th><th>${money(grand)}</th><th></th></tr></tfoot>
+      </table></div>`;
+  }
+  else if(type==='cost'){
+    title = 'PHÂN TÍCH NHÓM CHI PHÍ THEO SẢN PHẨM';
+    const buckets = ['NVL','NC','Máy','Chi phí chung','Lợi nhuận','Tổng tiền'];
+    html = `<p style="margin:0 0 12px">Ma trận chi phí theo từng sản phẩm (dạng Pivot ngang). Số liệu dưới đây là minh họa theo mô hình tính giá hiện tại.</p>
+      <div class="tablewrap"><table class="report-table">
+        <thead><tr>
+          <th>Mã SP KH</th><th>Mã SP</th><th>Ảnh</th><th>Diễn giải / kích thước</th><th>SL</th>
+          ${buckets.map(b => `<th>${b}</th>`).join('')}
+        </tr></thead>
+        <tbody>${totals.map(({x,c}) => `<tr>
+          <td>${escapeHtml(x.customerCode||'—')}</td><td>${escapeHtml(x.code)}</td>
+          <td><img src="${productImage(x)}" style="width:52px;height:42px;object-fit:contain"></td>
+          <td style="text-align:left">${escapeHtml(x.description||x.name)}<br>${x.w} × ${x.h} mm</td>
+          <td>${x.qty}</td>
+          <td>${money(c.material*x.qty)}</td>
+          <td>${money(c.labor*x.qty)}</td>
+          <td>${money(c.overhead*.35*x.qty)}</td>
+          <td>${money(c.overhead*.65*x.qty)}</td>
+          <td>${money(c.profit*x.qty)}</td>
+          <td><b>${money(c.sell*x.qty)}</b></td>
+        </tr>`).join('')}</tbody>
+        <tfoot><tr>
+          <th colspan="5">TỔNG CỘNG</th>
+          ${['material','labor'].map(k => `<th>${money(totals.reduce((s,r) => s + r.c[k]*r.x.qty, 0))}</th>`).join('')}
+          <th>${money(totals.reduce((s,r) => s + r.c.overhead*.35*r.x.qty, 0))}</th>
+          <th>${money(totals.reduce((s,r) => s + r.c.overhead*.65*r.x.qty, 0))}</th>
+          <th>${money(totals.reduce((s,r) => s + r.c.profit*r.x.qty, 0))}</th>
+          <th>${money(totals.reduce((s,r) => s + r.c.sell*r.x.qty, 0))}</th>
+        </tr></tfoot>
+      </table></div>`;
+  }
+  else if(type==='aluminum'){
+    title = 'TỔNG HỢP NHÔM — DANH SÁCH CẮT 1D';
+    html = reportAluminum(totals);
+  }
+  else if(type==='glass'){
+    title = 'TỔNG HỢP KÍNH — DANH SÁCH CẮT';
+    html = reportGlass(totals);
+  }
+  else if(type==='hardware'){
+    title = 'TỔNG HỢP PHỤ KIỆN + VẬT TƯ PHỤ';
+    html = reportHardware(totals);
+  }
+
+  openModal(title, html,
+    `<button class="btn" onclick="closeModal()">Đóng</button>
+     <button class="btn primary" onclick="printModal()">⎙ In / Xuất PDF</button>`);
+}
+
+function printModal(){
+  const content = $('modalBody').innerHTML;
+  const w = window.open('', '_blank');
+  w.document.write(`<html><head><title>${$('modalTitle').textContent}</title>
+    <style>
+      body{font:12px Arial;padding:25px;color:#1f272e}
+      table{width:100%;border-collapse:collapse}
+      th,td{border:1px solid #d1d8dd;padding:7px;font-size:10px}
+      th{background:#eef6fe;color:#1a6db8}img.thumb{width:44px;height:38px;object-fit:contain}img.thumb.lg{width:64px;height:54px}.grp-row td{background:#eef6fe;font-weight:700;text-align:left}.sub-row td{background:#f8f9fa;font-weight:700}
+      h2{font-size:17px;color:#1a6db8}
+      .stat-row{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+      .stat-box{flex:1;min-width:140px;padding:10px 12px;background:#f8f9fa;
+        border:1px solid #e2e6e9;border-radius:6px}
+      .stat-box span{display:block;font-size:9px;color:#687178;
+        text-transform:uppercase;font-weight:700}
+      .stat-box b{display:block;font-size:16px;font-weight:800;color:#1f272e;margin-top:3px}
+    </style>
+  </head><body><h2>${$('modalTitle').textContent}</h2>${content}</body></html>`);
+  w.document.close();
+  w.focus();
+  w.print();
+}
+
+function copyActivePrice(){
+  navigator.clipboard?.writeText(String(Math.round(active().price)));
+  toast('Đã sao chép đơn giá');
+}
+
+function resetAll(){
+  init();
+  toast('Đã khôi phục dữ liệu mẫu');
+}
+
+function toast(s){
+  const t = $('toast');
+  t.textContent = s;
+  t.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+}
+
+document.querySelectorAll('#bomVersion,#brand,#bomSet,#accessorySet,#profile,#costTemplate,#productType,#vat')
+  .forEach(el => el.addEventListener('change', paramChanged));
+
+init();
+makeCollapsible();
+document.querySelectorAll('details.expand').forEach(d=>d.addEventListener('toggle',syncToggleBtn));
+syncToggleBtn();
+</script>
+</body>
+</html>

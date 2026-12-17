@@ -83,7 +83,11 @@ app_include_js = [
     # v1.0.6 (2026-12-15f): BOMDialog («Kết quả tính giá») cũng chỉ nhắc nhẹ khi
     # thiếu lựa chọn phụ kiện; giữ cảnh báo cho lỗi cấu hình/«Tính giá» toàn bộ;
     # fallback nhận vùng phụ kiện theo nhãn «Loại khóa».
-    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.6",
+    # v1.0.7 (2026-12-17): gỡ ô «Bộ cấu hình» (AL Bom Set đã gộp vào AL BOM)
+    # khỏi dialog Tham số BOM — bump để trình duyệt nạp asset mới.
+    # v1.0.8 (2026-12-17b): sửa câu banner «kết quả chưa áp dụng» ở chế độ
+    # Pricing Center (không còn chèn thêm dòng trùng).
+    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.8",
     # Đèn báo mã cũ: so dấu build của quotation.js với bản mong đợi — trình
     # duyệt còn cache doctype_js cũ thì báo người dùng (xem tệp + docs/ops).
     # v0.0.7 (2026-11-25c): dấu build mong đợi đổi theo quotation.js.
@@ -96,7 +100,9 @@ app_include_js = [
     # kiện, câu lỗi quyền/cấu hình, cache biến có lựa chọn).
     # v0.0.13 (2026-12-15e): dấu build mới theo quotation_dialog_core v1.0.5.
     # v0.0.14 (2026-12-15f): dấu build mới theo quotation_dialog_core v1.0.6.
-    "/assets/alumglass/js/build_beacon.js?v=0.0.14",
+    # v0.0.15 (2026-12-17): dấu build mới theo quotation_dialog_core v1.0.7.
+    # v0.0.16 (2026-12-17b): dấu build mới theo quotation_dialog_core v1.0.8.
+    "/assets/alumglass/js/build_beacon.js?v=0.0.16",
 ]
 app_include_css = [
     "/assets/alumglass/css/formula_fix.css?v=1.0.0",

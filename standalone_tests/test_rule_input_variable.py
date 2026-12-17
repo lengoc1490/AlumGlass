@@ -575,9 +575,9 @@ def test_parse_lookup_rule_calls_dem_tham_so_dung():
 
 
 def _bom_set(items):
-    from alumglass.al_bom_engine.doctype.al_bom_set.al_bom_set import ALBomSet
+    from alumglass.al_bom_engine.doctype.al_bom.al_bom import ALBOM
 
-    doc = ALBomSet()
+    doc = ALBOM()
     doc._data = {"name": "BOM-THU"}
     doc.items = list(items)
     return doc

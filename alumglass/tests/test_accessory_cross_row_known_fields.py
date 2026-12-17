@@ -318,6 +318,20 @@ class TestAccessoryCrossRowFields(unittest.TestCase):
             "items.x.khong_ton_tai * 2", names, allow_cross_row=True)
         self.assertTrue(errs, "Field lạ phải bị chặn — bản vá nới quá tay")
 
+    def test_check_formula_fields_dung_nhan_nguoi_doc(self):
+        """Truyền `field_labels` ⇒ câu lỗi hiện nhãn tiếng Việt, ⛔ tên ô thô."""
+        if not self._ctx.real_validate:
+            self.skipTest("Không có formula_builder — bỏ qua kiểm validator thật")
+        errs = self.fv.check_formula_fields(
+            {"qty_formula": "bien_chua_khai + 1"},
+            ("qty_formula",), set(),
+            field_labels={"qty_formula": "Công thức số lượng"})
+        self.assertTrue(errs)
+        message = "; ".join(errs)
+        self.assertIn("Công thức số lượng", message)
+        self.assertNotIn("qty_formula", message,
+                         "câu lỗi còn phơi tên ô thô: %s" % message)
+
     def test_validate_passes_superset_to_build_known_names(self):
         """`_validate_item_formulas` truyền superset cho build_known_names."""
         captured = {}

@@ -1,7 +1,7 @@
 """Test THUẦN cho B8/Đ1 — API "Cấu hình sản phẩm" (chỉ đọc).
 
 Kiểm 4 điều bắt buộc của thiết kế:
-  1. Đủ dữ liệu ⇒ 7 khối `ok=True`, `link` đúng route Desk, nhãn ưu tiên TÊN.
+  1. Đủ dữ liệu ⇒ 6 khối `ok=True`, `link` đúng route Desk, nhãn ưu tiên TÊN.
   2. Một khối thiếu bản ghi ⇒ CHỈ khối đó `ok=False` + câu tiếng Việt; khối
      khác còn nguyên.
   3. Một khối ném exception ⇒ không ném ra ngoài, khối khác còn nguyên.
@@ -119,19 +119,13 @@ def _full_records():
 				"bom_name": "Cửa đi 2 cánh",
 				"bom_code": "BOM-1",
 				"is_active": 1,
-				"bom_set": "SET-1",
-				"pk_set": "ACC-1",
-				"default_cost_template": "CT-1",
-			},
-		},
-		"AL Bom Set": {
-			"SET-1": {
-				"name": "SET-1",
-				"set_name": "Bộ BOM cửa đi",
-				"set_code": "SET-1",
-				"default_accessory_set": "ACC-1",
+				"product_type": "DOOR",
+				"brand": "XINGFA",
+				"profile_system": "PS-1",
 				"variable_set": "VAR-1",
 				"variable_profile": "PROF-1",
+				"default_accessory_set": "ACC-1",
+				"default_cost_template": "CT-1",
 				"items": [
 					{"item_rule": "RULE-1"},
 					{"item_rule": "RULE-2"},
@@ -223,10 +217,15 @@ class _Base(unittest.TestCase):
 
 
 class TestFullConfig(_Base):
-	def test_du_7_khoi_va_deu_ok(self):
+	def test_du_6_khoi_va_deu_ok(self):
 		result, _ = self.run_api()
 		self.assertTrue(result["ok"])
-		self.assertEqual(len(result["blocks"]), 7)
+		self.assertEqual(len(result["blocks"]), 6)
+		self.assertEqual(
+			[block["key"] for block in result["blocks"]],
+			["product", "accessory_set", "variable_set", "cost_template",
+			 "variable_profile", "rules"],
+		)
 		for block in result["blocks"]:
 			self.assertTrue(block["ok"], "%s phải ok" % block["key"])
 			self.assertEqual(block["error"], "", block["key"])
@@ -236,7 +235,6 @@ class TestFullConfig(_Base):
 		blocks = self.by_key(result)
 		expected = {
 			"product": "/app/al-bom/BOM-1",
-			"bom_set": "/app/al-bom-set/SET-1",
 			"accessory_set": "/app/al-accessory-set/ACC-1",
 			"variable_set": "/app/al-variable-set/VAR-1",
 			"cost_template": "/app/al-cost-template/CT-1",
@@ -249,15 +247,15 @@ class TestFullConfig(_Base):
 	def test_uu_tien_ten_kem_ma(self):
 		result, _ = self.run_api()
 		blocks = self.by_key(result)
-		self.assertEqual(blocks["bom_set"]["label"], "Bộ BOM cửa đi")
-		self.assertEqual(blocks["bom_set"]["code"], "SET-1")
+		self.assertEqual(blocks["product"]["label"], "Cửa đi 2 cánh")
+		self.assertEqual(blocks["product"]["code"], "BOM-1")
 		self.assertEqual(blocks["cost_template"]["label"], "Mẫu giá cửa đi")
 		self.assertEqual(blocks["variable_profile"]["label"], "Hồ sơ cửa đi")
 
 	def test_detail_dem_dong(self):
 		result, _ = self.run_api()
 		blocks = self.by_key(result)
-		self.assertEqual(blocks["bom_set"]["detail"], "3 dòng vật tư")
+		self.assertEqual(blocks["product"]["detail"], "3 dòng vật tư")
 		self.assertEqual(blocks["variable_set"]["detail"], "2 biến")
 		self.assertEqual(blocks["variable_profile"]["detail"], "2 quy tắc lọc")
 
@@ -275,7 +273,7 @@ class TestFullConfig(_Base):
 
 	def test_khong_co_quy_tac_la_trang_thai_hop_le(self):
 		records = _full_records()
-		records["AL Bom Set"]["SET-1"]["items"] = [{"item_rule": ""}]
+		records["AL BOM"]["BOM-1"]["items"] = [{"item_rule": ""}]
 		result, _ = self.run_api(records=records)
 		rules = self.by_key(result)["rules"]
 		self.assertTrue(rules["ok"], "không dùng quy tắc KHÔNG phải lỗi")
@@ -290,11 +288,11 @@ class TestFullConfig(_Base):
 
 	def test_thieu_ten_thi_dung_ma(self):
 		records = _full_records()
-		records["AL Bom Set"]["SET-1"]["set_name"] = ""
+		records["AL BOM"]["BOM-1"]["bom_name"] = ""
 		result, _ = self.run_api(records=records)
-		block = self.by_key(result)["bom_set"]
-		self.assertEqual(block["label"], "SET-1")
-		self.assertEqual(block["code"], "SET-1")
+		block = self.by_key(result)["product"]
+		self.assertEqual(block["label"], "BOM-1")
+		self.assertEqual(block["code"], "BOM-1")
 
 	def test_api_duoc_whitelist(self):
 		self.run_api()
@@ -310,7 +308,7 @@ class TestBlockIsolation(_Base):
 		self.assertFalse(blocks["cost_template"]["ok"])
 		self.assertIn("mẫu tính giá", blocks["cost_template"]["error"])
 		self.assertIn("xoá", blocks["cost_template"]["error"])
-		for key in ("product", "bom_set", "accessory_set", "variable_set", "variable_profile", "rules"):
+		for key in ("product", "accessory_set", "variable_set", "variable_profile", "rules"):
 			self.assertTrue(blocks[key]["ok"], key)
 		# Trang vẫn coi sản phẩm đọc được.
 		self.assertTrue(result["ok"])
@@ -324,7 +322,7 @@ class TestBlockIsolation(_Base):
 		result = module.get_product_config(docname="BOM-1")
 		blocks = self.by_key(result)
 		self.assertFalse(blocks["variable_profile"]["ok"])
-		for key in ("product", "bom_set", "accessory_set", "variable_set", "cost_template", "rules"):
+		for key in ("product", "accessory_set", "variable_set", "cost_template", "rules"):
 			self.assertTrue(blocks[key]["ok"], key)
 		self.assertTrue(state["logs"], "lỗi phải được ghi log ở server")
 
@@ -339,8 +337,7 @@ class TestBlockIsolation(_Base):
 	def test_khoi_chua_gan_la_trang_thai_rieng(self):
 		"""Chưa gắn ⛔ phải giống "không đọc được": có việc phải làm, không phải sự cố."""
 		records = _full_records()
-		records["AL BOM"]["BOM-1"].pop("pk_set")
-		records["AL Bom Set"]["SET-1"].pop("default_accessory_set")
+		records["AL BOM"]["BOM-1"].pop("default_accessory_set")
 		result, _ = self.run_api(records=records)
 		block = self.by_key(result)["accessory_set"]
 		self.assertEqual(block["state"], "empty")
@@ -366,11 +363,12 @@ class TestBlockIsolation(_Base):
 		self.assertIn("ngừng dùng", block["detail"])
 
 	def test_khong_co_quyen_chi_hong_khoi_do(self):
-		result, _ = self.run_api(allowed={"AL Bom Set": False})
+		result, _ = self.run_api(allowed={"AL Accessory Set": False})
 		blocks = self.by_key(result)
-		self.assertFalse(blocks["bom_set"]["ok"])
-		self.assertIn("quyền", blocks["bom_set"]["error"])
-		self.assertTrue(blocks["accessory_set"]["ok"])
+		self.assertTrue(blocks["product"]["ok"])
+		self.assertFalse(blocks["accessory_set"]["ok"])
+		self.assertIn("quyền", blocks["accessory_set"]["error"])
+		self.assertTrue(blocks["variable_set"]["ok"])
 
 	def test_khong_doc_duoc_san_pham_thi_noi_ro_phu_thuoc(self):
 		result, _ = self.run_api(docname="BOM-MAT")
@@ -379,7 +377,7 @@ class TestBlockIsolation(_Base):
 		self.assertFalse(blocks["product"]["ok"])
 		for key, block in blocks.items():
 			self.assertFalse(block["ok"], key)
-		self.assertIn("không đọc được sản phẩm", blocks["bom_set"]["error"])
+		self.assertIn("không đọc được sản phẩm", blocks["accessory_set"]["error"])
 
 	def test_doctype_khac_bi_chan(self):
 		state = _build_state(_full_records())

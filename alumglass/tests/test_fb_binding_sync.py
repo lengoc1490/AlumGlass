@@ -3,7 +3,7 @@
 Bốn điều phải giữ:
   1. Kế hoạch đúng: hằng số số → binding `constant` toàn cục; biến hệ có nguồn
      `AL Product Type` (field nguồn còn tồn tại) → binding `linked_doctype_field`
-     ở phạm vi `AL Bom Set`.
+     ở phạm vi `AL BOM`.
   2. ⛔ seed bừa: hằng số không phải kiểu số, biến hệ có nguồn lạ, biến thiếu
      `source_field`, biến offset của `AL Profile System` (nguồn là bảng con
      `system_variables`, `source_field` rỗng) hoặc trỏ field nguồn đã bỏ ⇒
@@ -176,7 +176,7 @@ class TestPlan(unittest.TestCase):
 
         nc = by_name["NC_SX_PCT"]
         self.assertEqual(nc["source_type"], "linked_doctype_field")
-        self.assertEqual(nc["applies_to_doctype"], "AL Bom Set")
+        self.assertEqual(nc["applies_to_doctype"], "AL BOM")
         self.assertEqual(nc["source_config"], {
             "link_field": "product_type",
             "target_doctype": "AL Product Type",
@@ -241,7 +241,7 @@ class TestSync(unittest.TestCase):
 
     def test_mot_binding_loi_khong_chan_cai_khac(self):
         state = _state()
-        state["raise_on"] = {("NC_SX_PCT", "AL Bom Set", 0)}
+        state["raise_on"] = {("NC_SX_PCT", "AL BOM", 0)}
         mod, saved = _load(state)
         try:
             result = mod.sync(dry_run=False)

@@ -2,7 +2,7 @@
 """Validate công thức DÙNG CHUNG cho mọi doctype có field Formula Builder
 (Small Text). Trước bản vá này, AL Cost Template validate CÔNG THỨC RIÊNG
 (viết tay trong al_cost_template.py) — module này tách ra để tái dùng cho
-AL Bom Set/AL Bom Item, AL Accessory Set/Item, AL Alert Config, v.v. mà
+AL BOM/AL Bom Item, AL Accessory Set/Item, AL Alert Config, v.v. mà
 KHÔNG copy lại logic.
 
 ⚠ Cross-row `items.slug.field`: FormulaValidator (formula_builder/formula_utils/
@@ -61,7 +61,7 @@ def build_known_names(doctype, docname, cross_row_slugs=None, cross_row_fields=N
       Bucket, System/User Var, Formula Global Var, Row Literals, FVB binding...
       (KHÔNG hardcode biến nào, xem alumglass/api/__init__.py).
     - cross_row_slugs / cross_row_fields (optional): nếu doctype có
-      cross-row reference kiểu `items.slug.field` (vd AL Bom Set, AL Accessory
+      cross-row reference kiểu `items.slug.field` (vd AL BOM, AL Accessory
       Set), truyền vào để bổ sung {slug}__{field} — CHÍNH XÁC namespace FLAT
       mà FormulaEngineCore dùng lúc chạy thật. Không truyền = doctype không
       có cross-row (vd AL Cost Template, AL Alert Config).
@@ -316,12 +316,18 @@ def check_formula(formula, known_names, label="", allow_cross_row=False,
 
 
 def check_formula_fields(row_or_doc, fields, known_names, allow_cross_row=False,
-                          extra_known_names=None):
-    """Validate nhiều field công thức trên CÙNG 1 row/doc. Trả list[str] lỗi."""
+                          extra_known_names=None, field_labels=None):
+    """Validate nhiều field công thức trên CÙNG 1 row/doc. Trả list[str] lỗi.
+
+    ``field_labels`` (tùy chọn) = ``{fieldname: nhãn người đọc}`` để câu lỗi
+    không phơi tên ô kỹ thuật; thiếu mapping thì giữ tên ô như cũ.
+    """
+    labels = field_labels or {}
     errors = []
     for fn in fields:
         formula = row_or_doc.get(fn)
-        errs = check_formula(formula, known_names, label=fn,
+        errs = check_formula(formula, known_names,
+                              label=labels.get(fn, fn),
                               allow_cross_row=allow_cross_row,
                               extra_known_names=extra_known_names)
         errors.extend(errs)

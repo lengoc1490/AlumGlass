@@ -35,19 +35,19 @@ Ký hiệu:
 ```bash
 # Profile đang áp cho bản ghi (null = chưa gán)
 bench --site <dev> execute alumglass.api.variable_catalog.get_variable_profile \
-  --kwargs '{"doctype": "AL Bom Set", "docname": "<tên>"}'
+  --kwargs '{"doctype": "AL BOM", "docname": "<tên>"}'
 
 # Danh mục thật + thống kê lọc
 bench --site <dev> execute alumglass.api.variable_catalog.get_variable_catalog \
-  --kwargs '{"doctype": "AL Bom Set", "docname": "<tên>", "child_table": "items", "row_index": 0, "fieldname": "qty"}'
+  --kwargs '{"doctype": "AL BOM", "docname": "<tên>", "child_table": "items", "row_index": 0, "fieldname": "qty"}'
 
 # Vì sao một biến hiện / không hiện
 bench --site <dev> execute alumglass.api.variable_catalog.explain_variable \
-  --kwargs '{"variable_name": "TONG_M2", "doctype": "AL Bom Set", "docname": "<tên>"}'
+  --kwargs '{"variable_name": "TONG_M2", "doctype": "AL BOM", "docname": "<tên>"}'
 
 # Registry field công thức
 bench --site <dev> execute alumglass.api.formula_registry.get_formula_fields \
-  --kwargs '{"doctype": "AL Bom Set"}'
+  --kwargs '{"doctype": "AL BOM"}'
 
 # Danh sách row literal engine thật sự inject
 bench --site <dev> execute alumglass.api.variable_catalog.get_row_literal_names
@@ -119,7 +119,7 @@ bench --site <dev> execute alumglass.api.variable_catalog.get_row_literal_names
 | **Nguyên nhân** | (a) `variable_profile` gán trên **bảng con** thay vì bản ghi mẹ; (b) profile `is_active=0`; (c) client đang dùng **cache 5 phút** của bản ghi (xem 2.5); (d) đang mở form **tạo mới** nên `docname` trống và field Link chưa lưu; (e) JS cũ chưa build lại (hooks đã bump `v=1.2.0`); (f) doctype không nằm trong 4 doctype có field `variable_profile` |
 | **Cách xử lý** | `[API]` `get_variable_profile` phải trả mã profile. Nếu đúng mà UI vẫn cũ ⇒ `bench build --app alumglass` rồi tải lại trang. Nếu vẫn cũ ⇒ `bench --site <dev> clear-cache` rồi F5. |
 
-> 4 doctype có field: `AL Bom Set`, `AL Cost Template`, `AL Accessory Set`,
+> 4 doctype có field: `AL BOM`, `AL Cost Template`, `AL Accessory Set`,
 > `AL Alert Config`. Các doctype khác **không** có field nên không gán được.
 >
 > ⚠️ Form **tạo mới** chưa có profile ⇒ chạy đường legacy: danh sách biến đầy đủ **và** gợi ý
@@ -149,11 +149,11 @@ bench --site <dev> execute alumglass.api.variable_catalog.get_row_literal_names
 
 | | |
 |---|---|
-| **Hiện tượng** | Không thấy menu `AL Variable Profile`; form `AL Bom Set` không có field **Variable Profile**; `get_formula_fields` trả `[]`; Settings không có dữ liệu; xem trước báo lỗi API |
+| **Hiện tượng** | Không thấy menu `AL Variable Profile`; form `AL BOM` không có field **Variable Profile**; `get_formula_fields` trả `[]`; Settings không có dữ liệu; xem trước báo lỗi API |
 | **Nguyên nhân** | 7 DocType mới + cột `variable_profile` + patch seed chỉ có sau migrate. Code có fallback (thiếu bảng ⇒ legacy / rỗng), nên triệu chứng là **im lặng**, không phải lỗi đỏ |
 | **Cách xử lý** | `bench --site <dev> migrate` → `bench build --app alumglass`. Kiểm **Patch Log**: phải có `alumglass.patches.v28_14.seed_variable_catalog` và `alumglass.patches.v28_14.seed_bom_profile`. Nếu patch đã ghi sổ nhưng không có dữ liệu, chạy lại (idempotent) lần lượt `…seed_variable_catalog.execute` và `…seed_bom_profile.execute`. Nếu patch báo lỗi "chưa có doctype 'AL Variable Profile'", kiểm `alumglass/patches.txt` — patch phải nằm ở khối `[post_model_sync]`. |
 
-> **Profile có mà `AL Bom Set` vẫn trống `variable_profile`** ⇒ chạy lại
+> **Profile có mà `AL BOM` vẫn trống `variable_profile`** ⇒ chạy lại
 > `bench --site <dev> execute alumglass.patches.v28_14.seed_bom_profile.execute`. Bước gán chạy
 > lại được kể cả khi profile đã tồn tại; nó chỉ gán bản ghi **đang trống**, ⛔ không đè lựa chọn
 > admin đã đặt.
@@ -167,7 +167,7 @@ bench --site <dev> execute alumglass.api.variable_catalog.get_row_literal_names
 | `AL Formula Field` | 11 dòng `is_active=1` |
 | `AL Variable Profile` | 3 profile mẫu (`P_COST_TEMPLATE_DEFAULT`, `P_ACCESSORY_DEFAULT`, `P_BOM_DEFAULT`) |
 | `AL Cost Template.variable_profile` | record cũ đã được gán nếu trước đó trống |
-| `AL Bom Set.variable_profile` | record cũ đã được gán `P_BOM_DEFAULT` nếu trước đó trống |
+| `AL BOM.variable_profile` | record cũ đã được gán `P_BOM_DEFAULT` nếu trước đó trống |
 
 ---
 
@@ -177,9 +177,9 @@ bench --site <dev> execute alumglass.api.variable_catalog.get_row_literal_names
 |---|---|
 | **Hiện tượng** | Công thức `items.<slug>.<field>` lưu được, validate PASS, nhưng tính ra 0/None |
 | **Nguyên nhân** | (a) field **không được engine inject** — điển hình là `qty_formula` trên `AL Accessory Set` (đây là **chuỗi công thức**, không phải giá trị); (b) slug không tồn tại trong bảng; (c) dùng `items[n].field` trong `rule_input_expr` — engine chỉ parse dạng slug ở đó; (d) field thuộc bảng con khác; (e) dòng đích chưa có giá trị tại thời điểm tính |
-| **Cách xử lý** | Đối chiếu danh sách field engine thật sự tạo `{slug}__{field}`. Với `AL Accessory Set`: `qty`, `unit_price`, `calc_pattern`, `total_qty`, `line_total` — ⛔ **không** `qty_formula`. Với `rule_input_expr`, xem cảnh báo cam khi lưu `AL Bom Set` (tính năng mới: cảnh báo slug/field sai, **không chặn**). `[API]` `get_variable_catalog` → `references` chỉ chứa field đã khai trong `cross_row.fields`. |
+| **Cách xử lý** | Đối chiếu danh sách field engine thật sự tạo `{slug}__{field}`. Với `AL Accessory Set`: `qty`, `unit_price`, `calc_pattern`, `total_qty`, `line_total` — ⛔ **không** `qty_formula`. Với `rule_input_expr`, xem cảnh báo cam khi lưu `AL BOM` (tính năng mới: cảnh báo slug/field sai, **không chặn**). `[API]` `get_variable_catalog` → `references` chỉ chứa field đã khai trong `cross_row.fields`. |
 
-> ⚠️ **Validate PASS ≠ runtime có giá trị.** Từ bản vá 2026-11-13, `AL Bom Set` nhận **superset**:
+> ⚠️ **Validate PASS ≠ runtime có giá trị.** Từ bản vá 2026-11-13, `AL BOM` nhận **superset**:
 > `FORMULA_FIELDS` (`width/height/qty/show_condition`) + `ENGINE_SYNTHETIC_FIELDS`
 > (`unit_qty/total_qty/line_total`) + row literal **đang bật** trong `AL Variable Settings`
 > (`unit_price`, `glass_thick`, `scrap_pct`, `calc_pattern`…). Đây chỉ là universe cho `known_names`
@@ -234,13 +234,13 @@ bench --site <dev> execute alumglass.api.variable_catalog.get_row_literal_names
 |---|---|
 | **Hiện tượng** | Thêm record nhưng field không thành editor công thức / không có autocomplete |
 | **Nguyên nhân** | (a) `is_active=0`; (b) `target_doctype` sai; (c) `child_table` ghi **tên doctype con** (`AL Bom Item`) thay vì **tên field bảng** (`items`); (d) `fieldname` không đúng field thật; (e) trùng bộ `(target_doctype, child_table, fieldname)` — controller chặn lưu; (f) chưa `bench build` nên trình duyệt còn JS cũ; (g) cache 60 giây; (h) form đang mở là form **dòng con** (`meta.istable`) nên bị bỏ qua; (i) field bị `depends_on` ẩn lúc patch |
-| **Cách xử lý** | `[API]` `get_formula_fields` với doctype tương ứng phải trả record. Không trả ⇒ kiểm (a)–(e) và migrate. Có trả mà UI không đổi ⇒ (f)(g), rồi F5. Với `AL Bom Set`, đổi **Item Selection Mode** sẽ kích hoạt patch lại `item_condition_formula` / `rule_input_expr`. |
+| **Cách xử lý** | `[API]` `get_formula_fields` với doctype tương ứng phải trả record. Không trả ⇒ kiểm (a)–(e) và migrate. Có trả mà UI không đổi ⇒ (f)(g), rồi F5. Với `AL BOM`, đổi **Item Selection Mode** sẽ kích hoạt patch lại `item_condition_formula` / `rule_input_expr`. |
 
 **Giá trị đúng của `child_table`:**
 
 | Field công thức nằm ở | `child_table` |
 |---|---|
-| Dòng `items` của `AL Bom Set` / `AL Accessory Set` / `AL Cost Template` | `items` |
+| Dòng `items` của `AL BOM` / `AL Accessory Set` / `AL Cost Template` | `items` |
 | Field cấp cha (`trigger_condition`, `calc_fn`, `formula_expr`) | để **trống** |
 
 > `target_doctype` là fieldname thật trong DB (nhãn trên form: **Bảng dữ liệu**). ⛔ Không đặt tên

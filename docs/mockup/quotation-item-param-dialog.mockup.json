@@ -358,13 +358,6 @@
           "collapsible": 1
         },
         {
-          "fieldname": "al_bom_set",
-          "fieldtype": "Link",
-          "label": "Bộ cấu hình (Bom Set)",
-          "options": "AL Bom Set",
-          "default": "Cửa đi 2 cánh mở quay + ô kính cố định"
-        },
-        {
           "fieldname": "al_profile_system",
           "fieldtype": "Link",
           "label": "Hệ profile",
@@ -965,13 +958,6 @@
           "collapsible": 1
         },
         {
-          "fieldname": "c_bom_set",
-          "fieldtype": "Link",
-          "label": "Bộ cấu hình (Bom Set)",
-          "options": "AL Bom Set",
-          "default": "Cửa đi 2 cánh mở quay + ô kính cố định"
-        },
-        {
           "fieldname": "c_profile_system",
           "fieldtype": "Link",
           "label": "Hệ profile",
@@ -1181,10 +1167,6 @@
       "XINGFA",
       "ALUMIL",
       "KINLONG"
-    ],
-    "AL Bom Set": [
-      "Cửa đi 2 cánh mở quay + ô kính cố định",
-      "Cửa sổ trượt 2 cánh"
     ],
     "AL Accessory Set": [
       "Bộ PK Cửa đi 2 cánh mở quay",

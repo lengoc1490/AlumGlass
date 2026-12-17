@@ -160,8 +160,8 @@ def _setup_validation():
             {"variable": "loai_tay_nam"},
         ],
     })
-    STUB.set_get_all("AL Bom Set", [
-        {"name": "BS-1", "set_code": "BS-1", "set_name": "Bộ BOM 1",
+    STUB.set_get_all("AL BOM", [
+        {"name": "BS-1", "bom_code": "BS-1", "bom_name": "Bộ BOM 1",
          "default_accessory_set": "ACC-TEST", "variable_set": "VS-TEST"},
     ])
     return STUB
@@ -308,8 +308,8 @@ def test_canh_bao_bo_va_bom_set_thieu_bo_bien_hoac_thieu_bien():
     # Bộ BOM đang gắn bộ này nhưng variable_set trống / thiếu biến.
     _setup_validation()
     MESSAGES.clear()
-    STUB.set_get_all("AL Bom Set", [
-        {"name": "BS-1", "set_code": "BS-1", "set_name": "Bộ BOM 1",
+    STUB.set_get_all("AL BOM", [
+        {"name": "BS-1", "bom_code": "BS-1", "bom_name": "Bộ BOM 1",
          "default_accessory_set": "ACC-TEST", "variable_set": ""},
     ])
     doc = _SetDoc([_row(1, "k1", "MSC28/II", "loai_khoa", "Khóa đơn điểm")])
@@ -533,8 +533,8 @@ class _PatchDoc(dict):
             return self.get("item_code")
         if doctype == "AL Accessory Set":
             return self.get("set_code")
-        if doctype == "AL Bom Set":
-            return self.get("set_code")
+        if doctype == "AL BOM":
+            return self.get("bom_code")
         if doctype == "AL Variable Set":
             return self.get("set_code")
         if doctype == "Item Price":
@@ -635,8 +635,8 @@ def _patch_store():
             "items": [{"variable": "W_mm", "sort_order": 10,
                        "default_value": "2400"}],
         }},
-        "AL Bom Set": {"BS-CDMQ-2C": {
-            "name": "BS-CDMQ-2C", "set_code": "BS-CDMQ-2C",
+        "AL BOM": {"BOM-CDMQ-2C": {
+            "name": "BOM-CDMQ-2C", "bom_code": "BOM-CDMQ-2C",
             "default_accessory_set": "ACC-CDMQ-2C",
             "variable_set": "VS-CDMQ",
         }},
@@ -687,14 +687,14 @@ def test_patch_tao_du_lieu_draho_va_idempotent():
     assert acc["variable_set"] == "VS-CDMQ"
     assert len(acc["items"]) == 14
     assert acc["items"][0]["selection_group"] == "loai_khoa"
-    assert store["AL Bom Set"]["BS-CDMQ-2C"]["default_accessory_set"] == (
+    assert store["AL BOM"]["BOM-CDMQ-2C"]["default_accessory_set"] == (
         "ACC-CDMQ-2C-DRAHO")
 
     second = _with_frappe(fake, draho.ensure_all)
     assert second["slugs"] == [] and second["variables"] == []
     assert second["variable_set_items"] == [] and second["items"] == []
     assert second["item_prices"] == [] and second["accessory_set"] is False
-    assert second["assigned_bom_set"] is False
+    assert second["assigned_bom"] is False
     assert len(store["AL Accessory Set"]) == 1
     assert len(store["Item"]) == 14
     assert len(store["Item Price"]) == 14
@@ -703,11 +703,11 @@ def test_patch_tao_du_lieu_draho_va_idempotent():
 
 def test_patch_khong_ghi_de_bo_phu_kien_tuy_chinh():
     store = _patch_store()
-    store["AL Bom Set"]["BS-CDMQ-2C"]["default_accessory_set"] = "ACC-TUY-CHINH"
+    store["AL BOM"]["BOM-CDMQ-2C"]["default_accessory_set"] = "ACC-TUY-CHINH"
     fake = _PatchFrappe(store)
     changed = _with_frappe(fake, draho.assign_default_accessory_set)
     assert changed is False
-    assert store["AL Bom Set"]["BS-CDMQ-2C"]["default_accessory_set"] == (
+    assert store["AL BOM"]["BOM-CDMQ-2C"]["default_accessory_set"] == (
         "ACC-TUY-CHINH")
 
 
@@ -759,7 +759,7 @@ def test_seed_tao_bien_select_va_bo_draho():
 
     acc = store["AL Accessory Set"]["ACC-CDMQ-2C-DRAHO"]
     assert len(acc["items"]) == 14, len(acc["items"])
-    assert store["AL Bom Set"]["BS-CDMQ-2C"]["default_accessory_set"] == (
+    assert store["AL BOM"]["BOM-CDMQ-2C"]["default_accessory_set"] == (
         "ACC-CDMQ-2C-DRAHO")
     prices = {rec["item_code"]: rec["price_list_rate"]
               for rec in store["Item Price"].values()}

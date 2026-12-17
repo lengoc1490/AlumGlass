@@ -12,7 +12,7 @@
 >
 > | | |
 > |---|---|
-> | App | `alumglass` — nhánh `main`, HEAD `566cdc2` (2026-11-12) **+ bản vá validate cross-row chưa commit** (2026-11-13: `al_bom_item.py`, `al_bom_set.py`, `al_accessory_set.py`) |
+> | App | `alumglass` — nhánh `main`, HEAD `566cdc2` (2026-11-12) **+ bản vá validate cross-row chưa commit** (2026-11-13: `al_bom_item.py`, `al_bom.py`, `al_accessory_set.py`) |
 > | Phạm vi | **Cách dùng** các tính năng v28_14: Variable Profile, Settings, Formula Field, xem trước, `explain_variable`, registry field động, biến chéo dòng |
 > | Đối tượng | BOM Manager / admin cấu hình; người lập công thức; DEV bảo trì |
 > | ⛔ Ngoài phạm vi | Cách engine tính ra tiền ([hướng dẫn tính giá](../huong-dan-tinh-gia-full-flow.md)) · shape API từng field ([api-reference.md](api-reference.md)) · luật chi tiết của từng rule ([huong-dan-setting-bien.md](huong-dan-setting-bien.md)) |
@@ -36,7 +36,7 @@
 
 1. Có **3 chỗ cấu hình mới**: `AL Variable Profile` (bộ lọc), `AL Variable Settings` (danh sách
    biến dùng chung / biến dòng), `AL Formula Field` (sổ đăng ký field công thức).
-2. Gán profile bằng field **Variable Profile** trên 4 doctype: `AL Bom Set`, `AL Cost Template`,
+2. Gán profile bằng field **Variable Profile** trên 4 doctype: `AL BOM`, `AL Cost Template`,
    `AL Accessory Set`, `AL Alert Config`. Để trống = chạy như trước v28_14.
 3. Triển khai cần **`bench migrate` + `bench build --app alumglass`** (mục 6). Chưa chạy trên
    site nào — đừng coi tài liệu là bằng chứng đã chạy.
@@ -100,7 +100,7 @@ Thay đổi so với bản trước: [CHANGELOG-v28_14.md](CHANGELOG-v28_14.md).
 
 ### 4.1 Gán profile cho một chứng từ
 
-- **Mở ở đâu:** form `AL Bom Set` / `AL Cost Template` / `AL Accessory Set` / `AL Alert Config`.
+- **Mở ở đâu:** form `AL BOM` / `AL Cost Template` / `AL Accessory Set` / `AL Alert Config`.
 - **Nhập gì:** field **Variable Profile** → chọn một `AL Variable Profile` đang bật.
 - **Kết quả mong đợi:** lần mở form kế tiếp, danh sách biến trong ô công thức của bản ghi đó đi
   theo profile. Để trống ⇒ đường cũ (đầy đủ các nhóm), không mất biến nào. Context được cache
@@ -113,7 +113,7 @@ Thay đổi so với bản trước: [CHANGELOG-v28_14.md](CHANGELOG-v28_14.md).
 > tới — đây là chủ ý, không phải lỗi.
 
 > **Profile mẫu cho Bom Set — `P_BOM_DEFAULT`** (patch `seed_bom_profile` tự tạo và gán cho
-> `AL Bom Set` đang trống): 6 rule / 5 tên nhóm — **Thông số hệ** · **Thông số nhập** (2 rule:
+> `AL BOM` đang trống): 6 rule / 5 tên nhóm — **Thông số hệ** · **Thông số nhập** (2 rule:
 > Variable Set `AUTO` và Common var) · **Hằng số** · **Binding** (`AUTO`) · **Dòng khác**
 > (`slug_reference items`) — và
 > 1 dòng **Cross Row** cho `items` với 12 field (`width`, `height`, `qty`, `unit_qty`,
@@ -186,7 +186,7 @@ Thay đổi so với bản trước: [CHANGELOG-v28_14.md](CHANGELOG-v28_14.md).
 
   | Cột | Nhập gì |
   |---|---|
-  | Bảng dữ liệu | Bảng dữ liệu chứa ô công thức, ví dụ `AL Bom Set` |
+  | Bảng dữ liệu | Bảng dữ liệu chứa ô công thức, ví dụ `AL BOM` |
   | Bảng con | Để trống nếu ô ở cấp cha; nhập `items` nếu ở dòng con |
   | Tên ô dữ liệu | Chọn từ danh sách ô hợp lệ (không gõ tay) |
   | Tuỳ chọn khung soạn công thức | Tích **Bật?** cho tuỳ chọn muốn dùng, nhập **Giá trị** nếu tuỳ chọn có tham số (ví dụ chiều cao `70px`) |
@@ -238,7 +238,7 @@ Thay đổi so với bản trước: [CHANGELOG-v28_14.md](CHANGELOG-v28_14.md).
 > `include_index_form` sinh thêm chỉ để tra theo thứ tự hàng: runtime `inputs["items"]` là dict
 > khoá theo slug và `_normalize_items_ref` không đổi được dạng chỉ số ⇒ gõ vào sẽ ra **0**.
 
-**Field nào hợp lệ khi lưu `AL Bom Set`?** Validate cross-row của Bom Set nhận **superset** gồm
+**Field nào hợp lệ khi lưu `AL BOM`?** Validate cross-row của Bom Set nhận **superset** gồm
 3 nguồn:
 
 | Nguồn | Field |
@@ -345,7 +345,7 @@ chắc: chạy tính giá và đọc `al_bom_result.lines[].trace`. Biến **kh�
 
 **Kết quả mong đợi:** gợi ý dạng `items.<slug>.qty` và `items[n].qty` (dạng chỉ số chỉ để tra —
 công thức phải dùng dạng slug), nhãn lấy theo `item_code`.
-Danh sách 5 field trên là **đúng** cho bộ phụ kiện — danh sách superset của `AL Bom Set` (mục 4.7)
+Danh sách 5 field trên là **đúng** cho bộ phụ kiện — danh sách superset của `AL BOM` (mục 4.7)
 ⛔ không áp cho bộ phụ kiện. Từ bản vá 2026-11-13, validate của `AL Accessory Set` nhận cả
 `unit_qty`, `total_qty`, `line_total` (engine sinh, không nằm trong meta) — trước đó Lưu bị chặn oan.
 **Dấu hiệu sai:**
@@ -405,7 +405,7 @@ bench --site <dev> clear-cache
 - `build` nạp JS mới — `hooks.py` đã bump `formula_setup.js` / `cost_template.js` lên `v=1.2.0`.
 - ⛔ Không chạy thử trên production. Backup site trước khi migrate.
 - **Trước khi migrate, chụp danh sách bản ghi đang trống `variable_profile`** của 4 doctype
-  (`AL Bom Set`, `AL Cost Template`, `AL Accessory Set`, `AL Alert Config`) — cần cho rollback
+  (`AL BOM`, `AL Cost Template`, `AL Accessory Set`, `AL Alert Config`) — cần cho rollback
   mục 6.3, vì patch gán bằng `update_modified=False` nên sau đó không dựa vào `modified` để tìm lại.
 
 ### 6.2 Kiểm sau migrate
@@ -417,7 +417,7 @@ bench --site <dev> clear-cache
 | `AL Variable Profile` | **3** profile mẫu: `P_COST_TEMPLATE_DEFAULT`, `P_ACCESSORY_DEFAULT`, `P_BOM_DEFAULT` |
 | Patch Log | Có `seed_variable_catalog` và `seed_bom_profile` |
 | `AL Cost Template` cũ | `variable_profile` đã gán nếu trước đó trống |
-| `AL Bom Set` cũ | `variable_profile` đã gán `P_BOM_DEFAULT` nếu trước đó trống |
+| `AL BOM` cũ | `variable_profile` đã gán `P_BOM_DEFAULT` nếu trước đó trống |
 | `AL Accessory Set` | `variable_profile` đã gán `P_ACCESSORY_DEFAULT` bởi `seed_variable_catalog` nếu trước đó trống |
 | Mở form, gõ thử | Autocomplete theo profile; form ⛔ không trắng |
 | Lưu công thức dùng biến **ngoài** profile | **Phải lưu được** — bị chặn là sai thiết kế |
@@ -430,7 +430,7 @@ bench --site <dev> execute alumglass.patches.v28_14.seed_bom_profile.execute
 ```
 
 > ⚠️ "Chạy lại vô hại" nghĩa là **không nhân đôi record**. Riêng `seed_bom_profile` **luôn** chạy
-> bước gán, nên bản ghi `AL Bom Set` đang trống — kể cả bản ghi anh vừa xoá trắng để rollback —
+> bước gán, nên bản ghi `AL BOM` đang trống — kể cả bản ghi anh vừa xoá trắng để rollback —
 > sẽ **được gán lại `P_BOM_DEFAULT`**.
 
 Chi tiết triển khai + xử lý patch: [CHANGELOG-v28_14.md](CHANGELOG-v28_14.md) mục 3.

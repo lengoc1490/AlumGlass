@@ -13,19 +13,19 @@ Patch này GENERALIZE việc seed theo data (DATA-DRIVEN), KHÔNG hardcode docty
 link nào:
     - Với MỌI System Variable (AL Variable Library is_system=1) có
       source_doctype + source_field:
-        + link_field = dò trên AL Bom Set bằng ĐÚNG hàm discovery mà engine
+        + link_field = dò trên AL BOM bằng ĐÚNG hàm discovery mà engine
           dùng (`system_variable_resolver.resolve_source_link_fields`) — vì
-          scope FB `_resolve_fb_context` đã là "AL Bom Set" (engine D3), và
-          1.3 legacy cũng resolve từ ĐÚNG doc AL Bom Set này → cùng nguồn
+          scope FB `_resolve_fb_context` đã là "AL BOM" (engine D3), và
+          1.3 legacy cũng resolve từ ĐÚNG doc AL BOM này → cùng nguồn
           ⇒ semantics đảm bảo == old 1.3.
         + Có link_field → seed FVB source_type="linked_doctype_field",
           source_config={"link_field", "target_doctype": source_doctype,
-          "target_field": source_field}, applies_to_doctype="AL Bom Set".
-        + KHÔNG có link_field trên AL Bom Set → KHÔNG seed — engine 1.3 vẫn
+          "target_field": source_field}, applies_to_doctype="AL BOM".
+        + KHÔNG có link_field trên AL BOM → KHÔNG seed — engine 1.3 vẫn
           resolve nếu chính doctype cấp context có link (backward-compat giữ
           nguyên). Ghi vào fallback set.
     - KHÔNG làm chain_link_lookup (nếu source_doctype là record khác cần nối
-      thêm chain từ AL Bom Set → KHÔNG đảm bảo semantics == 1.3 nếu 1.3
+      thêm chain từ AL BOM → KHÔNG đảm bảo semantics == 1.3 nếu 1.3
       không đi chain đó) → để engine fallback.
     - KHÔNG sửa patch v28_9 (đã chạy rồi — nếu chạy lại, _binding_exists
       chặn duplicate).
@@ -82,8 +82,8 @@ def _other_binding_exists(variable_name):
 
 def _insert(variable_name, variable_label, source_config, data_type,
             default_value, created, skipped, skip_reason=""):
-    """Insert 1 FVB (AL Bom Set scope) nếu chưa tồn tại (idempotent)."""
-    if _binding_exists(variable_name, "AL Bom Set", False):
+    """Insert 1 FVB (AL BOM scope) nếu chưa tồn tại (idempotent)."""
+    if _binding_exists(variable_name, "AL BOM", False):
         skipped["exists"] += 1
         return False
     if _other_binding_exists(variable_name):
@@ -100,7 +100,7 @@ def _insert(variable_name, variable_label, source_config, data_type,
             "source_config": frappe.as_json(source_config),
             "resolve_priority": 100,
             "batch_group": "",
-            "applies_to_doctype": "AL Bom Set",
+            "applies_to_doctype": "AL BOM",
             "applies_to_field": "",
             "data_type": data_type,
             "default_value": default_value if default_value is not None else "",
@@ -123,12 +123,12 @@ def execute():
     skipped = {"exists": 0, "no-link": 0, "other-binding": 0,
                "no-source": 0, "error": 0}
 
-    # Nguồn "link_field khả seed" — meta AL Bom Set (KHÔNG hardcode doctype).
-    # Scope engine resolve System Variable là AL Bom Set (engine D3) — chỉ seed
-    # var nào AL Bom Set có link trực tiếp, để FVB linked_doctype_field resolve
+    # Nguồn "link_field khả seed" — meta AL BOM (KHÔNG hardcode doctype).
+    # Scope engine resolve System Variable là AL BOM (engine D3) — chỉ seed
+    # var nào AL BOM có link trực tiếp, để FVB linked_doctype_field resolve
     # ĐÚNG nguồn mà 1.3 legacy resolve.
     try:
-        link_fields = resolve_source_link_fields("AL Bom Set")
+        link_fields = resolve_source_link_fields("AL BOM")
     except Exception:
         link_fields = {}
 
@@ -153,12 +153,12 @@ def execute():
             continue
         link_field = link_fields.get(source_doctype)
         if not link_field:
-            # Không có link trên AL Bom Set → FVB KHÔNG resolve được nguồn này
+            # Không có link trên AL BOM → FVB KHÔNG resolve được nguồn này
             # từ scope engine ⇒ KHÔNG seed (semantics == 1.3 không đảm bảo vì
             # 1.3 chỉ resolve qua link của doctype mà caller có; nếu doctype
             # khác có link thì engine tự dò). Giữ engine fallback.
             skipped["no-link"] += 1
-            fallback_list.append((var_name, "no AL Bom Set link to %s" % source_doctype))
+            fallback_list.append((var_name, "no AL BOM link to %s" % source_doctype))
             continue
         dtype = _DTYPE_MAP.get(sv.get("var_type") or "Float", "Float")
         source_config = {
@@ -176,7 +176,7 @@ def execute():
             skipped,
             "other-binding",
         ):
-            seeded_list.append((var_name, "%s.%s via AL Bom Set.%s"
+            seeded_list.append((var_name, "%s.%s via AL BOM.%s"
                                 % (source_doctype, source_field, link_field)))
 
     frappe.db.commit()
