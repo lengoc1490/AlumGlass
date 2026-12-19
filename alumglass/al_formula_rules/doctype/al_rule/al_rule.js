@@ -1277,11 +1277,35 @@
         }
         if (label) {
             if (description) html += "<br>";
-            html += __("Quy tắc này tra theo") + " <b>"
-                + frappe.utils.escape_html(label) + "</b>";
+            // Biến "tra theo" là bản ghi AL Variable Library ⇒ bấm được như
+            // link tới bản ghi của doctype (mở tab mới để không mất form).
+            var variable = String(doc.input_variable || "").trim();
+            var labelHtml = "<b>" + frappe.utils.escape_html(label) + "</b>";
+            if (variable) {
+                labelHtml = '<a class="al-rule-input-variable-link" '
+                    + 'href="' + frappe.utils.escape_html(_al_rule_variable_link(variable)) + '" '
+                    + 'target="_blank" rel="noopener" '
+                    + 'title="' + frappe.utils.escape_html(__("Mở biến trong Thư viện biến")) + '">'
+                    + labelHtml + "</a>";
+            }
+            html += __("Quy tắc này tra theo") + " " + labelHtml;
         }
         html += "</div>";
         frm.dashboard.set_headline(html);
+    }
+
+    /** URL form bản ghi biến trong AL Variable Library (autoname = var_name). */
+    function _al_rule_variable_link(variable) {
+        var code = String(variable || "").trim();
+        if (!code) return "";
+        if (typeof frappe !== "undefined" && frappe.router
+                && typeof frappe.router.slug === "function") {
+            try {
+                return "/app/" + frappe.router.slug("AL Variable Library")
+                    + "/" + encodeURIComponent(code);
+            } catch (e) { /* dùng đường dưới */ }
+        }
+        return "/app/al-variable-library/" + encodeURIComponent(code);
     }
 
     /**

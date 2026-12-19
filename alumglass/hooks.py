@@ -66,8 +66,12 @@ app_include_js = [
     # (get_formula_fields) + cost_template.js bỏ lọc `source` cũ — bump version
     # để trình duyệt nạp asset mới thay bản cache.
     # v1.3.0: filterSiblingItems (allowlist cross_row.fields).
-    "/assets/alumglass/js/formula_setup.js?v=1.3.0",
-    "/assets/alumglass/js/cost_template.js?v=1.2.0",
+    # v1.4.0 (2026-12-19): đăng ký resolver biến → bản ghi cho FormulaLinks
+    # (bấm biến trong công thức mở bản ghi; dùng chung `formula_builder_links.js`).
+    "/assets/alumglass/js/formula_setup.js?v=1.4.0",
+    # v1.3.0 (2026-12-19): truyền metadata nguồn + liên kết của biến cho
+    # FormulaLinks (cùng đợt resolver ở formula_setup.js v1.4.0).
+    "/assets/alumglass/js/cost_template.js?v=1.3.0",
     "/assets/alumglass/js/grid_placeholder.js?v=1.0.1",
     "/assets/alumglass/js/excel_io.js?v=1.0.2",
     # 2026-12-15: lõi dialog Tham số BOM dùng chung cho form Quotation và
@@ -87,7 +91,9 @@ app_include_js = [
     # khỏi dialog Tham số BOM — bump để trình duyệt nạp asset mới.
     # v1.0.8 (2026-12-17b): sửa câu banner «kết quả chưa áp dụng» ở chế độ
     # Pricing Center (không còn chèn thêm dòng trùng).
-    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.8",
+    # v1.0.9 (2026-12-19a): nút «Mở rộng tất cả» / «Thu gọn tất cả» cho mọi
+    # mục collapsible của dialog Tham số BOM + BOMDialog.
+    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.9",
     # Đèn báo mã cũ: so dấu build của quotation.js với bản mong đợi — trình
     # duyệt còn cache doctype_js cũ thì báo người dùng (xem tệp + docs/ops).
     # v0.0.7 (2026-11-25c): dấu build mong đợi đổi theo quotation.js.
@@ -102,7 +108,8 @@ app_include_js = [
     # v0.0.14 (2026-12-15f): dấu build mới theo quotation_dialog_core v1.0.6.
     # v0.0.15 (2026-12-17): dấu build mới theo quotation_dialog_core v1.0.7.
     # v0.0.16 (2026-12-17b): dấu build mới theo quotation_dialog_core v1.0.8.
-    "/assets/alumglass/js/build_beacon.js?v=0.0.16",
+    # v0.0.17 (2026-12-19a): dấu build mới theo quotation_dialog_core v1.0.9.
+    "/assets/alumglass/js/build_beacon.js?v=0.0.17",
 ]
 app_include_css = [
     "/assets/alumglass/css/formula_fix.css?v=1.0.0",

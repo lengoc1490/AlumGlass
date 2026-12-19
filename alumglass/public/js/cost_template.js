@@ -300,6 +300,14 @@ alumglass.CostTemplate = {
                 // _ContextBuilder patch trong formula_setup.js).
                 only_fields: v.only_fields || [],
                 hide_all: !!v.hide_all,
+                // Metadata nguồn + liên kết cho FormulaLinks (bấm biến mở
+                // bản ghi tương ứng trong editor công thức).
+                source_kind: v.source_kind || "",
+                source_ref: v.source_ref || "",
+                link: v.link || v.link_target || null,
+                provenance: v.provenance || "",
+                value_source: v.value_source || "",
+                description: v.description || "",
             })),
         });
     },

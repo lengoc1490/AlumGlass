@@ -29,7 +29,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-17b";
+alumglass.__build__ = "2026-12-19a";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 
@@ -83,6 +83,11 @@ alumglass.BOMDialog = class BOMDialog {
             onhide: () => this._on_hidden(),
         });
         this._dialog_open = true;
+        // Nút «Mở rộng tất cả» / «Thu gọn tất cả» ở đầu dialog cho các <details>
+        // của kết quả tính giá (MutationObserver tự bật khi kết quả đổ về).
+        if (typeof alumglass.attach_collapse_all_toggle === "function") {
+            alumglass.attach_collapse_all_toggle(this.dialog);
+        }
         // Chưa có kết quả ⇒ ⛔ cho bấm "Áp dụng vào dòng" (bấm mà ⛔ có gì để
         // ghi thì chỉ đóng cửa sổ im lặng). Bật lại khi kết quả về.
         this._update_apply_button();

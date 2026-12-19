@@ -329,7 +329,9 @@ test("serialize/normalize draft: nháp hỏng trả null, nháp thiếu trườn
 	const d = logic.normalize_draft(JSON.stringify({ bom: "BOM-1" }));
 	assert.strictEqual(d.bom, "BOM-1");
 	assert.strictEqual(d.qty, 1);
-	assert.strictEqual(d.vat_rate, 10);
+	// Thiếu thuế suất ⇒ để trống (null), ⛔ tự đoán 10%; thiếu số ngày ⇒ 0, ⛔ 30.
+	assert.strictEqual(d.vat_rate, null);
+	assert.strictEqual(d.validity_days, 0);
 	assert.deepStrictEqual(d.rows, []);
 	const roundtrip = logic.normalize_draft(logic.serialize_draft({
 		bom: "BOM-2", qty: 3, rows: [{ id: "r1" }], customer: "KH-2", vat_rate: 8,
@@ -804,9 +806,10 @@ test("F: nháp lưu/khôi phục giữ thông tin báo giá mở rộng và cờ
 	assert.strictEqual(draft.payment_terms, "50% ký");
 	assert.strictEqual(draft.active_id, "r2");
 	assert.strictEqual(draft.rows[0].stale, true);
-	// Nháp cũ thiếu trường mới vẫn mở được với mặc định an toàn
+	// Nháp cũ thiếu trường mới vẫn mở được; ⛔ tự điền 30 ngày hay 10% VAT.
 	const old = logic.normalize_draft(JSON.stringify({ bom: "BOM-1", rows: [] }));
-	assert.strictEqual(old.validity_days, 30);
+	assert.strictEqual(old.validity_days, 0);
+	assert.strictEqual(old.vat_rate, null);
 	assert.strictEqual(old.contact_person, "");
 	assert.strictEqual(old.active_id, "");
 });
@@ -939,6 +942,308 @@ test("F: row_from_apply dịch params_text khi hộp thoại gửi kèm danh sá
 	assert(row.params_text.indexOf("Bề mặt hoàn thiện: Sơn tĩnh điện") !== -1, row.params_text);
 	assert(row.params_text.indexOf("IMPORT") === -1 && row.params_text.indexOf("POWDER_COATED") === -1, row.params_text);
 	assert(row.params_text.indexOf("Hãng") === -1, row.params_text);
+});
+
+// Yêu cầu Owner 2026-12-19 — mục 7 (tự điền mặc định, tự tính khi đủ), mục 10
+// (bảng vật tư, sửa cột nhập tay), mục 1/3/4 (đầu báo giá) và mục 2/6 (tổng hợp).
+test("G: vars_with_config_defaults tự điền mặc định hệ nhôm + lựa chọn phụ kiện, không ghi đè người dùng", function () {
+	const meta = { variables: [
+		{ var_name: "offset_fixed", var_label: "Offset cố định", var_type: "Float", default_value: 12 },
+		{ var_name: "offset_do_ngang", var_label: "Offset đố ngang", var_type: "Float", default_value: 33 },
+		{ var_name: "aluminum_surface", var_label: "Bề mặt", var_type: "Select", select_options: "Anodized\nSơn tĩnh điện", is_required: 1 },
+		{ var_name: "Loai_khoa", var_label: "Loại khóa", var_type: "Select", select_options: "Khóa A\nKhóa B", is_required: 1 },
+	] };
+	const config = {
+		profile_system_variables: { offset_fixed: 100, offset_do_ngang: 50 },
+		selection_variables: [
+			{ var_name: "Loai_khoa", var_label: "Loại khóa", var_type: "Select", select_options: "Khóa A\nKhóa B", required: 1 },
+			{ var_name: "Loai_ban_le", var_label: "Loại bản lề", var_type: "Select", select_options: "Bản lề 3 cánh\nBản lề 4 cánh", required: 1 },
+		],
+	};
+	const vars = logic.vars_with_config_defaults(
+		{ aluminum_surface: "Sơn tĩnh điện" }, meta, config
+	);
+	// Mặc định từ AL Profile System được điền (kể cả biến engine đòi), giá trị người dùng giữ nguyên.
+	assert.strictEqual(vars.offset_fixed, 100);
+	assert.strictEqual(vars.offset_do_ngang, 50);
+	assert.strictEqual(vars.aluminum_surface, "Sơn tĩnh điện");
+	// Biến Select chưa có mặc định ⇒ lấy lựa chọn đầu tiên thay vì để trống rồi bắt nhập lại.
+	assert.strictEqual(vars.Loai_khoa, "Khóa A");
+	assert.strictEqual(vars.Loai_ban_le, "Bản lề 3 cánh");
+	assert.strictEqual(logic.vars_ready(meta.variables, vars), true);
+	const missing = logic.vars_with_config_defaults({}, { variables: meta.variables }, {});
+	assert.strictEqual(missing.offset_fixed, 12);
+	assert.strictEqual(missing.offset_do_ngang, 33);
+});
+
+test("G: vars_ready chờ biến bắt buộc còn trống nhưng bỏ qua biến nội bộ", function () {
+	const varsDef = [
+		{ var_name: "W_mm", var_label: "Rộng", var_type: "Float", is_required: 1 },
+		{ var_name: "aluminum_color", var_label: "Màu nhôm", var_type: "Link", link_doctype: "AL Color Standard" },
+	];
+	assert.strictEqual(logic.vars_ready(varsDef, {}), false);
+	assert.strictEqual(logic.vars_ready(varsDef, { W_mm: 1200 }), true);
+});
+
+test("G: line_metrics tính SL, Tổng SL, KL theo Rộng×Cao (kính) và Dài×SL×Trọng lượng (nhôm)", function () {
+	const glass = logic.line_metrics({
+		width: 1200, height: 2200, qty: 2, unit_qty: 2, unit: "Tấm",
+		unit_price: 100, total_qty: 4, line_total: 400,
+	}, 2);
+	assert.strictEqual(glass.kind, "area");
+	assert.strictEqual(glass.sl, 2);
+	assert.strictEqual(glass.total_sl, 4);
+	assert.strictEqual(glass.kl, 1.2 * 2.2 * 4);
+	assert.strictEqual(glass.amount, 800);
+
+	const alu = logic.line_metrics({
+		width: 6000, qty: 2, total_qty: 2, unit: "kg", weight_per_unit: 1.2,
+		unit_price: 50, line_total: 100,
+	}, 3);
+	assert.strictEqual(alu.kind, "length");
+	assert.strictEqual(alu.length, 6000);
+	assert.strictEqual(alu.total_sl, 6);
+	assert.strictEqual(alu.kl, 6000 * 6 / 1000 * 1.2);
+	assert.strictEqual(alu.amount, 300);
+
+	const acc = logic.line_metrics({ qty: 4, total_qty: 4, unit: "Cái", unit_price: 10, line_total: 40 }, 2);
+	assert.strictEqual(acc.kind, "count");
+	assert.strictEqual(acc.total_sl, 8);
+	assert.strictEqual(acc.kl, null);
+	assert.strictEqual(acc.amount, 80);
+});
+
+test("G: apply_line_edit sửa SL/màu/nơi cấp/vị trí/ghi chú và cập nhật al_bom_result", function () {
+	const row = {
+		id: "r1", qty: 3, al_bom_result: "",
+		result: { lines: [
+			{ qty: 2, unit_qty: 2, total_qty: 4, unit_price: 10, line_total: 40, color: "OLD", note: "" },
+		] },
+	};
+	const next = logic.apply_line_edit(row, 0, "qty", 5);
+	assert.strictEqual(next.result.lines[0].qty, 5);
+	assert.strictEqual(next.result.lines[0].total_qty, 10);
+	assert.strictEqual(next.result.lines[0].line_total, 100);
+	const parsed = JSON.parse(next.al_bom_result);
+	assert.strictEqual(parsed.lines[0].total_qty, 10);
+
+	const colored = logic.apply_line_edit(next, 0, "color", "WHITE");
+	assert.strictEqual(colored.result.lines[0].color, "WHITE");
+	const noted = logic.apply_line_edit(colored, 0, "note", " Ghi chú  ");
+	assert.strictEqual(noted.result.lines[0].note, "Ghi chú");
+	const sup = logic.apply_line_edit(noted, 0, "supplier_location", "NM");
+	assert.strictEqual(sup.result.lines[0].supplier_location, "NM");
+	const inst = logic.apply_line_edit(sup, 0, "install_position", "Tầng 2");
+	assert.strictEqual(inst.result.lines[0].install_position, "Tầng 2");
+	// Cột BOM tính sẵn ⛔ cho sửa; dòng lỗi giữ nguyên.
+	const ignored = logic.apply_line_edit(inst, 0, "unit_price", 999);
+	assert.strictEqual(ignored.result.lines[0].unit_price, 10);
+	const bad = logic.apply_line_edit(next, 5, "qty", 1);
+	assert.strictEqual(bad.result.lines[0].qty, 5);
+});
+
+test("G: row_summary_text ghép đủ tên + mô tả + kính + phụ kiện + thông số, không lặp", function () {
+	const text = logic.row_summary_text({
+		product_name: "Cửa đi mở quay 2 cánh",
+		description: "Cửa đi mở quay 2 cánh",
+		glass_summary: "Kính cường lực 10mm",
+		accessory_set: "Draho",
+		params_text: "Rộng: 1200",
+	});
+	assert(text.indexOf("Kính: Kính cường lực 10mm") !== -1, text);
+	assert(text.indexOf("Phụ kiện: Draho") !== -1, text);
+	assert(text.indexOf("Rộng: 1200") !== -1, text);
+	assert.strictEqual(text.split("Cửa đi mở quay 2 cánh").length - 1, 1, text);
+	const g = logic.row_summary_text({
+		product_name: "Cửa", result: { lines: [{ is_glass_row: 1, glass_type: "Kính cường lực 10mm" }] },
+	});
+	assert(g.indexOf("Kính: Kính cường lực 10mm") !== -1, g);
+	assert.deepStrictEqual(
+		logic.row_size_values({ params_text: "Rộng: 1200 · Cao: 2200" }),
+		{ width: "1200", height: "2200" }
+	);
+});
+
+test("G: template_rate đọc thuế suất theo đúng mẫu VAT, không bịa số khi thiếu mẫu", function () {
+	const templates = [
+		{ name: "VAT 8%", rate: 8 },
+		{ name: "VAT 10%", rate: 10 },
+	];
+	assert.strictEqual(logic.template_rate(templates, "VAT 8%"), 8);
+	assert.strictEqual(logic.template_rate(templates, "VAT 10%"), 10);
+	assert.strictEqual(logic.template_rate(templates, "Không có"), null);
+	assert.strictEqual(logic.template_rate(templates, ""), null);
+	assert.strictEqual(logic.template_rate([], "VAT 8%"), null);
+});
+
+// ── Hồi quy UX1 2026-12-19 ───────────────────────────────────────────
+test("UX1: pricing_center.css không còn literal \\t đầu dòng hay \\cdot-shadow", function () {
+	const cssPath = path.join(
+		__dirname, "..", "..", "al_selling", "page", "pricing_center", "pricing_center.css"
+	);
+	const css = fs.readFileSync(cssPath, "utf8");
+	assert.strictEqual(css.indexOf("\\t"), -1, "CSS còn literal backslash-t");
+	assert.strictEqual(css.indexOf("\\cdot-shadow"), -1, "CSS còn \\cdot-shadow");
+	assert(css.indexOf("box-shadow") !== -1, "CSS thiếu box-shadow bình thường");
+});
+
+test("UX1: thêm hàng loạt nạp meta cho MỌI dòng mới, không chỉ dòng đầu", function () {
+	const rows = [
+		logic.row_from_catalog({ bom: "BOM-1", bom_name: "Cửa 1", current_version: "V1" }, null, { bom: "BOM-1" }),
+		logic.row_from_catalog({ bom: "BOM-2", bom_name: "Cửa 2", current_version: "V2" }, null, { bom: "BOM-2" }),
+		logic.row_from_catalog({ bom: "BOM-3", bom_name: "Cửa 3", current_version: "V3" }, null, { bom: "BOM-3" }),
+	];
+	const missing = logic.rows_needing_meta(rows, {});
+	assert.strictEqual(missing.length, 3, "phải nạp meta cho cả 3 dòng mới");
+	const cache = {};
+	cache[logic.meta_key_for_row(rows[0])] = { meta: {}, config: {}, var_meta: {} };
+	assert.strictEqual(logic.rows_needing_meta(rows, cache).length, 2);
+	// Dòng chưa có biến vẫn nhận mặc định hệ thống + nhóm chọn từ cấu hình.
+	const meta = { variables: [
+		{ var_name: "OFFSET_FIXED", var_type: "Float", default_value: "5" },
+		{ var_name: "loai_khoa", var_type: "Select", select_options: "A\nB", default_value: "" },
+	] };
+	const cfg = { selection_variables: [
+		{ var_name: "loai_khoa", var_type: "Select", select_options: "A\nB", default_value: "A" },
+	] };
+	rows.forEach((row) => {
+		const defaults = logic.vars_with_config_defaults(row.vars, meta, cfg);
+		assert.strictEqual(String(defaults.OFFSET_FIXED), "5");
+		assert.strictEqual(defaults.loai_khoa, "A");
+	});
+});
+
+test("UX1: nhãn phiên bản BOM người-đọc-được, ⛔ trả docname thô", function () {
+	const row = { al_bom: "BOM-1", al_bom_version: "BOM-1-v1.0-261219", al_bom_version_name: "v1.0" };
+	assert.strictEqual(logic.row_version_label(row, {}), "v1.0");
+	assert.strictEqual(logic.row_version_label({
+	 al_bom_version: "BOM-1-v1.0-261219", al_bom_version_name: "",
+	}, {}), "Phiên bản chưa đặt tên");
+	assert.strictEqual(logic.row_version_label({
+	 al_bom_version: "BOM-1-v1.0-261219", al_bom_version_name: "",
+	}, { version_label: "v2.0" }), "v2.0");
+	assert.strictEqual(logic.row_version_label({ al_bom: "BOM-1" }, {}), "");
+	const fromCatalog = logic.row_from_catalog({ bom: "BOM-1" }, null, {
+		bom: "BOM-1", version: "BOM-1-v1.0-261219", version_name: "v1.0",
+	});
+	assert.strictEqual(fromCatalog.al_bom_version_name, "v1.0");
+});
+
+test("UX1: thuế suất thiếu ⇒ VAT không hợp lệ, hiển thị —, ⛔ tự coi 0%", function () {
+	const t = logic.compute_totals([{ qty: 1, amount: 100000, calc_status: "priced" }], null);
+	assert.strictEqual(t.vat_valid, false);
+	assert.strictEqual(t.vat_amount, 0);
+	assert.strictEqual(logic.vat_valid_rate(null), false);
+	assert.strictEqual(logic.vat_valid_rate(""), false);
+	assert.strictEqual(logic.vat_valid_rate(0), true);
+	assert.strictEqual(logic.vat_valid_rate(8), true);
+	assert.strictEqual(logic.row_vat_amount({ calc_status: "priced", amount: 100 }, null), 0);
+});
+
+test("UX1: ký hiệu phân tích chi phí đủ phân biệt quá 8 dòng, có ký hiệu + màu riêng", function () {
+	const colors = {}, marks = {};
+	for (let i = 0; i < 20; i += 1) {
+		const s = logic.cost_symbol(i);
+		assert(s.mark, "thiếu ký hiệu ở dòng " + i);
+		assert(s.color, "thiếu màu ở dòng " + i);
+		assert(!colors[s.color], "màu trùng ở dòng " + i + ": " + s.color);
+		colors[s.color] = 1;
+		assert(!marks[s.mark], "ký hiệu trùng ở dòng " + i + ": " + s.mark);
+		marks[s.mark] = 1;
+	}
+});
+
+test("UX1: khoá lựa chọn danh mục theo sản phẩm, ổn định qua trang/lọc", function () {
+	assert.strictEqual(logic.catalog_item_key({ bom: "BOM-1", item_code: "SP-1" }, 5), "BOM-1");
+	assert.strictEqual(logic.catalog_item_key({ item_code: "SP-2" }, 7), "SP-2");
+	assert.strictEqual(logic.catalog_item_key({}, 3), "3");
+});
+
+test("UX1: «Tính lại tất cả» nạp meta trước khi gửi preview, không gửi params thiếu biến", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const start = src.indexOf("function recalc_all_rows(");
+	assert(start !== -1, "thiếu recalc_all_rows");
+	const body = src.slice(start, src.indexOf("function on_line_edit(", start));
+	assert(body.indexOf("fetch_row_meta(state, row") !== -1, "recalc_all_rows chưa nạp meta");
+	assert(body.indexOf("const cached_meta") !== -1, "recalc_all_rows chưa kiểm cache meta");
+	assert(body.indexOf("const cached_meta") < body.indexOf("const built = preview_params_for"),
+		"phải nạp meta trước khi gọi preview_params_for");
+	assert(src.indexOf("Đang nạp cấu hình") !== -1, "thiếu trạng thái đang nạp cấu hình");
+});
+
+test("UX1: ô Link hiện tên đọc được (title/text), docname chỉ trong href/data", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	assert(src.indexOf("get_display: () => state.prepared_by_name") !== -1, "Người lập phiếu chưa lấy full_name");
+	assert(src.indexOf("get_display: () => state.customer_display") !== -1, "Khách hàng chưa lấy customer_name");
+	assert(src.indexOf("get_display: (val) => tax_template_label(state, val)") !== -1, "Mẫu VAT chưa lấy nhãn");
+	assert(src.indexOf("apply_link_display(ctrl, val);") !== -1, "set_control chưa đặt tên hiển thị");
+	assert(src.indexOf("title=\"${esc(text)}\"") !== -1, "record_link_html còn đặt title bằng docname");
+	assert(src.indexOf("it[c.fieldname + \"__display\"]") !== -1, "bảng BOM chưa dùng tên Link máy chủ trả");
+});
+
+test("UX1 vòng 2: bảng chi tiết BOM dịch enum Fixed/Rule, ưu tiên __display, không lộ docname/slug", function () {
+	assert.strictEqual(logic.enum_display_label("Fixed"), "Mã cố định");
+	assert.strictEqual(logic.enum_display_label("Rule"), "Theo quy tắc");
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const start = src.indexOf("function render_bom_detail_html(");
+	assert(start !== -1, "thiếu render_bom_detail_html");
+	const end = src.indexOf("function open_edit_description(", start);
+	const body = src.slice(start, end);
+	assert(body.indexOf('title="${esc(c.fieldname)}"') === -1, "còn hover phơi fieldname");
+	assert(body.indexOf('if (c.fieldtype === "Select") return `<td class="left" title="${esc(text)}"') === -1,
+		"ô Select còn hover raw enum");
+	assert(body.indexOf("const shown = serverDisplay || logic.enum_display_label(text)") !== -1,
+		"ô Select chưa ưu tiên __display");
+	assert(body.indexOf('__("Chưa có tên")') !== -1, "ô Link còn rơi về docname thô");
+	assert(body.indexOf('__("Trường chưa đặt tên")') !== -1, "tiêu đề cột còn rơi về fieldname");
+});
+
+test("UX1 vòng 2: nạp meta thiếu báo cảnh báo số dòng, không báo xanh giả", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	assert(src.indexOf("chưa nạp được cấu hình cho") !== -1, "thiếu cảnh báo dòng không nạp được meta");
+	assert(src.indexOf("done(total - pending.length + loaded)") !== -1,
+		"preload phải trả số dòng đã có meta (gồm cả cache)");
+	const start = src.indexOf("function preload_rows_meta(");
+	const end = src.indexOf("// Nội dung Chi tiết sản phẩm", start);
+	const body = src.slice(start, end);
+	assert(body.indexOf("done(total)") !== -1, "lúc mọi dòng đã có cache phải coi là đủ");
+});
+
+test("UX1: chuỗi phơi tên DocType/mã thô đã bỏ khỏi trang", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	assert.strictEqual(src.indexOf("Payment Terms Template)."), -1);
+	assert.strictEqual(src.indexOf("AL Cost Bucket /"), -1);
+	assert.strictEqual(src.indexOf("snapshot phiên bản"), -1);
+	assert.strictEqual(src.indexOf("title=\"${esc(value)}\""), -1);
+	assert(src.indexOf("apply_link_display") !== -1, "thiếu xử lý tên hiển thị ô Link");
+	assert(src.indexOf("preload_rows_meta") !== -1, "thiếu nạp meta hàng loạt");
+	assert(src.indexOf("data-docname") !== -1, "docname phải nằm trong href/data");
+});
+
+test("G: build_create_payload + quote_info + nháp giữ người lập phiếu, mẫu VAT, điều khoản", function () {
+	const state = {
+		customer: "KH-1", customer_display: "Công ty A", quote_date: "2026-12-19",
+		valid_till: "2027-01-18", prepared_by: "user@example.com", prepared_by_name: "Nguyễn Văn A",
+		taxes_and_charges: "VAT 8%", payment_terms_template: "PT 30 ngày",
+		payment_terms: "30 ngày", price_list: "Bảng giá bán", currency: "VND",
+		rows: [],
+	};
+	const payload = logic.build_create_payload(state);
+	assert.strictEqual(payload.prepared_by, "user@example.com");
+	assert.strictEqual(payload.taxes_and_charges, "VAT 8%");
+	assert.strictEqual(payload.payment_terms_template, "PT 30 ngày");
+	const info = logic.quote_info_from_state(state);
+	assert.strictEqual(info.prepared_by_name, "Nguyễn Văn A");
+	assert.strictEqual(info.taxes_and_charges, "VAT 8%");
+	assert.strictEqual(info.payment_terms_template, "PT 30 ngày");
+	const draft = logic.normalize_draft(logic.serialize_draft(Object.assign({}, state, {
+		valid_till_touched: true, currency_touched: true,
+	})));
+	assert.strictEqual(draft.prepared_by, "user@example.com");
+	assert.strictEqual(draft.taxes_and_charges, "VAT 8%");
+	assert.strictEqual(draft.payment_terms_template, "PT 30 ngày");
+	assert.strictEqual(draft.valid_till_touched, true);
+	assert.strictEqual(draft.currency_touched, true);
 });
 
 console.log("");

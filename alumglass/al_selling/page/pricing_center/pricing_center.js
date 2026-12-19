@@ -53,6 +53,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		POWDER_COATED: "Sơn tĩnh điện",
 		ANODIZED: "Anodized",
 		WOOD_GRAIN: "Vân gỗ",
+		// Đồng bộ nhãn ô «Cách chọn mã» của AL Bom Item (al_bom_item.js);
+		// giá trị lưu DB giữ nguyên enum Fixed/Rule.
+		FIXED: "Mã cố định",
+		RULE: "Theo quy tắc",
 	};
 
 	const TECHNICAL_PARAM_KEYS = [
@@ -198,6 +202,52 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			return n.toLocaleString("vi-VN");
 		},
 
+		// Khoá cache meta của 1 dòng (BOM + phiên bản + tham số).
+		meta_key_for_row: function (row) {
+			if (!row) return "";
+			return [row.al_bom || "", row.al_bom_version || "", row.al_bom_vars || "{}"].join("|");
+		},
+
+		// Các dòng cần nạp meta/config (chưa có trong cache) — dùng cho thêm
+		// hàng loạt, tải lại báo giá và «Tính lại tất cả».
+		rows_needing_meta: function (rows, cache) {
+			const c = cache || {};
+			return (Array.isArray(rows) ? rows : []).filter((row) => {
+				if (!row || !row.al_bom) return false;
+				return !c[logic.meta_key_for_row(row)];
+			});
+		},
+
+		// Ký hiệu + màu phân tích chi phí: đủ cho mọi số dòng (⛔ cắt ở 8).
+		cost_symbol: function (idx) {
+			const marks = ["●", "▲", "■", "◆", "★", "▼", "⬟", "✦", "✚", "◉", "◈", "⬢", "✖", "◐", "⬤", "⬣"];
+			const colors = [
+				"#1a6db8", "#2f9e6e", "#d48a17", "#7a5bb5", "#16858d", "#c0504d",
+				"#5b7c99", "#8a9a4b", "#b8578a", "#4f6d2f", "#a65d1f", "#3f5fbf",
+			];
+			const i = Math.max(0, Math.floor(_num(idx)));
+			const round = Math.floor(i / marks.length);
+			const mark = round === 0 ? marks[i % marks.length] : marks[i % marks.length] + String(round + 1);
+			const color = i < colors.length
+				? colors[i]
+				: "hsl(" + ((i * 137.508) % 360).toFixed(1) + ", 58%, 42%)";
+			return { mark: mark, color: color };
+		},
+
+		catalog_item_key: function (item, idx) {
+			return String((item && (item.bom || item.item_code)) || (idx === undefined ? "" : idx));
+		},
+
+		// Nhãn phiên bản BOM người-đọc-được; ⛔ trả docname kỹ thuật thô.
+		row_version_label: function (row, config) {
+			const r = row || {};
+			const cfg = config || {};
+			const label = String(r.al_bom_version_name || r.version_name || cfg.version_label || "").trim();
+			if (label) return label;
+			if (r.al_bom_version || cfg.current_version) return __("Phiên bản chưa đặt tên");
+			return "";
+		},
+
 		status_label: function (code) {
 			return __(STATUS_LABELS[code] || STATUS_LABELS.unpriced);
 		},
@@ -331,6 +381,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			const product_name = String(
 				o.item_name || m.item_name || cfg.item_name || m.bom_name || cfg.bom_name || bom_code || __("Sản phẩm")
 			).trim();
+			const default_desc = String(
+				o.description !== undefined ? o.description
+					: (m.item_description || m.description || product_name)
+			).trim() || product_name;
 			const qty = _num(o.qty) > 0 ? _num(o.qty) : 1;
 			const vars = {};
 			const sizes = [];
@@ -355,7 +409,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				item_code: item_code,
 				product_code: item_code,
 				customer_product_code: String(o.customer_product_code || ""),
-				description: String(o.description !== undefined ? o.description : product_name),
+				description: default_desc,
 				params_text: String(o.params_text || ""),
 				qty: qty,
 				weight_kg: 0,
@@ -367,6 +421,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				stale: false,
 				al_bom: bom,
 				al_bom_version: String(o.version || cfg.current_version || m.current_version || ""),
+				al_bom_version_name: String(o.version_name || m.version_name || m.version_label || ""),
 				al_bom_vars: JSON.stringify(vars),
 				al_bom_result: "",
 				result: null,
@@ -377,7 +432,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				brand: m.brand || cfg.brand || "",
 				profile_system: m.profile_system_name || m.profile_system_code || cfg.profile_system_name || "",
 				accessory_set: m.accessory_set_name || m.accessory_set_code || cfg.accessory_set_name || "",
+				accessory_brand: m.accessory_brand || "",
 				product_type: m.product_type_name || cfg.product_type_name || "",
+				item_description: String(m.item_description || m.description || ""),
 				cost_template: m.cost_template_name || m.cost_template || cfg.cost_template_name || "",
 				glass_summary: glass_summary,
 				sizes: sizes,
@@ -492,8 +549,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					if (r.calc_status === "error") error_count += 1;
 				}
 			});
+			const missing_rate = vat_rate === null || vat_rate === undefined
+				|| String(vat_rate).trim() === "";
 			const raw_rate = _num(vat_rate);
-			const vat_valid = raw_rate >= 0 && raw_rate <= 100;
+			const vat_valid = !missing_rate && raw_rate >= 0 && raw_rate <= 100;
 			const rate = raw_rate;
 			const vat_amount = vat_valid ? _round(total_amount * raw_rate / 100, 2) : 0;
 			return {
@@ -527,11 +586,21 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			return !!(row && row.stale);
 		},
 
+		// Thuế suất có giá trị dùng được? Thiếu (null/rỗng) coi như chưa chọn mẫu
+		// VAT — hiển thị "—", ⛔ tự mặc định 0% hay 10%.
+		vat_valid_rate: function (vat_rate) {
+			if (vat_rate === null || vat_rate === undefined || String(vat_rate).trim() === "") {
+				return false;
+			}
+			const raw = _num(vat_rate);
+			return raw >= 0 && raw <= 100;
+		},
+
 		// Tiền VAT và tổng sau VAT của 1 dòng (chỉ dòng đã tính giá).
 		row_vat_amount: function (row, vat_rate) {
 			if (!row || row.calc_status !== "priced") return 0;
+			if (!logic.vat_valid_rate(vat_rate)) return 0;
 			const rate = _num(vat_rate);
-			if (rate < 0 || rate > 100) return 0;
 			return _round(_num(row.amount) * rate / 100, 2);
 		},
 
@@ -569,14 +638,300 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			return logic.sanitize_params_text(params, null, {});
 		},
 
+		// Kích thước Rộng/Cao của dòng (từ sizes, biến kích thước hoặc params_text).
+		row_size_values: function (row, variables) {
+			const r = row || {};
+			const sizes = Array.isArray(r.sizes) ? r.sizes : [];
+			let width = "", height = "";
+			sizes.forEach((item) => {
+				if (!item || typeof item !== "object") return;
+				const key = (
+					String(item.var_name || "") + " " + String(item.label || item.var_label || "")
+				).toLowerCase();
+				const val = item.value;
+				if (!_has_value(val)) return;
+				if (!width && /rộng|width|(^|\s)w(\s|$)|^w_/.test(key) && !/cao|height/.test(key)) {
+					width = String(val);
+				} else if (!height && /cao|height|(^|\s)h(\s|$)|^h_/.test(key)) {
+					height = String(val);
+				}
+			});
+			const vars = _parse_vars(r.vars !== undefined ? r.vars : r.al_bom_vars);
+			if ((!width || !height) && Array.isArray(variables) && variables.length) {
+				const guessed = logic.guess_size_vars(variables);
+				if (!width && guessed.width_var && _has_value(vars[guessed.width_var])) {
+					width = String(vars[guessed.width_var]);
+				}
+				if (!height && guessed.height_var && _has_value(vars[guessed.height_var])) {
+					height = String(vars[guessed.height_var]);
+				}
+			}
+			if (!width) {
+				["W_mm", "width", "w"].some((k) => {
+					if (_has_value(vars[k])) { width = String(vars[k]); return true; }
+					return false;
+				});
+			}
+			if (!height) {
+				["H_mm", "height", "h"].some((k) => {
+					if (_has_value(vars[k])) { height = String(vars[k]); return true; }
+					return false;
+				});
+			}
+			if ((!width || !height) && r.params_text) {
+				const text = String(r.params_text);
+				const m = /(\d+(?:[.,]\d+)?)\s*(?:mm)?\s*[x×]\s*(\d+(?:[.,]\d+)?)/i.exec(text);
+				if (m) {
+					if (!width) width = m[1];
+					if (!height) height = m[2];
+				}
+				if (!width) {
+					const mw = /(?:rộng|chiều rộng|width)\s*[:=]?\s*(\d+(?:[.,]\d+)?)/i.exec(text);
+					if (mw) width = mw[1];
+				}
+				if (!height) {
+					const mh = /(?:cao|chiều cao|height)\s*[:=]?\s*(\d+(?:[.,]\d+)?)/i.exec(text);
+					if (mh) height = mh[1];
+				}
+			}
+			return { width: width, height: height };
+		},
+
+		// Gộp giá trị mặc định của biến/BOM vào vars dòng (⛔ ghi đè giá trị người dùng đã nhập).
+		merge_variable_defaults: function (vars, variables, defaults) {
+			const out = Object.assign({}, vars || {});
+			const extra = defaults && typeof defaults === "object" ? defaults : {};
+			const set_missing = (name, val) => {
+				if (!name || _has_value(out[name])) return;
+				if (_has_value(val)) out[name] = val;
+			};
+			Object.keys(extra).forEach((k) => set_missing(k, extra[k]));
+			const list = Array.isArray(variables) ? variables : [];
+			list.forEach((v) => {
+				if (!v || !v.var_name) return;
+				const name = String(v.var_name);
+				set_missing(name, v.default_value);
+				if (!_has_value(out[name]) && String(v.var_type || "") === "Select") {
+					const opts = String(v.select_options || "").split(/\r?\n/)
+						.map((x) => x.trim()).filter(Boolean);
+					if (opts.length) out[name] = opts[0];
+				}
+			});
+			return out;
+		},
+
+		// Gộp mặc định biến từ cấu hình BOM (hệ nhôm + lựa chọn phụ kiện) và
+		// metadata biến — ⛔ ghi đè giá trị người dùng đã chọn.
+		vars_with_config_defaults: function (vars, meta, config) {
+			const variables = (meta && Array.isArray(meta.variables)) ? meta.variables : [];
+			const cfg = config || {};
+			const defaults = {};
+			if (cfg.profile_system_variables && typeof cfg.profile_system_variables === "object") {
+				Object.assign(defaults, cfg.profile_system_variables);
+			}
+			const selection = Array.isArray(cfg.selection_variables) ? cfg.selection_variables : [];
+			selection.forEach((sv) => {
+				if (!sv || !sv.var_name) return;
+				const name = String(sv.var_name);
+				if (_has_value(sv.default_value)) {
+					if (!_has_value(defaults[name])) defaults[name] = sv.default_value;
+					return;
+				}
+				if (_has_value(defaults[name])) return;
+				const opts = String(sv.select_options || "").split(/\r?\n/)
+					.map((x) => x.trim()).filter(Boolean);
+				if (opts.length) defaults[name] = opts[0];
+			});
+			return logic.merge_variable_defaults(vars, variables, defaults);
+		},
+
+		// Đủ giá trị đầu vào để tính tự động? (biến bắt buộc + biến nhập không có mặc định)
+		vars_ready: function (variables, vars) {
+			const v = vars || {};
+			const list = Array.isArray(variables) ? variables : [];
+			const skip = {
+				glass_master: 1, accessory_set: 1, extra_vars: 1,
+				glass_master_map: 1, color_master_map: 1,
+			};
+			let any_required = false;
+			for (let i = 0; i < list.length; i += 1) {
+				const item = list[i];
+				if (!item || !item.var_name) continue;
+				const name = String(item.var_name);
+				if (item.is_system || name.indexOf("_") === 0 || skip[name]) continue;
+				if (item.is_required) any_required = true;
+				if (item.is_required && !_has_value(v[name])) return false;
+			}
+			if (any_required) return true;
+			for (let i = 0; i < list.length; i += 1) {
+				const item = list[i];
+				if (!item || !item.var_name) continue;
+				const name = String(item.var_name);
+				if (item.is_system || name.indexOf("_") === 0 || skip[name]) continue;
+				if (String(item.link_doctype || "") && INTERNAL_LINK_DOCTYPES.indexOf(String(item.link_doctype)) >= 0) continue;
+				if (!_has_value(v[name]) && !_has_value(item.default_value)
+					&& String(item.var_type || "") !== "Select") return false;
+			}
+			return true;
+		},
+
+		// Số liệu 1 dòng vật tư: SL, Tổng SL, kích thước, KL, thành tiền.
+		line_metrics: function (line, rowQty) {
+			const l = line || {};
+			const rq = _num(rowQty) > 0 ? _num(rowQty) : 1;
+			const width = _num(l.width);
+			const height = _num(l.height);
+			let thickness = null;
+			["total_thick_mm", "glass_thick", "thickness", "thick", "depth"].some((k) => {
+				const n = _num(l[k]);
+				if (n > 0) { thickness = n; return true; }
+				return false;
+			});
+			const sl = l.qty !== undefined && l.qty !== null && String(l.qty).trim() !== ""
+				? _num(l.qty) : (_num(l.unit_qty) === 1 ? 1 : 0);
+			const total_sl = sl * rq;
+			const unit = String(l.unit || "").toLowerCase();
+			const is_area = width > 0 && height > 0;
+			const is_length = !is_area && (width > 0 || height > 0 || unit === "m" || unit === "kg");
+			const weight = _num(l.weight_per_unit);
+			let kl = null;
+			if (is_area) {
+				kl = width * height / 1000000 * total_sl;
+			} else if (is_length) {
+				const len = width > 0 ? width : height;
+				kl = weight > 0 ? len * total_sl / 1000 * weight : null;
+			}
+			const unit_price = _num(l.unit_price);
+			let total_qty = _num(l.total_qty);
+			if (!_has_value(l.total_qty)) {
+				const unit_qty = _has_value(l.unit_qty) ? _num(l.unit_qty) : 1;
+				total_qty = sl * unit_qty;
+			}
+			let line_total = l.line_total !== undefined && l.line_total !== null && String(l.line_total).trim() !== ""
+				? _num(l.line_total) : total_qty * unit_price;
+			return {
+				kind: is_area ? "area" : (is_length ? "length" : "count"),
+				sl: sl,
+				total_sl: total_sl,
+				width: width > 0 ? width : null,
+				height: height > 0 ? height : null,
+				thickness: thickness,
+				length: is_area ? null : (width > 0 ? width : (height > 0 ? height : null)),
+				weight_per_unit: weight > 0 ? weight : null,
+				kl: kl,
+				unit: String(l.unit || ""),
+				unit_price: unit_price,
+				amount_set: line_total,
+				amount: _round(line_total * rq, 4),
+			};
+		},
+
+		// Sửa cột nhập liệu của 1 dòng vật tư (SL/màu/nơi cấp/vị trí/ghi chú).
+		apply_line_edit: function (row, lineIndex, field, value) {
+			const r = Object.assign({}, row || {});
+			const result = r.result && typeof r.result === "object"
+				? Object.assign({}, r.result) : _parse_vars(r.al_bom_result);
+			const lines = Array.isArray(result.lines)
+				? result.lines.map((ln) => (ln && typeof ln === "object" ? Object.assign({}, ln) : ln))
+				: [];
+			const idx = Number(lineIndex);
+			if (!(idx >= 0) || !lines[idx] || typeof lines[idx] !== "object") return r;
+			const allowed = ["qty", "color", "supplier_location", "install_position", "note"];
+			if (allowed.indexOf(field) < 0) return r;
+			const line = lines[idx];
+			if (field === "qty") {
+				const old_qty = _num(line.qty);
+				const qty = Math.max(0, _num(value));
+				let unit_qty = _has_value(line.unit_qty) ? _num(line.unit_qty) : null;
+				if (unit_qty === null && old_qty > 0 && _has_value(line.total_qty)) {
+					unit_qty = _num(line.total_qty) / old_qty;
+				}
+				if (unit_qty === null) unit_qty = 1;
+				line.qty = qty;
+				line.unit_qty = _has_value(line.unit_qty) ? unit_qty : line.unit_qty;
+				line.total_qty = _round(unit_qty * qty, 6);
+				line.line_total = _round(_num(line.total_qty) * _num(line.unit_price), 4);
+			} else {
+				line[field] = String(value === null || value === undefined ? "" : value).trim();
+			}
+			result.lines = lines;
+			r.result = result;
+			r.al_bom_result = JSON.stringify(result);
+			return r;
+		},
+
+		// Diễn giải tổng hợp đầy đủ cho bảng Tổng hợp báo giá.
+		row_summary_text: function (row) {
+			const r = row || {};
+			const parts = [];
+			const push = (text) => {
+				const clean = String(text || "").trim();
+				if (!clean) return;
+				const low = clean.casefold ? clean.casefold() : clean.toLowerCase();
+				for (let i = 0; i < parts.length; i += 1) {
+					const prevLow = parts[i].toLowerCase();
+					if (prevLow.indexOf(low) >= 0) return;
+					if (low.indexOf(prevLow) >= 0) { parts[i] = clean; return; }
+				}
+				parts.push(clean);
+			};
+			push(r.product_name || r.item_name || "");
+			push(r.description || "");
+			let glassText = String(r.glass_summary || "").trim();
+			if (!glassText && r.result && Array.isArray(r.result.lines)) {
+				const seenGlass = {};
+				const glassNames = [];
+				r.result.lines.forEach((ln) => {
+					if (!ln || typeof ln !== "object") return;
+					const isGlass = ln.is_glass_row || ln.glass_master || ln.glass_type
+						|| _num(ln.glass_thick) > 0 || _num(ln.total_thick_mm) > 0;
+					if (!isGlass) return;
+					const nm = String(ln.glass_master || ln.glass_type || ln.item_name || ln.item_code || "").trim();
+					if (!nm || seenGlass[nm]) return;
+					seenGlass[nm] = 1;
+					glassNames.push(nm);
+				});
+				glassText = glassNames.join(", ");
+			}
+			push(glassText ? __("Kính: {0}", [glassText]) : "");
+			push(r.accessory_set ? __("Phụ kiện: {0}", [r.accessory_set]) : "");
+			push(r.params_text || "");
+			return parts.join(" · ");
+		},
+
+		template_rate: function (templates, name) {
+			const list = Array.isArray(templates) ? templates : [];
+			const target = String(name || "").trim();
+			if (!target) return null;
+			const hit = list.find((t) => t && String(t.name || "") === target);
+			if (!hit) return null;
+			const rate = _num(hit.rate);
+			return isFinite(rate) ? rate : null;
+		},
+
 		// Tóm tắt nhóm chi phí từ kết quả engine (đồng bộ báo cáo phía máy chủ).
-		summarize_cost: function (result) {
+		// `labels` (code → nhãn) do máy chủ trả; ưu tiên khớp nhãn trước mã cứng.
+		summarize_cost: function (result, labels) {
 			const r = result || {};
 			const ct = r.cost_template && typeof r.cost_template === "object" ? r.cost_template : {};
 			const buckets = r.buckets && typeof r.buckets === "object" ? r.buckets : {};
+			const labelMap = labels && typeof labels === "object" ? labels : {};
 			const pick = (keys) => {
 				for (let i = 0; i < keys.length; i += 1) {
 					const val = ct[keys[i]];
+					if (val !== undefined && val !== null && String(val).trim() !== "" && isFinite(Number(val))) {
+						return Number(val);
+					}
+				}
+				return null;
+			};
+			const pick_by_label = (pattern) => {
+				const keys = Object.keys(ct);
+				for (let i = 0; i < keys.length; i += 1) {
+					const k = keys[i];
+					const label = String(labelMap[k] || labelMap[String(k).toUpperCase()] || "");
+					if (!label || !pattern.test(label)) continue;
+					const val = ct[k];
 					if (val !== undefined && val !== null && String(val).trim() !== "" && isFinite(Number(val))) {
 						return Number(val);
 					}
@@ -587,20 +942,30 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				(acc, k) => acc + (test(String(k).toUpperCase()) ? _num(buckets[k]) : 0), 0
 			);
 			let material = pick(["TONG_VL"]);
+			if (material === null) material = pick_by_label(/vật liệu/i);
 			if (material === null) material = sum_by((k) => k.indexOf("VL_") === 0);
 			let labor = pick(["TONG_NC"]);
+			if (labor === null) labor = pick_by_label(/nhân công/i);
 			if (labor === null) labor = sum_by((k) => k.indexOf("NC_") === 0 || k === "NC");
 			let machine = pick(["TONG_MAY", "MAY"]);
+			if (machine === null) machine = pick_by_label(/\bmáy\b/i);
 			if (machine === null) machine = sum_by((k) => /^(MAY|MACHINE)/.test(k));
 			let overhead = pick(["TONG_OH"]);
+			if (overhead === null) overhead = pick_by_label(/chi phí chung|chi phí khác/i);
 			if (overhead === null) overhead = sum_by((k) => k.indexOf("OH_") === 0 || k === "OH");
 			let cost = pick(["GIA_THANH", "TONG_CHI_PHI", "TOTAL_COST"]);
+			if (cost === null) cost = pick_by_label(/tổng chi phí|giá thành/i);
 			if (cost === null) cost = material + labor + machine + overhead;
 			let sell = r.gia_ban !== undefined && r.gia_ban !== null && String(r.gia_ban).trim() !== ""
 				? _num(r.gia_ban) : pick(["GIA_BAN", "GIA_VAT"]);
+			if (sell === null) sell = pick_by_label(/giá bán/i);
 			if (sell === null) sell = cost;
 			let profit = pick(["PROFIT", "LOI_NHUAN"]);
+			if (profit === null) profit = pick_by_label(/lợi nhuận/i);
 			if (profit === null) profit = sell - cost;
+			const hasMachineLabel = Object.keys(ct).some((k) => /\bmáy\b/i.test(
+				String(labelMap[k] || labelMap[String(k).toUpperCase()] || "")
+			));
 			return {
 				material: material,
 				labor: labor,
@@ -609,7 +974,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				cost: cost,
 				profit: profit,
 				sell: sell,
-				has_machine: machine > 0 || ct.TONG_MAY !== undefined || ct.MAY !== undefined,
+				has_machine: machine > 0 || hasMachineLabel
+					|| ct.TONG_MAY !== undefined || ct.MAY !== undefined,
 			};
 		},
 
@@ -701,6 +1067,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				customer_address: s.customer_address || "",
 				price_list: s.price_list || "",
 				currency: s.currency || "",
+				currency_touched: !!s.currency_touched,
+				prepared_by: s.prepared_by || "",
+				taxes_and_charges: s.taxes_and_charges || "",
+				payment_terms_template: s.payment_terms_template || "",
 				rows: (s.rows || []).map((r) => {
 					const vars = r.vars && typeof r.vars === "object" ? r.vars : _parse_vars(r.al_bom_vars);
 					return {
@@ -728,6 +1098,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 						result: r.result || null,
 						item_image: r.item_image || "",
 						image: r.item_image || "",
+						brand: r.brand || "",
 					};
 				}),
 			};
@@ -747,10 +1118,14 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				project: s.project_display || s.project || "",
 				address: s.address_display || s.customer_address || "",
 				payment_terms: s.payment_terms || "",
+				payment_terms_template: s.payment_terms_template || "",
 				note: s.note || "",
 				vat_rate: _num(s.vat_rate),
-				currency: s.currency || "VND",
+				taxes_and_charges: s.taxes_and_charges || "",
+				currency: s.currency || "",
 				price_list: s.price_list || "",
+				prepared_by: s.prepared_by || "",
+				prepared_by_name: s.prepared_by_name || s.prepared_by || "",
 			};
 		},
 
@@ -791,14 +1166,20 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				contact_mobile: s.contact_mobile || "",
 				contact_email: s.contact_email || "",
 				quote_date: s.quote_date || "",
-				validity_days: _num(s.validity_days) || 30,
+				validity_days: _num(s.validity_days) || 0,
 				valid_till: s.valid_till || "",
+				valid_till_touched: !!s.valid_till_touched,
 				project: s.project || "",
 				project_display: s.project_display || "",
 				customer_address: s.customer_address || "",
 				address_display: s.address_display || "",
 				price_list: s.price_list || "",
 				currency: s.currency || "",
+				currency_touched: !!s.currency_touched,
+				prepared_by: s.prepared_by || "",
+				prepared_by_name: s.prepared_by_name || "",
+				taxes_and_charges: s.taxes_and_charges || "",
+				payment_terms_template: s.payment_terms_template || "",
 				payment_terms: s.payment_terms || "",
 				note: s.note || "",
 				vat_rate: _num(s.vat_rate),
@@ -829,17 +1210,25 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				contact_mobile: String(data.contact_mobile || ""),
 				contact_email: String(data.contact_email || ""),
 				quote_date: String(data.quote_date || ""),
-				validity_days: _num(data.validity_days) > 0 ? _num(data.validity_days) : 30,
+				validity_days: _num(data.validity_days) > 0 ? _num(data.validity_days) : 0,
 				valid_till: String(data.valid_till || ""),
+				valid_till_touched: !!data.valid_till_touched,
 				project: String(data.project || ""),
 				project_display: String(data.project_display || ""),
 				customer_address: String(data.customer_address || ""),
 				address_display: String(data.address_display || ""),
 				price_list: String(data.price_list || ""),
 				currency: String(data.currency || ""),
+				currency_touched: !!data.currency_touched,
+				prepared_by: String(data.prepared_by || ""),
+				prepared_by_name: String(data.prepared_by_name || ""),
+				taxes_and_charges: String(data.taxes_and_charges || ""),
+				payment_terms_template: String(data.payment_terms_template || ""),
 				payment_terms: String(data.payment_terms || ""),
 				note: String(data.note || ""),
-				vat_rate: data.vat_rate === undefined || data.vat_rate === "" ? 10 : _num(data.vat_rate),
+				// Nháp cũ thiếu thuế suất ⇒ để trống (null), ⛔ tự đoán 10%.
+				vat_rate: data.vat_rate === undefined || data.vat_rate === null || data.vat_rate === ""
+					? null : _num(data.vat_rate),
 			};
 		},
 
@@ -1198,21 +1587,79 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		return new Date().toISOString().slice(0, 10);
 	}
 
+	// Tên người-đọc-được cho ô Link: lấy từ df.get_display/display_map của
+	// từng ô (state hoặc metadata máy chủ), ⛔ hiện docname thô làm chữ.
+	function link_display_for(ctrl, value) {
+		const val = String(value === undefined || value === null ? "" : value);
+		if (!val) return "";
+		const df = (ctrl && ctrl.df) || {};
+		try {
+			if (typeof df.get_display === "function") {
+				const out = df.get_display(val);
+				if (_has_value(out)) return String(out);
+			}
+		} catch (e) { /* rơi về fallback */ }
+		if (df.display_map && typeof df.display_map === "object" && _has_value(df.display_map[val])) {
+			return String(df.display_map[val]);
+		}
+		if (ctrl && ctrl.title_value_map && typeof ctrl.title_value_map === "object") {
+			const keys = Object.keys(ctrl.title_value_map);
+			for (let i = 0; i < keys.length; i += 1) {
+				if (ctrl.title_value_map[keys[i]] === val) return keys[i];
+			}
+		}
+		return val;
+	}
+
+	function apply_link_display(ctrl, value, fallbackText) {
+		if (!ctrl || !ctrl.$input || !ctrl.df || ctrl.df.fieldtype !== "Link") return;
+		const val = String(value === undefined || value === null ? "" : value);
+		if (!val) {
+			ctrl.$input.attr("title", "");
+			return;
+		}
+		let display = link_display_for(ctrl, val);
+		if (display === val && _has_value(fallbackText) && String(fallbackText) !== val) {
+			display = String(fallbackText);
+		}
+		// Giữ map hiển thị → docname để get_value() vẫn trả đúng mã gửi máy chủ.
+		ctrl.title_value_map = ctrl.title_value_map || {};
+		ctrl.title_value_map[display] = val;
+		if (ctrl.set_input_value) ctrl.set_input_value(display);
+		else ctrl.$input.val(display);
+		ctrl.$input.attr("title", display);
+	}
+
 	function make_control(parent, df, onchange) {
 		const ctrl = frappe.ui.form.make_control({ df: df, parent: parent[0], only_input: false });
 		ctrl.make_input();
 		ctrl.refresh();
-		if (onchange && ctrl.$input) {
-			ctrl.$input.on("change", onchange);
-			// Ô Link chỉ bắn change sau khi chọn xong gợi ý.
-			ctrl.$input.on("awesomplete-selectcomplete", onchange);
+		if (ctrl.$input) {
+			if (df && df.fieldtype === "Link") {
+				apply_link_display(ctrl, ctrl.get_value ? (ctrl.get_value() || "") : "", ctrl.$input.val());
+			}
+			if (onchange) {
+				const wrapped = function (e) {
+					if (df && df.fieldtype === "Link") {
+						apply_link_display(ctrl, ctrl.get_value ? (ctrl.get_value() || "") : "", ctrl.$input.val());
+					}
+					return onchange.call(this, e);
+				};
+				ctrl.$input.on("change", wrapped);
+				// Ô Link chỉ bắn change sau khi chọn xong gợi ý.
+				ctrl.$input.on("awesomplete-selectcomplete", wrapped);
+			}
 		}
 		return ctrl;
 	}
 
 	function set_control(ctrl, value) {
 		if (!ctrl || !ctrl.set_value) return;
-		try { ctrl.set_value(value === undefined || value === null ? "" : value); } catch (e) { /* bỏ qua */ }
+		const val = value === undefined || value === null ? "" : value;
+		try { ctrl.set_value(val); } catch (e) { /* bỏ qua */ }
+		if (ctrl.$input && ctrl.df && ctrl.df.fieldtype === "Link") {
+			apply_link_display(ctrl, val);
+		}
 	}
 
 	function notify(message, indicator) {
@@ -1368,6 +1815,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			color_pending: {},
 			color_options: [],
 			bucket_labels: {},
+			cost_labels: {},
 			rows: [],
 			active_id: "",
 			active_busy: false,
@@ -1381,21 +1829,35 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			contact_display: "",
 			contact_mobile: "",
 			contact_email: "",
+			prepared_by: "",
+			prepared_by_name: "",
+			prepared_by_field: "",
 			quote_date: today,
-			validity_days: 30,
-			valid_till: logic.valid_till_from(today, 30),
+			validity_days: 0,
+			validity_source: "",
+			valid_till: "",
+			valid_till_touched: false,
 			project: "",
 			project_display: "",
 			customer_address: "",
 			address_display: "",
+			company: "",
 			price_list: "",
-			currency: "VND",
+			currency: "",
+			currency_touched: false,
+			taxes_and_charges: "",
+			tax_templates: [],
+			payment_terms_template: "",
+			payment_terms_templates: [],
 			payment_terms: "",
 			note: "",
-			vat_rate: 10,
+			vat_rate: null,
 			quote_number: "",
 			quote_display: __("Nháp — chưa lưu"),
 			created_quotation: "",
+			loaded_quotation: "",
+			loaded_banner: "",
+			bucket_meta: [],
 			recalc_total: 0,
 			recalc_done: 0,
 			controls: {},
@@ -1403,14 +1865,24 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			catalog_loading: false,
 			catalog_search: "",
 			catalog_seq: 0,
+			catalog_page: 1,
+			catalog_total: 0,
+			catalog_has_more: false,
+			catalog_filters: { brands: [], accessory_brands: [], product_types: [], profile_systems: [] },
+			catalog_filter_values: { brand: "", accessory_brand: "", product_type: "", profile_system: "" },
+			catalog_selected: {},
+			quotation_list: [],
+			quotation_seq: 0,
 			modal: null,
 			modal_report_type: "",
 			modal_busy: false,
+			auto_timers: {},
 			all_collapsed: false,
 			draft_loaded: false,
 			dirty: false,
 			busy: false,
 			recalc_busy: false,
+			recalc_loading: false,
 		};
 	}
 
@@ -1428,6 +1900,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 						<span class="al-pc-badge al-pc-badge-unpriced" data-role="quote_state_pill">${esc(__("Nháp — chưa lưu"))}</span>
 						<button type="button" class="btn btn-sm btn-default" data-action="toggle-all">${esc(__("Thu gọn"))}</button>
 						<button type="button" class="btn btn-sm btn-default" data-action="reset-page">${esc(__("Làm mới"))}</button>
+						<button type="button" class="btn btn-sm btn-default" data-action="open-quotation-picker">${esc(__("Tải báo giá"))}</button>
+						<button type="button" class="btn btn-sm btn-default" data-action="export-quote">${esc(__("Xuất Excel"))}</button>
 						<div class="al-pc-menu-wrap">
 							<button type="button" class="btn btn-sm btn-default" data-action="toggle-report-menu">${esc(__("Báo cáo"))} ▾</button>
 							<div class="al-pc-menu" data-role="report_menu" hidden>
@@ -1517,6 +1991,87 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		load_quote_defaults(state);
 	}
 
+	function tax_template_label(state, name) {
+		const clean = String(name || "").trim();
+		if (!clean) return "";
+		const hit = (state && state.tax_templates || []).find((t) => t && String(t.name || "") === clean);
+		if (!hit) return clean;
+		const label = String(hit.label || "").trim();
+		return label && label !== hit.name ? label : clean;
+	}
+
+	function payment_terms_template_label(state, name) {
+		const clean = String(name || "").trim();
+		if (!clean) return "";
+		const hit = (state && state.payment_terms_templates || []).find((t) => t && String(t.name || "") === clean);
+		if (!hit) return clean;
+		const label = String(hit.label || "").trim();
+		return label && label !== hit.name ? label : clean;
+	}
+
+	function tax_note_text(state) {
+		const name = String(state.taxes_and_charges || "");
+		if (!name) return __("Chưa chọn mẫu thuế VAT — báo giá sẽ không cộng thuế GTGT.");
+		const hit = (state.tax_templates || []).find((t) => t && String(t.name || "") === name);
+		const rateText = logic.vat_valid_rate(state.vat_rate)
+			? logic.format_number(_num(state.vat_rate), 2) + "%" : "—";
+		if (!hit) return __("Mẫu VAT: {0} · Thuế suất: {1}", [name, rateText]);
+		const label = tax_template_label(state, name);
+		return __("Mẫu VAT: {0} · Thuế suất: {1}", [label, rateText]);
+	}
+
+	function payment_terms_note_text(state) {
+		const name = String(state.payment_terms_template || "");
+		if (!name) {
+			return state.payment_terms
+				? __("Điều khoản đã lưu: {0}", [state.payment_terms])
+				: __("Chọn mẫu điều khoản thanh toán.");
+		}
+		const hit = (state.payment_terms_templates || []).find((t) => t && String(t.name || "") === name);
+		const text = hit && hit.terms_text ? hit.terms_text : state.payment_terms;
+		const label = payment_terms_template_label(state, name);
+		return text ? __("{0} — {1}", [label, text]) : __("Mẫu đã chọn: {0}", [label]);
+	}
+
+	function validity_note_text(state) {
+		if (state.valid_till_touched) return __("Hiệu lực đã chỉnh tay — sửa trực tiếp ô ngày nếu cần.");
+		if (_num(state.validity_days) > 0) {
+			const source = state.validity_source ? __(" ({0})", [state.validity_source]) : "";
+			return __("Mặc định {0} ngày theo cấu hình{1}.", [logic.format_number(state.validity_days, 0), source]);
+		}
+		return __("Chọn ngày hiệu lực báo giá trực tiếp.");
+	}
+
+	function refresh_quote_notes(state) {
+		const $main = $(state.page.main);
+		$main.find('[data-role="tax_note"]').text(tax_note_text(state));
+		$main.find('[data-role="payment_terms_note"]').text(payment_terms_note_text(state));
+		$main.find('[data-role="validity_note"]').text(validity_note_text(state));
+		render_vat_error(state);
+	}
+
+	function set_tax_template_control(state, value) {
+		const ctrl = state.controls && state.controls.taxes_and_charges;
+		set_control(ctrl, value || "");
+		refresh_quote_notes(state);
+	}
+
+	function set_payment_terms_control(state, value) {
+		const ctrl = state.controls && state.controls.payment_terms_template;
+		set_control(ctrl, value || "");
+		refresh_quote_notes(state);
+	}
+
+	function set_validity_control(state, days) {
+		const n = _num(days) > 0 ? Math.round(_num(days)) : 0;
+		state.validity_days = n;
+		if (!state.valid_till_touched) {
+			state.valid_till = n > 0 ? logic.valid_till_from(state.quote_date, n) : (state.valid_till || "");
+			set_control(state.controls && state.controls.valid_till, state.valid_till);
+		}
+		refresh_quote_notes(state);
+	}
+
 	function render_quote_fields(state) {
 		const $main = $(state.page.main);
 		const $grid = $main.find('[data-role="quote_fields"]');
@@ -1531,6 +2086,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			fieldname: "customer", fieldtype: "Link", options: "Customer",
 			label: __("Khách hàng *"), reqd: 1,
 			get_query: () => ({ filters: { disabled: 0 } }),
+			get_display: () => state.customer_display || state.customer_name || state.customer || "",
 		}, () => {
 			const val = state.controls.customer.get_value() || "";
 			state.customer = val;
@@ -1543,6 +2099,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					const name = (r && r.customer_name) || "";
 					state.customer_name = name;
 					state.customer_display = name || val;
+					apply_link_display(state.controls.customer, val, name);
 					render_summary(state);
 					render_totals_bar(state);
 				});
@@ -1555,6 +2112,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		state.controls.contact_person = make_control($contact, {
 			fieldname: "contact_person", fieldtype: "Link", options: "Contact",
 			label: __("Người liên hệ"),
+			get_display: () => state.contact_display || state.contact_person || "",
 		}, () => {
 			const val = state.controls.contact_person.get_value() || "";
 			state.contact_person = val;
@@ -1571,6 +2129,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 						const row = r || {};
 						const full = [row.first_name || "", row.last_name || ""].join(" ").trim() || val;
 						state.contact_display = full;
+						apply_link_display(state.controls.contact_person, val, full);
 						if (!state.contact_mobile && (row.mobile_no || row.phone)) {
 							state.contact_mobile = row.mobile_no || row.phone || "";
 							set_control(state.controls.contact_mobile, state.contact_mobile);
@@ -1603,6 +2162,27 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			touch(state);
 		});
 
+		// Người lập phiếu — Link User (hiển thị đúng tên bản ghi User)
+		const $prep = add_cell();
+		state.controls.prepared_by = make_control($prep, {
+			fieldname: "prepared_by", fieldtype: "Link", options: "User",
+			label: __("Người lập phiếu"),
+			get_query: () => ({ filters: { enabled: 1, user_type: "System User" } }),
+			get_display: () => state.prepared_by_name || state.prepared_by || "",
+		}, () => {
+			state.prepared_by = state.controls.prepared_by.get_value() || "";
+			state.prepared_by_name = state.prepared_by;
+			touch(state);
+			if (state.prepared_by && frappe.db && frappe.db.get_value) {
+				frappe.db.get_value("User", state.prepared_by, "full_name", (r) => {
+					if (state.prepared_by !== (state.controls.prepared_by.get_value() || "")) return;
+					state.prepared_by_name = (r && r.full_name) || state.prepared_by;
+					apply_link_display(state.controls.prepared_by, state.prepared_by, state.prepared_by_name);
+					render_summary(state);
+				});
+			}
+		});
+
 		// Ngày báo giá
 		const $date = add_cell();
 		state.controls.quote_date = make_control($date, {
@@ -1610,41 +2190,35 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			default: state.quote_date,
 		}, () => {
 			state.quote_date = state.controls.quote_date.get_value() || "";
-			state.valid_till = logic.valid_till_from(state.quote_date, state.validity_days);
-			set_control(state.controls.valid_till, state.valid_till);
+			if (!state.valid_till_touched && _num(state.validity_days) > 0) {
+				state.valid_till = logic.valid_till_from(state.quote_date, state.validity_days);
+				set_control(state.controls.valid_till, state.valid_till);
+			}
+			refresh_quote_notes(state);
 			touch(state);
 			render_summary(state);
 		});
 
-		// Thời hạn hiệu lực
-		const $validity = add_cell();
-		state.controls.validity_days = make_control($validity, {
-			fieldname: "validity_days", fieldtype: "Select",
-			options: "15 ngày\n30 ngày\n45 ngày\n60 ngày",
-			label: __("Hiệu lực báo giá"),
-			default: "30 ngày",
-		}, () => {
-			const text = String(state.controls.validity_days.get_value() || "");
-			const n = parseInt(text, 10) || 30;
-			state.validity_days = n;
-			state.valid_till = logic.valid_till_from(state.quote_date, n);
-			set_control(state.controls.valid_till, state.valid_till);
-			touch(state);
-			render_summary(state);
-		});
-
-		// Ngày hiệu lực (tính tự động)
+		// Hiệu lực báo giá — Date chọn trực tiếp, mặc định đọc từ cấu hình
 		const $valid = add_cell();
 		state.controls.valid_till = make_control($valid, {
-			fieldname: "valid_till", fieldtype: "Date", label: __("Hiệu lực đến"),
-			read_only: 1,
+			fieldname: "valid_till", fieldtype: "Date", label: __("Hiệu lực báo giá đến"),
+			default: state.valid_till,
+		}, () => {
+			state.valid_till = state.controls.valid_till.get_value() || "";
+			state.valid_till_touched = true;
+			refresh_quote_notes(state);
+			touch(state);
+			render_summary(state);
 		});
+		$valid.append(`<div class="al-pc-field-note" data-role="validity_note"></div>`);
 
 		// Công trình
 		const $project = add_cell("al-pc-span-2");
 		state.controls.project = make_control($project, {
 			fieldname: "project", fieldtype: "Link", options: "Project",
 			label: __("Công trình"),
+			get_display: () => state.project_display || state.project || "",
 		}, () => {
 			const val = state.controls.project.get_value() || "";
 			state.project = val;
@@ -1654,6 +2228,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				frappe.db.get_value("Project", val, ["project_name"], (r) => {
 					if (state.project !== val) return;
 					state.project_display = (r && r.project_name) || val;
+					apply_link_display(state.controls.project, val, state.project_display);
 					render_summary(state);
 				});
 			}
@@ -1665,6 +2240,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		state.controls.customer_address = make_control($address, {
 			fieldname: "customer_address", fieldtype: "Link", options: "Address",
 			label: __("Địa chỉ công trình"),
+			get_display: () => state.address_display || state.customer_address || "",
 		}, () => {
 			const val = state.controls.customer_address.get_value() || "";
 			state.customer_address = val;
@@ -1682,55 +2258,97 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 							[a.pincode || "", a.country || ""].filter(Boolean).join(" "),
 						].filter((x) => String(x).trim() !== "");
 						state.address_display = parts.join(", ") || val;
+						apply_link_display(state.controls.customer_address, val, state.address_display);
 						render_summary(state);
 					});
 			}
 			render_summary(state);
 		});
 
-		// Bảng giá / tiền tệ (chỉ đọc — giá tính theo cấu hình bán hàng)
+		// Bảng giá — Link Price List
 		const $pl = add_cell();
 		state.controls.price_list = make_control($pl, {
-			fieldname: "price_list", fieldtype: "Data", label: __("Bảng giá"),
-			read_only: 1,
-		});
-		const $cur = add_cell();
-		state.controls.currency = make_control($cur, {
-			fieldname: "currency", fieldtype: "Data", label: __("Loại tiền"),
-			read_only: 1,
+			fieldname: "price_list", fieldtype: "Link", options: "Price List",
+			label: __("Bảng giá"),
+			get_query: () => ({ filters: { selling: 1, enabled: 1 } }),
+		}, () => {
+			state.price_list = state.controls.price_list.get_value() || "";
+			touch(state);
+			if (state.price_list && !state.currency_touched && frappe.db && frappe.db.get_value) {
+				frappe.db.get_value("Price List", state.price_list, "currency", (r) => {
+					const cur = (r && r.currency) || "";
+					if (cur && state.price_list && !state.currency_touched) {
+						state.currency = cur;
+						set_control(state.controls.currency, cur);
+						render_summary(state);
+					}
+				});
+			}
+			render_summary(state);
 		});
 
-		// VAT
-		const $vat = add_cell();
-		state.controls.vat_rate = make_control($vat, {
-			fieldname: "vat_rate", fieldtype: "Select",
-			options: "0%\n5%\n8%\n10%",
-			label: __("VAT (%)"),
-			default: "10%",
+		// Loại tiền — Link Currency
+		const $cur = add_cell();
+		state.controls.currency = make_control($cur, {
+			fieldname: "currency", fieldtype: "Link", options: "Currency",
+			label: __("Loại tiền"),
 		}, () => {
-			state.vat_rate = sync_vat_rate(state);
+			state.currency = state.controls.currency.get_value() || "";
+			state.currency_touched = true;
 			touch(state);
+			render_summary(state);
+		});
+
+		// VAT — Link mẫu thuế bán hàng, thuế suất đọc động
+		const $tax = add_cell("al-pc-span-2");
+		state.controls.taxes_and_charges = make_control($tax, {
+			fieldname: "taxes_and_charges", fieldtype: "Link",
+			options: "Sales Taxes and Charges Template",
+			label: __("Mẫu thuế VAT"),
+			get_query: () => {
+				const filters = { disabled: 0 };
+				if (state.company) filters.company = state.company;
+				return { filters: filters };
+			},
+			get_display: (val) => tax_template_label(state, val),
+		}, () => {
+			state.taxes_and_charges = state.controls.taxes_and_charges.get_value() || "";
+			const rate = logic.template_rate(state.tax_templates, state.taxes_and_charges);
+			state.vat_rate = rate !== null ? rate : null;
+			touch(state);
+			refresh_quote_notes(state);
 			render_summary(state);
 			render_totals_bar(state);
 			render_detail_header(state);
+			render_tiles(state);
 		});
-		state.controls.vat_rate.$wrapper.append(
-			`<div class="al-pc-field-error" data-role="vat_error"></div>`);
+		$tax.append(`<div class="al-pc-field-note" data-role="tax_note"></div>
+			<div class="al-pc-field-error" data-role="vat_error"></div>`);
+
+		// Điều khoản thanh toán — Link Payment Terms Template
+		const $terms = add_cell("al-pc-span-2");
+		state.controls.payment_terms_template = make_control($terms, {
+			fieldname: "payment_terms_template", fieldtype: "Link",
+			options: "Payment Terms Template",
+			label: __("Điều khoản thanh toán"),
+			get_display: (val) => payment_terms_template_label(state, val),
+		}, () => {
+			state.payment_terms_template = state.controls.payment_terms_template.get_value() || "";
+			const hit = (state.payment_terms_templates || [])
+				.find((t) => t && String(t.name || "") === state.payment_terms_template);
+			state.payment_terms = hit ? String(hit.terms_text || "") : "";
+			touch(state);
+			refresh_quote_notes(state);
+			render_summary(state);
+		});
+		state.controls.payment_terms = state.controls.payment_terms_template;
+		$terms.append(`<div class="al-pc-field-note" data-role="payment_terms_note"></div>`);
 
 		// Trạng thái báo giá
 		const $status = add_cell();
 		state.controls.quote_status = make_control($status, {
 			fieldname: "quote_status", fieldtype: "Data", label: __("Trạng thái báo giá"),
 			read_only: 1,
-		});
-
-		// Điều khoản thanh toán
-		const $terms = add_cell("al-pc-span-2");
-		state.controls.payment_terms = make_control($terms, {
-			fieldname: "payment_terms", fieldtype: "Data", label: __("Điều khoản thanh toán"),
-		}, () => {
-			state.payment_terms = state.controls.payment_terms.get_value() || "";
-			touch(state);
 		});
 
 		// Ghi chú
@@ -1747,42 +2365,35 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		set_control(state.controls.contact_person, state.contact_person);
 		set_control(state.controls.contact_mobile, state.contact_mobile);
 		set_control(state.controls.contact_email, state.contact_email);
+		set_control(state.controls.prepared_by, state.prepared_by);
 		set_control(state.controls.quote_date, state.quote_date);
-		set_control(state.controls.validity_days, (state.validity_days || 30) + " ngày");
 		set_control(state.controls.valid_till, state.valid_till);
 		set_control(state.controls.project, state.project);
 		set_control(state.controls.customer_address, state.customer_address);
 		set_control(state.controls.price_list, state.price_list);
 		set_control(state.controls.currency, state.currency);
-		set_vat_control(state, state.vat_rate);
+		state.controls.vat_rate = null;
+		set_control(state.controls.taxes_and_charges, state.taxes_and_charges);
+		set_control(state.controls.payment_terms_template, state.payment_terms_template);
 		set_control(state.controls.quote_status, state.quote_display);
-		set_control(state.controls.payment_terms, state.payment_terms);
 		$grid.find('[data-role="quote_note"]').val(state.note || "");
+		refresh_quote_notes(state);
 	}
 
 	function set_vat_control(state, value) {
-		const ctrl = state.controls && state.controls.vat_rate;
-		if (!ctrl) return;
-		const rate = _num(value);
-		const label = String(rate) + "%";
-		const options = String((ctrl.df && ctrl.df.options) || "0%\n5%\n8%\n10%").split("\n");
-		if (options.indexOf(label) < 0) {
-			ctrl.df.options = options.concat([label]).join("\n");
-			try { ctrl.refresh && ctrl.refresh(); } catch (e) { /* bỏ qua */ }
-		}
-		set_control(ctrl, label);
+		state.vat_rate = _num(value);
+		state.controls && (state.controls.vat_rate = null);
+		refresh_quote_notes(state);
 	}
 
 	function sync_vat_rate(state) {
-		const ctrl = state.controls && state.controls.vat_rate;
-		if (ctrl && typeof ctrl.get_value === "function") {
-			const raw = ctrl.get_value();
-			if (raw === undefined || raw === null || String(raw).trim() === "") {
-				state.vat_rate = 0;
-			} else {
-				state.vat_rate = _num(String(raw).replace("%", ""));
-			}
-		}
+		const val = state.controls && state.controls.taxes_and_charges
+			? state.controls.taxes_and_charges.get_value() : state.taxes_and_charges;
+		if (val !== undefined && val !== null) state.taxes_and_charges = String(val).trim();
+		const rate = logic.template_rate(state.tax_templates, state.taxes_and_charges);
+		if (rate !== null) state.vat_rate = rate;
+		if (state.vat_rate === null || state.vat_rate === undefined
+			|| String(state.vat_rate).trim() === "") return null;
 		return _num(state.vat_rate);
 	}
 
@@ -1792,16 +2403,20 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		if (c.contact_person && c.contact_person.get_value) state.contact_person = c.contact_person.get_value() || "";
 		if (c.contact_mobile && c.contact_mobile.get_value) state.contact_mobile = c.contact_mobile.get_value() || "";
 		if (c.contact_email && c.contact_email.get_value) state.contact_email = c.contact_email.get_value() || "";
+		if (c.prepared_by && c.prepared_by.get_value) state.prepared_by = c.prepared_by.get_value() || "";
 		if (c.quote_date && c.quote_date.get_value) state.quote_date = c.quote_date.get_value() || "";
-		if (c.validity_days && c.validity_days.get_value) {
-			const n = parseInt(String(c.validity_days.get_value() || ""), 10);
-			if (n > 0) state.validity_days = n;
-		}
+		if (c.valid_till && c.valid_till.get_value) state.valid_till = c.valid_till.get_value() || "";
 		if (c.project && c.project.get_value) state.project = c.project.get_value() || "";
 		if (c.customer_address && c.customer_address.get_value) state.customer_address = c.customer_address.get_value() || "";
-		if (c.payment_terms && c.payment_terms.get_value) state.payment_terms = c.payment_terms.get_value() || "";
+		if (c.price_list && c.price_list.get_value) state.price_list = c.price_list.get_value() || "";
+		if (c.currency && c.currency.get_value) state.currency = c.currency.get_value() || "";
+		if (c.taxes_and_charges && c.taxes_and_charges.get_value) {
+			state.taxes_and_charges = c.taxes_and_charges.get_value() || "";
+		}
+		if (c.payment_terms_template && c.payment_terms_template.get_value) {
+			state.payment_terms_template = c.payment_terms_template.get_value() || "";
+		}
 		state.vat_rate = sync_vat_rate(state);
-		if (!state.valid_till) state.valid_till = logic.valid_till_from(state.quote_date, state.validity_days);
 		const $note = $(state.page.main).find('[data-role="quote_note"]');
 		if ($note.length) state.note = $note.val() || "";
 	}
@@ -1812,22 +2427,57 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			method: "alumglass.api.pricing_center.get_quote_defaults",
 			callback: (r) => {
 				const d = (r && r.message) || {};
-				if (d.currency && !state.currency) {
-					state.currency = d.currency;
-					set_control(state.controls.currency, state.currency);
-				} else if (d.currency && state.currency === "VND") {
-					state.currency = d.currency;
-					set_control(state.controls.currency, state.currency);
-				}
+				if (d.company) state.company = d.company;
 				if (d.price_list && !state.price_list) {
 					state.price_list = d.price_list;
 					set_control(state.controls.price_list, state.price_list);
 				}
-				if (d.price_list && !state.controls.price_list.get_value()) {
-					set_control(state.controls.price_list, d.price_list);
+				if (d.currency && !state.currency) {
+					state.currency = d.currency;
+					set_control(state.controls.currency, state.currency);
+				}
+				if (d.prepared_by && !state.prepared_by) {
+					state.prepared_by = d.prepared_by;
+					state.prepared_by_name = d.prepared_by_name || d.prepared_by;
+					set_control(state.controls.prepared_by, state.prepared_by);
+				}
+				if (d.prepared_by_field) state.prepared_by_field = d.prepared_by_field;
+				if (Array.isArray(d.tax_templates)) {
+					state.tax_templates = d.tax_templates;
+					if (!state.taxes_and_charges && d.taxes_and_charges) {
+						state.taxes_and_charges = d.taxes_and_charges;
+						state.vat_rate = _num(d.vat_rate);
+						set_tax_template_control(state, state.taxes_and_charges);
+					}
+				}
+				if (Array.isArray(d.payment_terms_templates)) {
+					state.payment_terms_templates = d.payment_terms_templates;
+					if (state.controls && state.controls.payment_terms_template && state.payment_terms_template) {
+						apply_link_display(state.controls.payment_terms_template, state.payment_terms_template);
+					}
+					refresh_quote_notes(state);
+				}
+				if (d.tax_templates && Array.isArray(d.tax_templates) && state.controls && state.controls.taxes_and_charges) {
+					apply_link_display(state.controls.taxes_and_charges, state.taxes_and_charges);
+				}
+				if (!state.valid_till_touched && _num(d.validity_days) > 0) {
+					const prevDays = _num(state.validity_days);
+					const prevAuto = prevDays > 0
+						? logic.valid_till_from(state.quote_date, prevDays) : "";
+					state.validity_days = _num(d.validity_days);
+					state.validity_source = d.validity_source || "";
+					if (!state.valid_till || (prevAuto && state.valid_till === prevAuto)) {
+						state.valid_till = logic.valid_till_from(state.quote_date, state.validity_days);
+					}
+					set_control(state.controls.valid_till, state.valid_till);
 				}
 				if (d.bucket_labels && typeof d.bucket_labels === "object") {
 					state.bucket_labels = Object.assign({}, state.bucket_labels || {}, d.bucket_labels);
+					if ((state.rows || []).length) render_detail_tabs(state);
+				}
+				if (Array.isArray(d.bucket_meta)) state.bucket_meta = d.bucket_meta;
+				if (d.cost_labels && typeof d.cost_labels === "object") {
+					state.cost_labels = Object.assign({}, state.cost_labels || {}, d.cost_labels);
 					if ((state.rows || []).length) render_detail_tabs(state);
 				}
 				if (Array.isArray(d.color_options) && d.color_options.length) {
@@ -1842,8 +2492,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					if ((state.rows || []).length && state.meta) render_detail_body(state);
 				}
 				ensure_color_names(state);
+				refresh_quote_notes(state);
 				render_summary(state);
 				render_totals_bar(state);
+				maybe_auto_recalc_all(state);
 			},
 			error: () => { /* defaults không bắt buộc — máy chủ sẽ kiểm lại lúc tạo */ },
 		});
@@ -1892,10 +2544,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				$btn.text(__("Đang tạo báo giá…"));
 			} else if (state.created_quotation) {
 				$btn.text(__("Đã tạo {0}", [state.created_quotation]));
-			} else if ($btn.closest(".al-pc-bottom-actions").length) {
-				$btn.text(__("Tạo báo giá"));
 			} else {
-				$btn.text(__("Tạo báo giá"));
+				$btn.text(state.loaded_quotation ? __("Tạo báo giá mới") : __("Tạo báo giá"));
 			}
 		});
 	}
@@ -1922,6 +2572,19 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		return `<div class="al-pc-img-placeholder ${esc(cls || "")}">${esc(__("Chưa có ảnh"))}</div>`;
 	}
 
+	function route_slug(doctype) {
+		return String(doctype || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+	}
+
+	function record_link_html(doctype, name, label, extra_cls) {
+		const value = String(name || "").trim();
+		if (!value) return "—";
+		const text = String(label || value).trim() || value;
+		const href = "/app/" + route_slug(doctype) + "/" + encodeURIComponent(value);
+		// `title` là nhãn người-đọc-được; docname chỉ nằm trong href/data.
+		return `<a class="al-pc-rec-link ${esc(extra_cls || "")}" data-tile-link="1" data-docname="${esc(value)}" href="${esc(href)}" target="_blank" rel="noopener" title="${esc(text)}">${esc(text)}</a>`;
+	}
+
 	function render_tiles(state) {
 		const $main = $(state.page.main);
 		const $grid = $main.find('[data-role="product_grid"]');
@@ -1936,15 +2599,26 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			const priced = row.calc_status === "priced" && !row.stale;
 			const image = tile_image_html(row, "al-pc-tile-img");
 			const code = row.item_code || row.product_code || "—";
-			const name = row.product_name || row.description || code;
-			const desc = row.description || name;
-			const dims = logic.row_dimensions_text(row) || "—";
+			const pname = String(row.product_name || "").trim();
+			const rawDesc = String(row.description || "").trim();
+			// Một câu diễn giải thống nhất với bảng Tổng hợp/bản in, ⛔ nối hai nhãn.
+			const desc = logic.row_summary_text(row) || rawDesc || pname || code || "—";
+			const sizeInfo = logic.row_size_values(row);
+			const dims = (sizeInfo.width || sizeInfo.height)
+				? [sizeInfo.width || "—", sizeInfo.height || "—"].join(" × ") + " mm"
+				: (logic.row_dimensions_text(row) || "—");
 			const statusText = row_status_text(row);
 			const badge = row_status_badge_class(row);
 			const priceHtml = priced ? esc(logic.format_money(row.unit_price)) : "—";
 			const totalHtml = priced ? esc(logic.format_money(row.amount)) : "—";
-			const bomText = [row.bom_code || row.al_bom || "—", row.al_bom_version || ""]
-				.filter(Boolean).join(" · ");
+			const qtyText = logic.format_number(row.qty) + (row.uom ? " " + row.uom : "");
+			const bomValue = row.al_bom || "";
+			const bomLabel = row.bom_code || row.al_bom || "";
+			const versionValue = row.al_bom_version || "";
+			const cachedMeta = state.meta_cache && state.meta_cache[meta_key_for(row)];
+			const versionLabel = versionValue
+				? logic.row_version_label(row, cachedMeta && cachedMeta.config) : "";
+			const brandValue = row.brand || "";
 			return `
 				<div class="al-pc-tile ${row.id === activeId ? "is-active" : ""}" data-tile-id="${esc(row.id)}" role="button" tabindex="0" aria-pressed="${row.id === activeId ? "true" : "false"}">
 					<div class="al-pc-tile-media">
@@ -1953,23 +2627,22 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					</div>
 					<div class="al-pc-tile-main">
 						<div class="al-pc-tile-top">
-							<span class="al-pc-tile-code">${esc(code)}</span>
+							<span class="al-pc-tile-code" title="${esc(code)}">${esc(code)}</span>
 							<span class="al-pc-badge ${esc(badge)}">${esc(statusText)}</span>
+							<button type="button" class="al-pc-tile-x" data-tile-action="delete-row" data-row-id="${esc(row.id)}" title="${esc(__("Xoá sản phẩm khỏi báo giá"))}" aria-label="${esc(__("Xoá sản phẩm"))}">×</button>
 						</div>
-						<div class="al-pc-tile-name">${esc(name)}</div>
-						<div class="al-pc-tile-desc">${esc(desc)}</div>
+						<div class="al-pc-tile-desc" title="${esc(desc)}">${esc(desc)}</div>
 						<button type="button" class="al-pc-link-btn" data-tile-action="edit-desc" data-row-id="${esc(row.id)}">${esc(__("Sửa mô tả"))}</button>
-						<div class="al-pc-tile-meta">
-							<span>${esc(__("Mã KH"))}: ${esc(row.customer_product_code || "—")}</span>
-							<span>${esc(__("Kích thước"))}: ${esc(dims)}</span>
-							${tileColorText(state, row) ? `<span>${esc(__("Màu"))}: ${esc(tileColorText(state, row))}</span>` : ""}
+						<div class="al-pc-tile-fields">
+							<div class="al-pc-tile-field"><span>${esc(__("Mã KH"))}</span><b title="${esc(row.customer_product_code || "")}">${esc(row.customer_product_code || "—")}</b></div>
+							<div class="al-pc-tile-field"><span>${esc(__("Kích thước"))}</span><b>${esc(dims)}</b></div>
+							<div class="al-pc-tile-field"><span>${esc(__("Số lượng"))}</span><b>${esc(qtyText)}</b></div>
+							<div class="al-pc-tile-field"><span>${esc(__("Đơn giá"))}</span><b>${priceHtml}</b></div>
+							<div class="al-pc-tile-field"><span>${esc(__("Thành tiền"))}</span><b>${totalHtml}</b></div>
+							<div class="al-pc-tile-field"><span>${esc(__("BOM"))}</span><b>${record_link_html("AL BOM", bomValue, bomLabel)}</b></div>
+							<div class="al-pc-tile-field"><span>${esc(__("Phiên bản BOM"))}</span><b>${record_link_html("AL BOM Version", versionValue, versionLabel)}</b></div>
+							<div class="al-pc-tile-field"><span>${esc(__("Hãng nhôm"))}</span><b>${record_link_html("Brand", brandValue, brandValue)}</b></div>
 						</div>
-						<div class="al-pc-tile-foot">
-							<div class="al-pc-tile-qty">${esc(__("SL"))}: <b>${esc(logic.format_number(row.qty))}</b></div>
-							<div><span>${esc(__("Đơn giá"))}</span><b>${priceHtml}</b></div>
-							<div><span>${esc(__("Thành tiền"))}</span><b>${totalHtml}</b></div>
-						</div>
-						<div class="al-pc-tile-bom">${esc(__("BOM"))}: ${esc(bomText)}</div>
 					</div>
 				</div>`;
 		}).join("");
@@ -1980,8 +2653,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	// Khối Chi tiết sản phẩm
 	// ══════════════════════════════════════════════════════════════════
 	function meta_key_for(row) {
-		if (!row) return "";
-		return [row.al_bom || "", row.al_bom_version || "", row.al_bom_vars || "{}"].join("|");
+		return logic.meta_key_for_row(row);
 	}
 
 	function render_detail(state) {
@@ -2012,7 +2684,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		}
 		const priced = row.calc_status === "priced" && !row.stale;
 		const vatRate = _num(state.vat_rate);
-		const vatOk = vatRate >= 0 && vatRate <= 100;
+		const vatOk = logic.vat_valid_rate(state.vat_rate);
 		const unitVat = priced && vatOk ? _round(_num(row.unit_price) * (1 + vatRate / 100), 2) : 0;
 		const rowVat = logic.row_vat_amount(row, state.vat_rate);
 		const rowGrand = logic.row_grand_total(row, state.vat_rate);
@@ -2038,6 +2710,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			</div>`;
 		}
 		const bomLabel = row.bom_code || row.al_bom || "—";
+		const verCached = state.meta_cache && state.meta_cache[meta_key_for(row)];
+		const verLabel = row.al_bom_version
+			? logic.row_version_label(row, verCached && verCached.config) : "";
 		$box.html(`
 			<div class="al-pc-detail-head">
 				<div class="al-pc-detail-media">
@@ -2055,7 +2730,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					<div class="al-pc-detail-subline">
 						<span>${esc(__("Mã sản phẩm"))}: <b>${esc(row.item_code || row.product_code || "—")}</b></span>
 						<span>${esc(__("Mã KH"))}: <b>${esc(row.customer_product_code || "—")}</b></span>
-						<span>${esc(__("BOM"))}: <b>${esc(bomLabel)}</b>${row.al_bom_version ? " · " + esc(row.al_bom_version) : ""}</span>
+						<span>${esc(__("BOM"))}: <b>${record_link_html("AL BOM", row.al_bom, bomLabel)}</b>${row.al_bom_version ? " · " + record_link_html("AL BOM Version", row.al_bom_version, verLabel) : ""}</span>
 					</div>
 					<div class="al-pc-pricebar">
 						<div class="al-pc-price-main">
@@ -2075,6 +2750,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 							<button type="button" class="btn btn-sm btn-primary" data-detail-action="recalc" ${state.active_busy ? "disabled" : ""}>${state.active_busy ? esc(__("Đang tính...")) : esc(__("Tính lại"))}</button>
 							<button type="button" class="btn btn-sm btn-default" data-detail-action="open-dialog" ${state.active_busy ? "disabled" : ""}>${esc(__("Chọn tham số & tính giá"))}</button>
 							<button type="button" class="btn btn-sm btn-default" data-detail-action="copy-price" ${priced ? "" : "disabled"}>${esc(__("Sao chép giá"))}</button>
+							<button type="button" class="btn btn-sm btn-default" data-detail-action="show-bom-detail">${esc(__("Xem BOM"))}</button>
 							<button type="button" class="btn btn-xs btn-default" data-detail-action="delete-row">${esc(__("Xoá sản phẩm"))}</button>
 						</div>
 					</div>
@@ -2112,16 +2788,27 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			state.meta = cached.meta || {};
 			state.bomConfig = cached.config || {};
 			state.var_meta = cached.var_meta || {};
-			state.meta_key = key;
 			state.meta_loading_key = "";
 			state.meta_error = "";
 			fill_row_from_meta(row, state.meta, state.bomConfig);
+			if (state.bomConfig && state.bomConfig.version_label) {
+				row.al_bom_version_name = state.bomConfig.version_label;
+			}
+			apply_row_var_defaults(state, row, state.meta, state.bomConfig);
+			const next_key = meta_key_for(row);
+			state.meta_key = next_key;
+			if (next_key !== key) {
+				state.meta_cache[next_key] = cached;
+				state.meta_cache[key] = cached;
+				fill_row_from_meta(row, state.meta, state.bomConfig);
+			}
 			render_detail_body(state);
 			render_detail_header(state);
 			render_tiles(state);
 			render_summary(state);
 			render_totals_bar(state);
 			render_header(state);
+			maybe_auto_recalc_row(state, row);
 			return;
 		}
 		if (state.meta_loading_key === key) return;
@@ -2164,12 +2851,16 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			}
 			const names = ((meta_res && Array.isArray(meta_res.variables)) ? meta_res.variables : [])
 				.map((v) => v && v.var_name).filter(Boolean);
+			const selNames = ((config_res && Array.isArray(config_res.selection_variables)) ? config_res.selection_variables : [])
+				.map((v) => v && v.var_name).filter(Boolean);
+			selNames.forEach((n) => { if (names.indexOf(n) < 0) names.push(n); });
 			const finish_meta = (var_meta) => {
 				if (seq !== state.meta_seq) return;
 				const latest_row = row_by_id(state, row.id);
 				if (!latest_row || meta_key_for(latest_row) !== target_key) return;
+				const merged_meta = merge_config_into_meta(meta_res || {}, config_res || {});
 				const entry = {
-					meta: meta_res || {},
+					meta: merged_meta,
 					config: config_res || {},
 					var_meta: var_meta || {},
 				};
@@ -2179,14 +2870,22 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				state.meta = entry.meta;
 				state.bomConfig = entry.config;
 				state.var_meta = entry.var_meta;
-				state.meta_key = target_key;
 				fill_row_from_meta(latest_row, entry.meta, entry.config);
+				if (entry.config.version_label) {
+					latest_row.al_bom_version_name = entry.config.version_label;
+				}
+				apply_row_var_defaults(state, latest_row, entry.meta, entry.config);
+				const next_key = meta_key_for(latest_row);
+				state.meta_cache[next_key] = entry;
+				state.meta_key = next_key;
+				state.meta_loading_key = "";
 				render_detail_body(state);
 				render_detail_header(state);
 				render_tiles(state);
 				render_summary(state);
 				render_totals_bar(state);
 				render_header(state);
+				maybe_auto_recalc_row(state, latest_row);
 			};
 			if (!names.length) {
 				finish_meta({});
@@ -2240,6 +2939,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			args: {
 				bom_code: row.al_bom,
 				bom_version: row.al_bom_version || "",
+				profile_system: row_vars(row)._profile_system || "",
+				accessory_set: row_vars(row)._accessory_set || "",
 			},
 			callback: (r) => {
 				config_res = (r && r.message) || {};
@@ -2250,6 +2951,146 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				config_res = {};
 				finish_pair();
 			},
+		});
+	}
+
+	// Nạp meta/config cho 1 dòng bất kỳ (không đụng khối Chi tiết đang mở) và
+	// ghi đủ `state.meta_cache` + áp tham số mặc định. Dùng khi thêm hàng loạt,
+	// tải lại báo giá nhiều dòng và «Tính lại tất cả» để ⛔ gửi params thiếu meta.
+	function fetch_row_meta(state, row, done) {
+		const callback = typeof done === "function" ? done : function () {};
+		if (!row || !row.al_bom) { callback(null); return; }
+		if (typeof frappe === "undefined" || typeof frappe.call !== "function") {
+			callback(null);
+			return;
+		}
+		const key = meta_key_for(row);
+		if (state.meta_cache && state.meta_cache[key]) {
+			const cached = state.meta_cache[key];
+			fill_row_from_meta(row, cached.meta || {}, cached.config || {});
+			if (cached.config && cached.config.version_label) {
+				row.al_bom_version_name = cached.config.version_label;
+			}
+			apply_row_var_defaults(state, row, cached.meta || {}, cached.config || {});
+			state.meta_cache[meta_key_for(row)] = cached;
+			callback(cached);
+			return;
+		}
+		let pending = 2;
+		let meta_res = null;
+		let config_res = null;
+		let failed = "";
+		const finish_pair = () => {
+			pending -= 1;
+			if (pending > 0) return;
+			if (failed || !meta_res) { callback(null); return; }
+			let target_key = key;
+			const current_row = row_by_id(state, row.id) || row;
+			if (!current_row.al_bom_version && config_res && config_res.current_version) {
+				current_row.al_bom_version = config_res.current_version;
+				target_key = meta_key_for(current_row);
+			}
+			const names = ((meta_res && Array.isArray(meta_res.variables)) ? meta_res.variables : [])
+				.map((v) => v && v.var_name).filter(Boolean);
+			const selNames = ((config_res && Array.isArray(config_res.selection_variables))
+				? config_res.selection_variables : [])
+				.map((v) => v && v.var_name).filter(Boolean);
+			selNames.forEach((n) => { if (names.indexOf(n) < 0) names.push(n); });
+			const finish_meta = (var_meta) => {
+				const latest_row = row_by_id(state, row.id) || row;
+				if (!latest_row) { callback(null); return; }
+				const entry = {
+					meta: merge_config_into_meta(meta_res || {}, config_res || {}),
+					config: config_res || {},
+					var_meta: var_meta || {},
+				};
+				state.meta_cache = state.meta_cache || {};
+				state.meta_cache[key] = entry;
+				state.meta_cache[target_key] = entry;
+				fill_row_from_meta(latest_row, entry.meta, entry.config);
+				if (entry.config.version_label) {
+					latest_row.al_bom_version_name = entry.config.version_label;
+				}
+				apply_row_var_defaults(state, latest_row, entry.meta, entry.config);
+				state.meta_cache[meta_key_for(latest_row)] = entry;
+				callback(entry);
+			};
+			if (!names.length) { finish_meta({}); return; }
+			frappe.call({
+				method: "alumglass.api.pricing_center.get_variable_groups",
+				args: { variable_names: JSON.stringify(names) },
+				callback: (r2) => finish_meta((r2 && r2.message) || {}),
+				error: () => finish_meta({}),
+			});
+		};
+		const params = {
+			al_bom: row.al_bom,
+			al_bom_version: row.al_bom_version || "",
+			al_bom_vars: row.al_bom_vars || "{}",
+			item_code: row.item_code || "",
+			item_name: row.product_name || "",
+			parent: "new-pricing-center",
+			parenttype: "Quotation",
+		};
+		const call_meta = (with_params) => {
+			frappe.call({
+				method: "alumglass.api.get_variable_set_for_bom",
+				args: with_params ? {
+					bom_code: row.al_bom,
+					quotation_item_name: "",
+					params: JSON.stringify(params),
+				} : { bom_code: row.al_bom },
+				callback: (r) => {
+					meta_res = (r && r.message) || {};
+					finish_pair();
+				},
+				error: (err) => {
+					if (with_params) { call_meta(false); return; }
+					failed = logic.server_error_message(err, "");
+					finish_pair();
+				},
+			});
+		};
+		call_meta(true);
+		frappe.call({
+			method: "alumglass.api.pricing_center.get_bom_config",
+			args: {
+				bom_code: row.al_bom,
+				bom_version: row.al_bom_version || "",
+				profile_system: row_vars(row)._profile_system || "",
+				accessory_set: row_vars(row)._accessory_set || "",
+			},
+			callback: (r) => {
+				config_res = (r && r.message) || {};
+				finish_pair();
+			},
+			error: () => {
+				config_res = {};
+				finish_pair();
+			},
+		});
+	}
+
+	// Nạp meta cho MỌI dòng cần thiết một lượt (song song), gọi `done(số dòng nạp xong)`.
+	function preload_rows_meta(state, rows, done) {
+		const list = Array.isArray(rows) ? rows : [];
+		const total = list.length;
+		const pending = logic.rows_needing_meta(list, state.meta_cache || {});
+		if (!pending.length) {
+			if (typeof done === "function") done(total);
+			return;
+		}
+		let remaining = pending.length;
+		let loaded = 0;
+		pending.forEach((row) => {
+			fetch_row_meta(state, row, (entry) => {
+				if (entry) loaded += 1;
+				remaining -= 1;
+				if (remaining <= 0 && typeof done === "function") {
+					// Số dòng đã có meta = dòng đã có sẵn cache + dòng nạp xong.
+					done(total - pending.length + loaded);
+				}
+			});
 		});
 	}
 
@@ -2339,6 +3180,20 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function create_var_control(state, row, $cell, v, val, is_system) {
+		// Ô Select hiển thị option đầu tiên khi chưa có giá trị ⇒ phải ghi đúng
+		// giá trị đang thấy vào vars, tránh "thấy một đằng, gửi một nẻo".
+		if (String(v && v.var_type || "") === "Select" && !_has_value(val)) {
+			const opts = String(v.select_options || "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+			if (opts.length) {
+				val = opts[0];
+				const vv = row_vars(row);
+				if (!_has_value(vv[v.var_name])) {
+					vv[v.var_name] = val;
+					save_row_vars(row, vv);
+					row.params_text = logic.params_text_from_vars(vv, (state.meta && state.meta.variables) || [], state.color_names || {});
+				}
+			}
+		}
 		let df = var_field_df(v, val);
 		let selCfg = null;
 		if (String(v.var_type || "") === "Select") {
@@ -2361,6 +3216,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		} else if (_has_value(val)) {
 			set_control(ctrl, val);
 		}
+		if (df.description) {
+			$cell.append(`<div class="al-pc-field-note">${esc(df.description)}</div>`);
+		}
 		return ctrl;
 	}
 
@@ -2368,13 +3226,18 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const type = String((v && v.var_type) || "Data");
 		const label = logic.quick_param_label((v && (v.var_label || v.var_name)) || "");
 		const defaultVal = value === undefined || value === null ? "" : value;
+		const reqd = v && v.is_required ? 1 : 0;
+		const base = {
+			fieldname: "al_var_" + String(v.var_name).replace(/[^A-Za-z0-9_]/g, "_"),
+			label: label,
+			reqd: reqd,
+			description: String((v && v.description) || ""),
+		};
 		if (type === "Float" || type === "Int" || type === "Currency" || type === "Percent") {
-			return {
-				fieldname: "al_var_" + String(v.var_name).replace(/[^A-Za-z0-9_]/g, "_"),
+			return Object.assign({}, base, {
 				fieldtype: type === "Int" ? "Int" : type,
-				label: label,
 				default: defaultVal,
-			};
+			});
 		}
 		if (type === "Select") {
 			let options = String(v.select_options || "");
@@ -2382,37 +3245,29 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			if (valText && options.split("\n").indexOf(valText) < 0) {
 				options = [valText, options].filter(Boolean).join("\n");
 			}
-			return {
-				fieldname: "al_var_" + String(v.var_name).replace(/[^A-Za-z0-9_]/g, "_"),
+			return Object.assign({}, base, {
 				fieldtype: "Select",
 				options: options,
-				label: label,
 				default: defaultVal,
-			};
+			});
 		}
 		if (type === "Link" && v.link_doctype) {
-			return {
-				fieldname: "al_var_" + String(v.var_name).replace(/[^A-Za-z0-9_]/g, "_"),
+			return Object.assign({}, base, {
 				fieldtype: "Link",
 				options: v.link_doctype,
-				label: label,
 				default: defaultVal,
-			};
+			});
 		}
 		if (type === "Check") {
-			return {
-				fieldname: "al_var_" + String(v.var_name).replace(/[^A-Za-z0-9_]/g, "_"),
+			return Object.assign({}, base, {
 				fieldtype: "Check",
-				label: label,
 				default: (defaultVal === true || defaultVal === 1 || String(defaultVal) === "1") ? 1 : 0,
-			};
+			});
 		}
-		return {
-			fieldname: "al_var_" + String(v.var_name).replace(/[^A-Za-z0-9_]/g, "_"),
+		return Object.assign({}, base, {
 			fieldtype: "Data",
-			label: label,
 			default: defaultVal,
-		};
+		});
 	}
 
 	// Bù các trường định danh còn trống của dòng từ metadata/cấu hình BOM.
@@ -2433,13 +3288,62 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		if (!row.al_bom_name) row.al_bom_name = cfg.bom_name || mm.bom_name || "";
 		if (!row.product_type) row.product_type = cfg.product_type_name || "";
 		if (!row.brand) row.brand = cfg.brand || mm.brand || "";
-		if (!row.profile_system) row.profile_system = mm.profile_system_name || mm.profile_system_code || "";
-		if (!row.accessory_set) row.accessory_set = mm.accessory_set_name || mm.accessory_set_code || "";
+		if (!row.profile_system) {
+			row.profile_system = cfg.profile_system_name || cfg.profile_system_code
+				|| mm.profile_system_name || mm.profile_system_code || "";
+		}
+		if (!row.accessory_set) {
+			row.accessory_set = cfg.accessory_set_name || cfg.accessory_set_code
+				|| mm.accessory_set_name || mm.accessory_set_code || "";
+		}
 		if (!row.glass_summary && Array.isArray(mm.glass_groups)) {
 			row.glass_summary = mm.glass_groups
 				.map((g) => (g && (g.effective_name || g.effective_code || g.default)) || "")
 				.filter(Boolean).join(", ");
 		}
+	}
+
+	// Bổ sung biến lựa chọn phụ kiện (từ bộ phụ kiện mặc định) vào danh sách
+	// biến hiển thị của BOM nếu Bộ biến chưa khai — đúng tham số engine yêu cầu.
+	function merge_config_into_meta(meta, config) {
+		const base = Object.assign({}, meta || {});
+		const vars = Array.isArray(base.variables) ? base.variables.slice() : [];
+		const have = {};
+		vars.forEach((v) => { if (v && v.var_name) have[String(v.var_name)] = 1; });
+		const selection = Array.isArray(config && config.selection_variables) ? config.selection_variables : [];
+		selection.forEach((sv) => {
+			if (!sv || !sv.var_name) return;
+			const name = String(sv.var_name);
+			if (have[name]) return;
+			have[name] = 1;
+			vars.push({
+				var_name: name,
+				var_label: sv.var_label || name,
+				var_type: sv.var_type || "Select",
+				select_options: sv.select_options || "",
+				default_value: sv.default_value || "",
+				group_label: sv.group_label || __("Phụ kiện"),
+				description: "",
+				is_system: 0,
+				is_required: sv.required ? 1 : 0,
+				link_doctype: "",
+			});
+		});
+		base.variables = vars;
+		return base;
+	}
+
+	function apply_row_var_defaults(state, row, meta, config) {
+		if (!row) return false;
+		const variables = (meta && Array.isArray(meta.variables)) ? meta.variables : [];
+		const before = JSON.stringify(row_vars(row));
+		const vars = logic.vars_with_config_defaults(row_vars(row), meta, config);
+		const after = JSON.stringify(vars);
+		if (after !== before) save_row_vars(row, vars);
+		if (after !== before || !row.params_text) {
+			row.params_text = logic.params_text_from_vars(vars, variables, state.color_names || {});
+		}
+		return after !== before;
 	}
 
 	function mark_row_stale(state, row) {
@@ -2452,6 +3356,27 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		render_summary(state);
 		render_totals_bar(state);
 		render_detail_tabs(state);
+		schedule_auto_recalc(state, row);
+	}
+
+	// Tự tính lại khi đủ tham số sau khi người dùng đổi biến/cấu hình (gộp
+	// nhịp gõ, tính nền không bật popup). Thiếu biến bắt buộc thì chờ.
+	function schedule_auto_recalc(state, row) {
+		if (!row || !row.id || !row.al_bom) return;
+		if (typeof setTimeout !== "function" || typeof frappe === "undefined" || typeof frappe.call !== "function") return;
+		state.auto_timers = state.auto_timers || {};
+		if (state.auto_timers[row.id]) clearTimeout(state.auto_timers[row.id]);
+		state.auto_timers[row.id] = setTimeout(() => {
+			delete state.auto_timers[row.id];
+			const current = row_by_id(state, row.id);
+			if (!current || !current.al_bom || state.recalc_busy) return;
+			const cached = state.meta_cache && state.meta_cache[meta_key_for(current)];
+			if (!cached) return;
+			const variables = cached.meta && Array.isArray(cached.meta.variables) ? cached.meta.variables : [];
+			if (!logic.vars_ready(variables, row_vars(current))) return;
+			if (current._auto_calc_key === meta_key_for(current)) return;
+			recalc_row(state, current.id, { quiet: true, background: true });
+		}, 450);
 	}
 
 	function on_row_param_change(state, row, name, ctrl, is_system, rawValue) {
@@ -2487,7 +3412,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				<section class="al-pc-panel">
 					<div class="al-pc-panel-head">
 						<h4>${esc(__("Chọn BOM & cấu hình"))}</h4>
-						<button type="button" class="btn btn-xs btn-default" data-detail-action="open-dialog">${esc(__("Đổi cấu hình đầy đủ…"))}</button>
+						<span class="al-pc-panel-actions">
+							<button type="button" class="btn btn-xs btn-default" data-detail-action="show-bom-detail">${esc(__("Xem định nghĩa BOM"))}</button>
+							<button type="button" class="btn btn-xs btn-default" data-detail-action="open-dialog">${esc(__("Đổi cấu hình đầy đủ…"))}</button>
+						</span>
 					</div>
 					<div class="al-pc-form-grid" data-role="cfg_fields"></div>
 					<div class="al-pc-kv-grid" data-role="cfg_info"></div>
@@ -2584,6 +3512,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const bomCtrl = make_control($bomCell, {
 			fieldname: "row_al_bom", fieldtype: "Link", options: "AL BOM", label: __("BOM sản phẩm"),
 			default: row.al_bom || "",
+			get_display: (val) => (val === row.al_bom
+				? (row.bom_code || row.al_bom_name || meta.bom_name || val) : val),
 		}, () => {
 			const nextBom = bomCtrl.get_value() || "";
 			if (!nextBom || nextBom === row.al_bom) return;
@@ -2600,6 +3530,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			label: __("Phiên bản BOM"),
 			get_query: () => ({ filters: { bom: row.al_bom || "" } }),
 			default: currentVersion,
+			get_display: (val) => (val === row.al_bom_version
+				? (logic.row_version_label(row, config) || val) : val),
 		}, () => {
 			const nextVer = verCtrl.get_value() || "";
 			if (nextVer === row.al_bom_version) return;
@@ -2616,6 +3548,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const brandCtrl = make_control($brandCell, {
 			fieldname: "row_brand", fieldtype: "Link", options: "Brand", label: __("Hãng nhôm"),
 			default: vars._brand || brandBase || "",
+			get_display: (val) => (val === brandBase ? (meta.brand || config.brand || val) : val),
 		}, () => {
 			const val = brandCtrl.get_value() || "";
 			const vv = row_vars(row);
@@ -2634,6 +3567,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const profileCtrl = make_control($profileCell, {
 			fieldname: "row_profile_system", fieldtype: "Link", options: "AL Profile System",
 			label: __("Hệ nhôm"), default: vars._profile_system || profileBase || "",
+			get_display: (val) => (val === profileBase
+				? (config.profile_system_name || meta.profile_system_name || val) : val),
 		}, () => {
 			const val = profileCtrl.get_value() || "";
 			const vv = row_vars(row);
@@ -2642,6 +3577,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			row.profile_system = val || meta.profile_system_name || profileBase;
 			row.params_text = logic.params_text_from_vars(vv, (state.meta && state.meta.variables) || [], state.color_names || {});
 			mark_row_stale(state, row);
+			reload_active_meta(state, row);
 		});
 		set_control(profileCtrl, vars._profile_system || profileBase || "");
 		state.detail_controls.profile_system = profileCtrl;
@@ -2652,6 +3588,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const accCtrl = make_control($accCell, {
 			fieldname: "row_accessory_set", fieldtype: "Link", options: "AL Accessory Set",
 			label: __("Bộ phụ kiện"), default: vars._accessory_set || accBase || "",
+			get_display: (val) => (val === accBase
+				? (config.accessory_set_name || meta.accessory_set_name || val) : val),
 		}, () => {
 			const val = accCtrl.get_value() || "";
 			const vv = row_vars(row);
@@ -2660,6 +3598,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			row.accessory_set = val || meta.accessory_set_name || accBase;
 			row.params_text = logic.params_text_from_vars(vv, (state.meta && state.meta.variables) || [], state.color_names || {});
 			mark_row_stale(state, row);
+			reload_active_meta(state, row);
 		});
 		set_control(accCtrl, vars._accessory_set || accBase || "");
 		state.detail_controls.accessory_set = accCtrl;
@@ -2670,6 +3609,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const ctCtrl = make_control($ctCell, {
 			fieldname: "row_cost_template", fieldtype: "Link", options: "AL Cost Template",
 			label: __("Mẫu tính giá"), default: vars._cost_template || ctBase || "",
+			get_display: (val) => (val === ctBase
+				? (config.cost_template_name || meta.cost_template_name || val) : val),
 		}, () => {
 			const val = ctCtrl.get_value() || "";
 			const vv = row_vars(row);
@@ -2685,7 +3626,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		// ĐVT
 		const $uomCell = add_cfg_cell();
 		const uomCtrl = make_control($uomCell, {
-			fieldname: "row_uom", fieldtype: "Data", label: __("Đơn vị tính"),
+			fieldname: "row_uom", fieldtype: "Link", options: "UOM", label: __("Đơn vị tính"),
 			default: row.uom || meta.uom || config.uom || "",
 		}, () => {
 			row.uom = uomCtrl.get_value() || "";
@@ -2722,11 +3663,23 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		if (!inputVars.length) {
 			$inputFields.html(`<div class="al-pc-empty al-pc-span-full">${esc(__("BOM này chưa khai tham số đầu vào."))}</div>`);
 		} else {
+			const groupOrder = [];
+			const grouped = {};
 			inputVars.forEach((v) => {
-				const $cell = $('<div class="al-pc-fg"></div>').appendTo($inputFields);
-				const val = vars[v.var_name] !== undefined ? vars[v.var_name] : v.default_value;
-				const ctrl = create_var_control(state, row, $cell, v, val, false);
-				state.detail_controls["var:" + v.var_name] = ctrl;
+				const label = String(v.group_label || (state.var_meta && state.var_meta[v.var_name] && state.var_meta[v.var_name].group_label) || __("Thông số sản phẩm")).trim();
+				const key = label || __("Thông số sản phẩm");
+				if (!grouped[key]) { grouped[key] = []; groupOrder.push(key); }
+				grouped[key].push(v);
+			});
+			groupOrder.forEach((groupLabel) => {
+				$inputFields.append(`<div class="al-pc-var-group-title al-pc-span-full">${esc(__(groupLabel))}</div>`);
+				const $groupGrid = $('<div class="al-pc-form-grid al-pc-span-full"></div>').appendTo($inputFields);
+				grouped[groupLabel].forEach((v) => {
+					const $cell = $('<div class="al-pc-fg"></div>').appendTo($groupGrid);
+					const val = _has_value(vars[v.var_name]) ? vars[v.var_name] : v.default_value;
+					const ctrl = create_var_control(state, row, $cell, v, val, false);
+					state.detail_controls["var:" + v.var_name] = ctrl;
+				});
 			});
 		}
 
@@ -2762,6 +3715,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					fieldname: "al_glass_" + String(rep).replace(/[^A-Za-z0-9_]/g, "_"),
 					fieldtype: "Link", options: "AL Glass Master",
 					label: __(g.label || rep), default: current,
+					get_display: (val) => (val === current ? (g.effective_name || g.label || val) : val),
 				}, () => {
 					const val = ctrl.get_value() || "";
 					const vv = row_vars(row);
@@ -2851,7 +3805,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			});
 			colorVars.forEach((v) => {
 				const $cell = $('<div class="al-pc-fg"></div>').appendTo($colorFields);
-				const val = vars[v.var_name] !== undefined ? vars[v.var_name] : v.default_value;
+				const val = _has_value(vars[v.var_name]) ? vars[v.var_name] : v.default_value;
 				const ctrl = create_var_control(state, row, $cell, v, val, false);
 				state.detail_controls["var:" + v.var_name] = ctrl;
 			});
@@ -3028,35 +3982,100 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		render_detail(state);
 	}
 
+	function bucket_meta_for(state, code) {
+		const clean = String(code || "").trim();
+		if (!clean) return null;
+		const list = (state && Array.isArray(state.bucket_meta)) ? state.bucket_meta : [];
+		for (let i = 0; i < list.length; i += 1) {
+			const item = list[i] || {};
+			const itemCode = String(item.code || "").trim();
+			const itemName = String(item.name || "").trim();
+			if (itemCode === clean || itemName === clean) return item;
+		}
+		return null;
+	}
+
 	function bucket_label_for(state, code) {
 		const clean = String(code || "").trim();
 		if (!clean) return __("Nhóm khác");
-		const known = KNOWN_BUCKET_LABELS[clean] || KNOWN_BUCKET_LABELS[clean.toUpperCase()];
-		if (known) return __(known);
+		const meta = bucket_meta_for(state, clean);
+		if (meta && (meta.label || meta.name)) return String(meta.label || meta.name);
 		const labels = (state && state.bucket_labels) || {};
 		const label = labels[clean] || labels[clean.toUpperCase()] || "";
-		return label ? String(label) : __("Nhóm khác");
+		if (label) return String(label);
+		// Dự phòng cuối khi chưa nạp được danh sách nhóm từ máy chủ.
+		const known = KNOWN_BUCKET_LABELS[clean] || KNOWN_BUCKET_LABELS[clean.toUpperCase()];
+		if (known) return __(known);
+		return __("Nhóm khác");
 	}
 
-	function install_position_text(row, line) {
+	function cost_label_for(state, code, fallback) {
+		const clean = String(code || "").trim();
+		if (fallback) return String(fallback);
+		const labels = (state && state.cost_labels) || {};
+		if (labels[clean]) return String(labels[clean]);
+		const bl = (state && state.bucket_labels) || {};
+		if (bl[clean]) return String(bl[clean]);
+		const meta = bucket_meta_for(state, clean);
+		if (meta && (meta.label || meta.name)) return String(meta.label || meta.name);
+		const known = KNOWN_COST_LABELS[clean];
+		if (known) return __(known);
+		return logic.enum_display_label(clean) || clean;
+	}
+
+	function is_aluminum_bucket(state, code) {
+		const clean = String(code || "").trim();
+		if (!clean) return false;
+		const meta = bucket_meta_for(state, clean);
+		if (meta) {
+			const hay = [meta.label, meta.name, meta.role, meta.report_group, meta.source_type]
+				.join(" ").toLowerCase();
+			if (hay.indexOf("nhôm") >= 0 || hay.indexOf("nhom") >= 0
+				|| hay.indexOf("alumin") >= 0 || hay.indexOf("profile") >= 0) {
+				return true;
+			}
+			// Có metadata nhóm từ máy chủ ⇒ tin metadata, ⛔ đoán theo mã.
+			return false;
+		}
+		const label = bucket_label_for(state, clean).toLowerCase();
+		if (label.indexOf("nhôm") >= 0 || label.indexOf("nhom") >= 0) return true;
+		return /(^|_)NHOM(_|$)|ALUMIN/.test(clean.toUpperCase());
+	}
+
+	function install_position_text(row, line, variables) {
 		const direct = String((line && line.install_position) || "").trim();
 		if (direct && direct !== "—") return direct;
 		const vars = row_vars(row);
-		let condition = "";
-		const conditionKeys = ["install_condition", "installation_condition", "install_position", "installation_position"];
-		for (let i = 0; i < conditionKeys.length; i += 1) {
-			const val = String(vars[conditionKeys[i]] || "").trim();
-			if (val) { condition = val; break; }
-		}
-		let height = "";
-		const heightKeys = ["installation_height_m", "install_height_m", "install_height", "installation_height"];
-		for (let i = 0; i < heightKeys.length; i += 1) {
-			const n = _num(vars[heightKeys[i]]);
-			if (n > 0) {
-				height = Math.abs(n - Math.round(n)) < 1e-9
-					? String(Math.round(n)) : String(n).replace(".", ",");
-				break;
+		const list = Array.isArray(variables) ? variables : [];
+		const pick_var = (nameRe, labelRe) => {
+			for (let i = 0; i < list.length; i += 1) {
+				const v = list[i] || {};
+				const name = String(v.var_name || "").trim();
+				if (!name || !_has_value(vars[name])) continue;
+				const label = String(v.var_label || "").trim();
+				const nameHit = nameRe.test(name);
+				const labelHit = labelRe.test(label);
+				if (!nameHit && !labelHit) continue;
+				return String(vars[name]);
 			}
+			return "";
+		};
+		let condition = pick_var(/install.*(condition|position)/i, /vị trí lắp|vi tri lap/i);
+		if (!condition) {
+			const names = Object.keys(vars);
+			for (let i = 0; i < names.length; i += 1) {
+				if (/install.*(condition|position)/i.test(names[i]) && _has_value(vars[names[i]])) {
+					condition = String(vars[names[i]]);
+					break;
+				}
+			}
+		}
+		const heightRaw = pick_var(/install.*height/i, /chiều cao lắp|chieu cao lap/i);
+		let height = "";
+		const n = _num(heightRaw);
+		if (n > 0) {
+			height = Math.abs(n - Math.round(n)) < 1e-9
+				? String(Math.round(n)) : String(n).replace(".", ",");
 		}
 		if (condition && height) return __("{0} · cao {1}m", [condition, height]);
 		if (height) return __("Tiêu chuẩn · cao {0}m", [height]);
@@ -3088,7 +4107,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		let panel = "";
 		if (tab === "lines") panel = detail_lines_panel(state, row, result);
 		else if (tab === "cost") panel = detail_cost_panel(state, row, result, config);
-		else panel = detail_analysis_panel(state, row, result);
+		else panel = detail_analysis_panel(state, row, result, config);
 		$box.html(`
 			<div class="al-pc-tabbar">
 				${tabs.map((t) => `<button type="button" class="al-pc-tab ${t.key === tab ? "is-active" : ""}" data-detail-tab="${esc(t.key)}">${esc(t.label)}</button>`).join("")}
@@ -3101,48 +4120,72 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		if (!result || !lines.length) {
 			return `<div class="al-pc-empty">${esc(__("Chưa có kết quả tính giá cho sản phẩm này. Nhập tham số rồi bấm «Tính lại» (hoặc mở «Chọn tham số & tính giá»)."))}</div>`;
 		}
-		const rows = lines.map((line, idx) => {
-			const w = _num(line.width);
-			const h = _num(line.height);
-			const dims = [w > 0 ? logic.format_number(w) : "", h > 0 ? logic.format_number(h) : ""]
-				.filter(Boolean).join(" × ");
+		const rowVars = row_vars(row);
+		const rowQty = _num(row.qty) > 0 ? _num(row.qty) : 1;
+		const colorList = Array.isArray(state.color_options) ? state.color_options : [];
+		const colorNames = state.color_names || {};
+		const body = lines.map((line, idx) => {
+			if (!line || typeof line !== "object") return "";
+			const m = logic.line_metrics(line, rowQty);
 			const name = line.item_name || line.line_label || line.line_name || __("Vật tư");
 			const code = line.item_code || "—";
-			const rowVars = row_vars(row);
-			const colorCode = line.color || rowVars.aluminum_color || "";
-			const noteParts = [];
-			if (colorCode) {
-				noteParts.push(__("Màu: {0}", [logic.color_display_label(colorCode, state.color_names || {})]));
+			const bucket = bucket_label_for(state, line.cost_bucket);
+			let colorCode = String(line.color || "").trim();
+			if (!colorCode && is_aluminum_bucket(state, line.cost_bucket)) {
+				colorCode = String(rowVars.aluminum_color || "").trim();
 			}
-			if (line.supplier_location) noteParts.push(__("Nơi cấp: {0}", [line.supplier_location]));
-			const installText = install_position_text(row, line);
-			if (installText && installText !== "—") noteParts.push(__("Vị trí lắp: {0}", [installText]));
-			const note = noteParts.join(" · ");
-			return `<tr>
+			const seenColors = {};
+			const opts = [`<option value="">—</option>`];
+			colorList.forEach((opt) => {
+				if (!opt || !opt.value || seenColors[opt.value]) return;
+				seenColors[opt.value] = true;
+				opts.push(`<option value="${esc(opt.value)}"${opt.value === colorCode ? " selected" : ""}>${esc(opt.label || logic.color_display_label(opt.value, colorNames))}</option>`);
+			});
+			if (colorCode && !seenColors[colorCode]) {
+				opts.push(`<option value="${esc(colorCode)}" selected>${esc(logic.color_display_label(colorCode, colorNames))}</option>`);
+			}
+			const installDerived = install_position_text(row, line, (state.meta && state.meta.variables) || []);
+			const installVal = String(line.install_position || "").trim()
+				|| (installDerived && installDerived !== "—" ? installDerived : "");
+			const slVal = line.qty !== undefined && line.qty !== null ? String(line.qty) : String(m.sl);
+			return `<tr data-line-idx="${idx}">
 				<td>${idx + 1}</td>
-				<td>${esc(bucket_label_for(state, line.cost_bucket))}</td>
-				<td>${esc(code)}</td>
-				<td class="left">${esc(name)}${note ? `<div class="al-pc-small-muted">${esc(note)}</div>` : ""}</td>
-				<td>${esc(dims || "—")}</td>
-				<td class="num">${esc(logic.format_number(line_qty_display(line), 3))}</td>
-				<td>${esc(line.unit || "—")}</td>
+				<td class="left">${esc(bucket)}</td>
+				<td class="left">${esc(code)}</td>
+				<td class="left">${esc(name)}</td>
+				<td class="num">${m.kind === "area" ? esc(logic.format_number(m.width, 3)) : "—"}</td>
+				<td class="num">${m.kind === "area" ? esc(logic.format_number(m.height, 3)) : "—"}</td>
+				<td class="num">${m.thickness !== null ? esc(logic.format_number(m.thickness, 3)) : "—"}</td>
+				<td class="num">${m.kind === "length" ? esc(logic.format_number(m.length, 3)) : "—"}</td>
+				<td class="num"><input type="number" step="any" min="0" class="form-control input-sm al-pc-line-input num" data-line-edit="qty" data-line-idx="${idx}" value="${esc(slVal)}" aria-label="${esc(__("Số lượng"))}"></td>
+				<td class="num">${esc(logic.format_number(m.total_sl, 3))}</td>
+				<td>${esc(m.unit || line.unit || "—")}</td>
+				<td class="num">${m.weight_per_unit !== null ? esc(logic.format_number(m.weight_per_unit, 3)) : "—"}</td>
+				<td class="num"><b>${m.kl !== null ? esc(logic.format_number(m.kl, 2)) + (m.kind === "area" ? " m²" : " kg") : "—"}</b></td>
+				<td><select class="form-control input-sm al-pc-line-input" data-line-edit="color" data-line-idx="${idx}" aria-label="${esc(__("Màu sắc"))}">${opts.join("")}</select></td>
+				<td><input type="text" class="form-control input-sm al-pc-line-input" data-line-edit="supplier_location" data-line-idx="${idx}" value="${esc(line.supplier_location || "")}" placeholder="${esc(__("Nơi cấp"))}"></td>
+				<td><input type="text" class="form-control input-sm al-pc-line-input" data-line-edit="install_position" data-line-idx="${idx}" value="${esc(installVal)}" placeholder="${esc(__("Vị trí lắp đặt"))}"></td>
+				<td><input type="text" class="form-control input-sm al-pc-line-input" data-line-edit="note" data-line-idx="${idx}" value="${esc(line.note || "")}" placeholder="${esc(__("Ghi chú"))}"></td>
 				<td class="num">${line.unit_price !== undefined && line.unit_price !== null ? esc(logic.format_money(line.unit_price)) : "—"}</td>
-				<td class="num"><b>${line.line_total !== undefined && line.line_total !== null ? esc(logic.format_money(line.line_total)) : "—"}</b></td>
+				<td class="num"><b>${esc(logic.format_money(m.amount))}</b></td>
 			</tr>`;
 		}).join("");
 		return `
 			<div class="al-pc-table-wrap">
-				<table class="al-pc-table al-pc-table-compact">
+				<table class="al-pc-table al-pc-table-compact al-pc-lines-table">
 					<thead><tr>
-						<th>${esc(__("STT"))}</th><th>${esc(__("Nhóm"))}</th><th>${esc(__("Mã vật tư"))}</th>
-						<th class="left">${esc(__("Tên vật tư"))}</th><th>${esc(__("Kích thước"))}</th>
-						<th class="num">${esc(__("SL"))}</th><th>${esc(__("ĐVT"))}</th>
+						<th>${esc(__("STT"))}</th><th class="left">${esc(__("Nhóm"))}</th><th class="left">${esc(__("Mã vật tư"))}</th>
+						<th class="left">${esc(__("Tên vật tư"))}</th>
+						<th class="num">${esc(__("Rộng"))}</th><th class="num">${esc(__("Cao"))}</th><th class="num">${esc(__("Dày"))}</th><th class="num">${esc(__("Dài"))}</th>
+						<th class="num">${esc(__("SL"))}</th><th class="num">${esc(__("Tổng SL"))}</th><th>${esc(__("ĐVT"))}</th>
+						<th class="num">${esc(__("Trọng lượng"))}</th><th class="num">${esc(__("KL"))}</th>
+						<th>${esc(__("Màu sắc"))}</th><th>${esc(__("Nơi cấp"))}</th><th>${esc(__("Vị trí lắp đặt"))}</th><th>${esc(__("Ghi chú"))}</th>
 						<th class="num">${esc(__("Đơn giá"))}</th><th class="num">${esc(__("Thành tiền"))}</th>
 					</tr></thead>
-					<tbody>${rows}</tbody>
+					<tbody>${body}</tbody>
 				</table>
 			</div>
-			<div class="al-pc-small-muted">${esc(__("Số liệu cho 1 bộ sản phẩm (đơn giá và thành tiền theo kết quả tính giá)."))}</div>`;
+			<div class="al-pc-small-muted">${esc(__("SL là số lượng theo cấu hình BOM cho 1 bộ; Tổng SL = SL × số lượng báo giá; KL tính theo Tổng SL. Sửa được SL, màu sắc, nơi cấp, vị trí lắp đặt, ghi chú — các cột kích thước, KL, đơn giá, thành tiền tính từ BOM nên khóa."))}</div>`;
 	}
 
 	function detail_cost_panel(state, row, result, config) {
@@ -3151,34 +4194,38 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const items = Array.isArray(config.cost_template_items) ? config.cost_template_items : [];
 		const rows = [];
 		const seen = {};
+		const label_for = (code, fallback) => cost_label_for(state, code, fallback);
 		items.forEach((item) => {
 			if (!item || !item.line_code) return;
-			const label = item.line_label || KNOWN_COST_LABELS[item.line_code]
-				|| ((state.bucket_labels || {})[item.line_code]) || logic.enum_display_label(item.line_code);
-			if (!label) return;
-			seen[item.line_code] = true;
-			const val = result ? ctValues[item.line_code] : undefined;
+			const code = String(item.line_code);
+			if (seen[code]) return;
+			seen[code] = true;
 			rows.push({
-				label: label,
+				code: code,
+				label: label_for(code, item.line_label),
 				formula: item.calc_formula || "",
-				value: val,
+				value: result ? ctValues[code] : undefined,
 				bold: !!(item.is_subtotal || item.is_final_price || item.is_pre_vat_price),
 			});
 		});
-		if (!rows.length) {
-			Object.keys(ctValues).forEach((code) => {
-				if (seen[code]) return;
-				const label = KNOWN_COST_LABELS[code] || ((state.bucket_labels || {})[code])
-					|| logic.enum_display_label(code);
-				if (!label) return;
-				rows.push({ label: label, formula: "", value: ctValues[code], bold: /^(GIA_|TONG_|PROFIT|LOI_NHUAN)/.test(code) });
+		Object.keys(ctValues).forEach((code) => {
+			if (seen[code]) return;
+			seen[code] = true;
+			rows.push({
+				code: code,
+				label: label_for(code, ""),
+				formula: "",
+				value: ctValues[code],
+				bold: false,
 			});
-		}
+		});
 		if (!rows.length) {
 			return `<div class="al-pc-empty">${esc(__("BOM chưa gắn mẫu tính giá hoặc chưa có kết quả tính giá để hiển thị cấu trúc chi phí."))}</div>`;
 		}
-		const body = rows.map((item) => `
+		const body = rows.map((item, idx) => `
 			<tr class="${item.bold ? "is-strong" : ""}">
+				<td>${idx + 1}</td>
+				<td class="left"><code>${esc(item.code)}</code></td>
 				<td class="left">${esc(item.label)}</td>
 				<td class="left"><code class="al-pc-formula">${esc(item.formula || "—")}</code></td>
 				<td class="num">${typeof item.value === "number" || (item.value !== undefined && item.value !== null && String(item.value).trim() !== "" && isFinite(Number(item.value)))
@@ -3188,6 +4235,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			<div class="al-pc-table-wrap">
 				<table class="al-pc-table al-pc-table-compact">
 					<thead><tr>
+						<th>${esc(__("STT"))}</th>
+						<th class="left">${esc(__("Mã khoản mục"))}</th>
 						<th class="left">${esc(__("Khoản mục"))}</th>
 						<th class="left">${esc(__("Công thức"))}</th>
 						<th class="num">${esc(__("Giá trị / bộ"))}</th>
@@ -3198,37 +4247,103 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			${result ? "" : `<div class="al-pc-small-muted">${esc(__("Đang hiển thị cấu trúc mẫu tính giá — bấm «Tính lại» để có giá trị thực tế."))}</div>`}`;
 	}
 
-	function detail_analysis_panel(state, row, result) {
-		if (!result || !(result.lines || result.cost_template)) {
+	function detail_analysis_panel(state, row, result, config) {
+		if (!result || !(result.lines || result.cost_template || result.buckets)) {
 			return `<div class="al-pc-empty">${esc(__("Chưa có kết quả tính giá để phân tích chi phí. Bấm «Tính lại» sau khi chọn tham số."))}</div>`;
 		}
-		const s = logic.summarize_cost(result);
-		const items = [
-			{ label: __("Vật liệu"), key: "material", value: s.material, cls: "mat" },
-			{ label: __("Nhân công"), key: "labor", value: s.labor, cls: "labor" },
-		];
-		if (s.has_machine) items.push({ label: __("Máy"), key: "machine", value: s.machine, cls: "machine" });
-		items.push({ label: __("Chi phí chung"), key: "overhead", value: s.overhead, cls: "overhead" });
-		items.push({ label: __("Lợi nhuận"), key: "profit", value: s.profit, cls: "profit" });
-		const maxVal = Math.max.apply(null, items.map((it) => Math.abs(_num(it.value))).concat([1]));
-		const bars = items.map((it) => {
+		const ct = (result.cost_template && typeof result.cost_template === "object") ? result.cost_template : {};
+		const items = Array.isArray(config && config.cost_template_items) ? config.cost_template_items : [];
+		const rows = [];
+		const seen = {};
+		const label_for = (code, fallback) => cost_label_for(state, code, fallback);
+		items.forEach((it) => {
+			if (!it || !it.line_code || seen[it.line_code]) return;
+			seen[it.line_code] = true;
+			rows.push({
+				code: it.line_code,
+				label: label_for(it.line_code, it.line_label),
+				formula: it.calc_formula || "",
+				value: ct[it.line_code],
+				strong: !!(it.is_subtotal || it.is_final_price || it.is_pre_vat_price),
+			});
+		});
+		Object.keys(ct).forEach((code) => {
+			if (seen[code]) return;
+			seen[code] = true;
+			rows.push({
+				code: code,
+				label: label_for(code, ""),
+				formula: "",
+				value: ct[code],
+				strong: false,
+			});
+		});
+		const mergedLabels = Object.assign({}, state.bucket_labels || {}, state.cost_labels || {});
+		items.forEach((it) => {
+			if (it && it.line_code && it.line_label) mergedLabels[it.line_code] = it.line_label;
+		});
+		const maxVal = Math.max.apply(null, rows.map((it) => Math.abs(_num(it.value))).concat([1]));
+		const sym = (idx, label) => {
+			const mark = logic.cost_symbol(idx);
+			return `<span class="al-pc-cost-sym ${esc("al-pc-sym-" + idx)}" style="color:${esc(mark.color)}" role="img" aria-label="${esc(__("Ký hiệu chi phí cho {0}", [label]))}">${esc(mark.mark)}</span>`;
+		};
+		const legend_html = (list) => `<div class="al-pc-cost-legend" aria-label="${esc(__("Chú giải ký hiệu chi phí"))}">${list.map((it, idx) => {
+			const mark = logic.cost_symbol(idx);
+			return `<span class="al-pc-cost-legend-item"><span class="al-pc-cost-sym" style="color:${esc(mark.color)}" aria-hidden="true">${esc(mark.mark)}</span>${esc(it.label)}</span>`;
+		}).join("")}</div>`;
+		const templateHtml = rows.length ? rows.map((it, idx) => {
 			const pct = Math.max(0, Math.min(100, Math.abs(_num(it.value)) / maxVal * 100));
-			return `
-				<div class="al-pc-bar-row">
-					<div class="al-pc-bar-label">${esc(it.label)}</div>
-					<div class="al-pc-bar-track"><div class="al-pc-bar-fill al-pc-bar-${esc(it.cls)}" style="width:${pct.toFixed(1)}%"></div></div>
-					<div class="al-pc-bar-value">${esc(logic.format_money(it.value))}</div>
-				</div>`;
-		}).join("");
+			const mark = logic.cost_symbol(idx);
+			return `<div class="al-pc-cost-row ${it.strong ? "is-strong" : ""}">
+				${sym(idx, it.label)}
+				<div class="al-pc-cost-row-main">
+					<div class="al-pc-cost-row-label">${esc(it.label)}</div>
+					${it.formula ? `<div class="al-pc-cost-row-formula">${esc(it.formula)}</div>` : ""}
+					<div class="al-pc-bar-track"><div class="al-pc-bar-fill" style="width:${pct.toFixed(1)}%;background:${esc(mark.color)}"></div></div>
+				</div>
+				<div class="al-pc-bar-value">${it.value !== undefined && it.value !== null && String(it.value).trim() !== "" && isFinite(Number(it.value)) ? esc(logic.format_money(it.value)) : "—"}</div>
+			</div>`;
+		}).join("") : `<div class="al-pc-small-muted">${esc(__("Mẫu tính giá chưa có dòng khoản mục."))}</div>`;
+		const buckets = result.buckets && typeof result.buckets === "object" ? result.buckets : {};
+		const bucketKeys = Object.keys(buckets).sort((a, b) => Math.abs(_num(buckets[b])) - Math.abs(_num(buckets[a])));
+		const bucketMax = Math.max.apply(null, bucketKeys.map((k) => Math.abs(_num(buckets[k]))).concat([1]));
+		const bucketRows = bucketKeys.map((code) => ({ code: code, label: bucket_label_for(state, code), value: buckets[code] }));
+		const bucketHtml = bucketKeys.length ? bucketRows.map((it, idx) => {
+			const pct = Math.max(0, Math.min(100, Math.abs(_num(it.value)) / bucketMax * 100));
+			const mark = logic.cost_symbol(idx);
+			return `<div class="al-pc-cost-row">
+				${sym(idx, it.label)}
+				<div class="al-pc-cost-row-main">
+					<div class="al-pc-cost-row-label">${esc(it.label)}</div>
+					<div class="al-pc-bar-track"><div class="al-pc-bar-fill" style="width:${pct.toFixed(1)}%;background:${esc(mark.color)}"></div></div>
+				</div>
+				<div class="al-pc-bar-value">${esc(logic.format_money(it.value))}</div>
+			</div>`;
+		}).join("") : `<div class="al-pc-small-muted">${esc(__("Chưa có nhóm vật tư nào trong kết quả."))}</div>`;
+		const s = logic.summarize_cost(result, mergedLabels);
+		const vatRate = _num(state.vat_rate);
+		const vatOk = logic.vat_valid_rate(state.vat_rate);
+		const vatAmount = vatOk ? _round(s.sell * vatRate / 100, 2) : 0;
 		return `
 			<div class="al-pc-analysis">
-				${bars}
+				<div class="al-pc-analysis-section">
+					<h5>${esc(__("Cấu trúc chi phí đầy đủ (theo mẫu tính giá)"))}</h5>
+					${rows.length ? legend_html(rows) : ""}
+					<div class="al-pc-cost-list">${templateHtml}</div>
+				</div>
+				<div class="al-pc-analysis-section">
+					<h5>${esc(__("Chi tiết theo nhóm chi phí"))}</h5>
+					${bucketRows.length ? legend_html(bucketRows) : ""}
+					<div class="al-pc-cost-list">${bucketHtml}</div>
+				</div>
 				<div class="al-pc-costlines">
 					<div class="al-pc-costline"><span>${esc(__("Giá thành / bộ"))}</span><b>${esc(logic.format_money(s.cost))}</b></div>
 					<div class="al-pc-costline"><span>${esc(__("Lợi nhuận / bộ"))}</span><b>${esc(logic.format_money(s.profit))}</b></div>
-					<div class="al-pc-costline final"><span>${esc(__("Giá bán / bộ (chưa VAT)"))}</span><b>${esc(logic.format_money(s.sell))}</b></div>
+					<div class="al-pc-costline"><span>${esc(__("Giá bán / bộ (chưa VAT)"))}</span><b>${esc(logic.format_money(s.sell))}</b></div>
+					<div class="al-pc-costline"><span>${esc(vatOk ? __("Thuế VAT ({0}%)", [logic.format_number(vatRate, 2)]) : __("Thuế VAT"))}</span><b>${vatOk ? esc(logic.format_money(vatAmount)) : "—"}</b></div>
+					<div class="al-pc-costline final"><span>${esc(__("Giá bán / bộ (đã VAT)"))}</span><b>${vatOk ? esc(logic.format_money(s.sell + vatAmount)) : "—"}</b></div>
 				</div>
-				<div class="al-pc-small-muted">${esc(__("Phân tích theo kết quả tính giá của 1 bộ sản phẩm. Các nhóm không có dữ liệu được ẩn hoặc hiển thị 0."))}</div>
+				<div class="al-pc-small-muted">${esc(__("Phân tích theo kết quả tính giá của 1 bộ sản phẩm; nhãn nhóm chi phí lấy từ nhóm chi phí / mẫu tính giá."))}</div>
 			</div>`;
 	}
 
@@ -3253,14 +4368,22 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				const priced = row.calc_status === "priced" && !row.stale;
 				const statusText = row_status_text(row);
 				const badge = row_status_badge_class(row);
+				const cached = state.meta_cache && state.meta_cache[meta_key_for(row)];
+				const variables = cached && cached.meta ? (cached.meta.variables || []) : null;
+				const size = logic.row_size_values(row, variables);
+				const desc = logic.row_summary_text(row) || row.description || row.product_name || "—";
+				const imageUrl = logic.safe_image_url(row.item_image);
+				const imageCell = imageUrl
+					? `<img class="al-pc-sum-img" src="${esc(imageUrl)}" alt="">`
+					: `<span class="al-pc-sum-noimg">${esc(__("—"))}</span>`;
 				return `<tr class="${row.id === activeId ? "is-active" : ""}" data-summary-row="${esc(row.id)}">
 					<td>${idx + 1}</td>
-					<td>${esc(row.item_code || "—")}</td>
-					<td class="left">
-						<div class="al-pc-sum-name">${esc(row.description || row.product_name || "—")}</div>
-						<div class="al-pc-small-muted">${esc(row.customer_product_code ? __("Mã KH: {0}", [row.customer_product_code]) : "")}</div>
-					</td>
-					<td>${esc(logic.row_dimensions_text(row) || "—")}</td>
+					<td class="al-pc-sum-media">${imageCell}</td>
+					<td class="left">${esc(row.customer_product_code || "—")}</td>
+					<td class="left">${esc(row.item_code || row.product_code || "—")}</td>
+					<td class="left"><div class="al-pc-sum-desc">${esc(desc)}</div></td>
+					<td class="num">${esc(size.width || "—")}</td>
+					<td class="num">${esc(size.height || "—")}</td>
 					<td class="num">${esc(logic.format_number(row.qty))}</td>
 					<td>${esc(row.uom || "—")}</td>
 					<td class="num">${priced ? esc(logic.format_money(row.unit_price)) : "—"}</td>
@@ -3268,11 +4391,13 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					<td><span class="al-pc-badge ${esc(badge)}">${esc(statusText)}</span></td>
 				</tr>`;
 			}).join("");
-			tableHtml = `<div class="al-pc-table-wrap">
+			tableHtml = `<div class="al-pc-table-wrap al-pc-summary-table-wrap">
 				<table class="al-pc-table al-pc-summary-table">
 					<thead><tr>
-						<th>${esc(__("STT"))}</th><th>${esc(__("Mã SP"))}</th>
-						<th class="left">${esc(__("Diễn giải"))}</th><th>${esc(__("Kích thước"))}</th>
+						<th>${esc(__("STT"))}</th><th>${esc(__("Ảnh"))}</th>
+						<th class="left">${esc(__("Mã SP KH"))}</th><th class="left">${esc(__("Mã SP"))}</th>
+						<th class="left">${esc(__("Diễn giải"))}</th>
+						<th class="num">${esc(__("Rộng"))}</th><th class="num">${esc(__("Cao"))}</th>
 						<th class="num">${esc(__("SL"))}</th><th>${esc(__("ĐVT"))}</th>
 						<th class="num">${esc(__("Đơn giá chưa VAT"))}</th>
 						<th class="num">${esc(__("Thành tiền chưa VAT"))}</th>
@@ -3301,6 +4426,11 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		}
 		if (state.quote_date) quoteMeta.push(__("Ngày báo giá: {0}", [format_date_vi(state.quote_date)]));
 		if (state.valid_till) quoteMeta.push(__("Hiệu lực đến: {0}", [format_date_vi(state.valid_till)]));
+		if (state.prepared_by) quoteMeta.push(__("Người lập phiếu: {0}", [state.prepared_by_name || state.prepared_by]));
+		if (state.price_list) quoteMeta.push(__("Bảng giá: {0}", [state.price_list]));
+		if (state.currency) quoteMeta.push(__("Loại tiền: {0}", [state.currency]));
+		if (state.taxes_and_charges) quoteMeta.push(__("Mẫu VAT: {0}", [tax_template_label(state, state.taxes_and_charges)]));
+		if (state.payment_terms_template) quoteMeta.push(__("Điều khoản: {0}", [payment_terms_template_label(state, state.payment_terms_template)]));
 		$root.html(`
 			<div class="al-pc-summary-grid">
 				<div class="al-pc-summary-table-wrap">${tableHtml}</div>
@@ -3310,14 +4440,14 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 						<div class="al-pc-sumline"><span>${esc(__("Tổng số lượng"))}</span><b>${esc(logic.format_number(t.total_qty))}</b></div>
 						<div class="al-pc-sumline"><span>${esc(__("Tổng khối lượng"))}</span><b>${esc(logic.format_number(t.total_weight, 2))} kg</b></div>
 						<div class="al-pc-sumline"><span>${esc(__("Cộng tiền hàng (chưa VAT)"))}</span><b>${esc(logic.format_money(t.total_amount))}</b></div>
-						<div class="al-pc-sumline"><span>${esc(__("Thuế VAT ({0}%)", [t.vat_rate]))}</span><b>${vatOk ? esc(logic.format_money(t.vat_amount)) : "—"}</b></div>
+						<div class="al-pc-sumline"><span>${esc(vatOk ? __("Thuế VAT ({0}%)", [logic.format_number(t.vat_rate, 2)]) : __("Thuế VAT"))}</span><b>${vatOk ? esc(logic.format_money(t.vat_amount)) : "—"}</b></div>
 						<div class="al-pc-sumline final"><span>${esc(__("Tổng thanh toán"))}</span><b>${vatOk ? esc(logic.format_money(t.grand_total)) : "—"}</b></div>
 					</div>
 					${vatError ? `<div class="al-pc-field-error">${esc(vatError)}</div>` : ""}
 					${pendingHtml}
 					<div class="al-pc-summary-actions">
 						<button type="button" class="btn btn-sm btn-default" data-action="save-draft">${esc(__("Lưu nháp trang"))}</button>
-						<button type="button" class="btn btn-sm btn-primary" data-action="create-quote" ${(state.busy || state.created_quotation) ? "disabled" : ""}>${state.busy ? esc(__("Đang tạo báo giá…")) : (state.created_quotation ? esc(__("Đã tạo {0}", [state.created_quotation])) : esc(__("Tạo báo giá")))}</button>
+						<button type="button" class="btn btn-sm btn-primary" data-action="create-quote" ${(state.busy || state.created_quotation) ? "disabled" : ""}>${state.busy ? esc(__("Đang tạo báo giá…")) : (state.created_quotation ? esc(__("Đã tạo {0}", [state.created_quotation])) : (state.loaded_quotation ? esc(__("Tạo báo giá mới")) : esc(__("Tạo báo giá"))))}</button>
 					</div>
 					<div class="al-pc-small-muted">${esc(__("Bấm «Báo cáo» trên đầu trang để xem & in báo giá khách hàng, vật tư, nhôm, kính, phụ kiện."))}</div>
 				</aside>
@@ -3335,7 +4465,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			<div class="al-pc-bottom-stat"><span>${esc(__("Sản phẩm"))}</span><b>${esc(logic.format_number(t.row_count))}</b></div>
 			<div class="al-pc-bottom-stat"><span>${esc(__("Tổng SL"))}</span><b>${esc(logic.format_number(t.total_qty))}</b></div>
 			<div class="al-pc-bottom-stat"><span>${esc(__("Tiền hàng"))}</span><b>${esc(logic.format_money(t.total_amount))}</b></div>
-			<div class="al-pc-bottom-stat"><span>${esc(__("VAT ({0}%)", [t.vat_rate]))}</span><b>${vatOk ? esc(logic.format_money(t.vat_amount)) : "—"}</b></div>
+			<div class="al-pc-bottom-stat"><span>${esc(vatOk ? __("VAT ({0}%)", [logic.format_number(t.vat_rate, 2)]) : __("VAT"))}</span><b>${vatOk ? esc(logic.format_money(t.vat_amount)) : "—"}</b></div>
 			<div class="al-pc-bottom-stat final"><span>${esc(__("Tổng thanh toán"))}</span><b>${vatOk ? esc(logic.format_money(t.grand_total)) : "—"}</b></div>`);
 	}
 
@@ -3372,6 +4502,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 
 	function close_modal(state) {
 		state.report_seq = (state.report_seq || 0) + 1;
+		state.catalog_seq = (state.catalog_seq || 0) + 1;
+		state.quotation_seq = (state.quotation_seq || 0) + 1;
 		const $main = $(state.page.main);
 		const $modal = $main.find('[data-role="modal"]');
 		$modal.prop("hidden", true).removeClass("is-open");
@@ -3531,31 +4663,49 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		});
 	}
 
+	function catalog_selected_count(state) {
+		return Object.keys(state.catalog_selected || {}).length;
+	}
+
+	function catalog_footer_html(state) {
+		const count = catalog_selected_count(state);
+		return `<span class="al-pc-catalog-selected" data-role="catalog_selected_count">${esc(__("Đã chọn {0} sản phẩm", [count]))}</span>
+			${count ? `<button type="button" class="btn btn-sm btn-default" data-modal-action="catalog-clear-selected">${esc(__("Bỏ chọn tất cả"))}</button>` : ""}
+			<button type="button" class="btn btn-sm btn-primary" data-modal-action="catalog-add-selected" ${count ? "" : "disabled"}>${esc(count
+				? __("Thêm sản phẩm đã chọn ({0})", [count]) : __("Thêm sản phẩm đã chọn"))}</button>
+			<button type="button" class="btn btn-sm btn-default" data-modal-action="close">${esc(__("Đóng"))}</button>`;
+	}
+
 	function open_catalog(state) {
 		state.catalog_search = "";
+		state.catalog_page = 1;
+		state.catalog_total = 0;
+		state.catalog_has_more = false;
 		state.catalog = [];
+		state.catalog_filters = { brands: [], accessory_brands: [], product_types: [], profile_systems: [] };
+		state.catalog_filter_values = { brand: "", accessory_brand: "", product_type: "", profile_system: "" };
+		// Giữ lựa chọn đã tích qua lần mở lại/phân trang/lọc/tìm.
+		state.catalog_selected = state.catalog_selected || {};
+		if (state.catalog_timer) { clearTimeout(state.catalog_timer); state.catalog_timer = null; }
 		show_modal(state, {
 			title: __("Thêm sản phẩm vào báo giá"),
 			wide: true,
 			html: `
-				<div class="al-pc-catalog-search">
-					<input type="text" class="form-control" data-role="catalog_search" placeholder="${esc(__("Tìm theo mã BOM, tên sản phẩm, mã sản phẩm…"))}" autocomplete="off">
+				<div class="al-pc-catalog-toolbar">
+					<div class="al-pc-catalog-search">
+						<input type="text" class="form-control" data-role="catalog_search" placeholder="${esc(__("Tìm theo mã BOM, tên sản phẩm, mã sản phẩm, mô tả…"))}" autocomplete="off">
+					</div>
+					<div class="al-pc-catalog-filters" data-role="catalog_filters"></div>
 				</div>
 				<div data-role="catalog_list"><div class="al-pc-empty">${esc(__("Đang tải danh mục BOM…"))}</div></div>`,
-			footer: modal_footer_buttons(state, []),
+			footer: catalog_footer_html(state),
 		});
-		const $search = $(state.page.main).find('[data-role="catalog_search"]');
-		let timer = null;
-		$search.on("input", function () {
-			const q = $(this).val() || "";
-			state.catalog_search = q;
-			if (timer) clearTimeout(timer);
-			timer = setTimeout(() => load_catalog(state, q), 280);
-		});
-		load_catalog(state, "");
+		if (state.modal) state.modal.kind = "catalog";
+		load_catalog(state);
 	}
 
-	function load_catalog(state, search) {
+	function load_catalog(state, opts) {
+		const o = opts || {};
 		const seq = (state.catalog_seq || 0) + 1;
 		state.catalog_seq = seq;
 		state.catalog_loading = true;
@@ -3568,13 +4718,41 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			if ($list.length) $list.html(`<div class="al-pc-empty">${esc(__("Chưa kết nối được máy chủ."))}</div>`);
 			return;
 		}
+		const fv = state.catalog_filter_values || {};
 		frappe.call({
 			method: "alumglass.api.pricing_center.get_bom_catalog",
-			args: { search: search || "", limit: 30 },
+			args: {
+				search: state.catalog_search || "",
+				limit: o.limit || 24,
+				page: state.catalog_page || 1,
+				brand: fv.brand || "",
+				accessory_brand: fv.accessory_brand || "",
+				product_type: fv.product_type || "",
+				profile_system: fv.profile_system || "",
+			},
 			callback: (r) => {
 				if (seq !== state.catalog_seq) return;
 				state.catalog_loading = false;
-				state.catalog = Array.isArray(r && r.message) ? r.message : [];
+				const msg = r && r.message;
+				if (Array.isArray(msg)) {
+					state.catalog = msg;
+					state.catalog_total = msg.length;
+					state.catalog_has_more = false;
+				} else {
+					const data = msg || {};
+					state.catalog = Array.isArray(data.items) ? data.items : [];
+					state.catalog_total = _num(data.total) || state.catalog.length;
+					state.catalog_has_more = !!data.has_more;
+					if (data.filters && typeof data.filters === "object") {
+						state.catalog_filters = {
+							brands: Array.isArray(data.filters.brands) ? data.filters.brands : [],
+							accessory_brands: Array.isArray(data.filters.accessory_brands) ? data.filters.accessory_brands : [],
+							product_types: Array.isArray(data.filters.product_types) ? data.filters.product_types : [],
+							profile_systems: Array.isArray(data.filters.profile_systems) ? data.filters.profile_systems : [],
+						};
+					}
+				}
+				render_catalog_filters(state);
 				render_catalog_list(state);
 			},
 			error: (err) => {
@@ -3589,56 +4767,576 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		});
 	}
 
+	function render_catalog_filters(state) {
+		const $box = $(state.page.main).find('[data-role="catalog_filters"]');
+		if (!$box.length) return;
+		const f = state.catalog_filters || {};
+		const cur = state.catalog_filter_values || {};
+		const defs = [
+			{ key: "brand", label: __("Hãng nhôm"), all: __("Tất cả hãng nhôm"), options: f.brands || [] },
+			{ key: "accessory_brand", label: __("Hãng phụ kiện"), all: __("Tất cả hãng phụ kiện"), options: f.accessory_brands || [] },
+			{ key: "product_type", label: __("Loại sản phẩm"), all: __("Tất cả loại sản phẩm"), options: f.product_types || [] },
+			{ key: "profile_system", label: __("Hệ nhôm"), all: __("Tất cả hệ nhôm"), options: f.profile_systems || [] },
+		];
+		const html = defs.map((def) => {
+			const list = Array.isArray(def.options) ? def.options.slice() : [];
+			const current = String(cur[def.key] || "");
+			if (current && !list.some((o) => String(o.value || o) === current)) {
+				list.push({ value: current, label: current });
+			}
+			if (!list.length) return "";
+			const opts = [`<option value="">${esc(def.all)}</option>`].concat(list.map((o) => {
+				const val = String(o && typeof o === "object" ? (o.value || o.label || "") : (o || ""));
+				const label = String(o && typeof o === "object" ? (o.label || o.value || "") : (o || ""));
+				return `<option value="${esc(val)}"${val === current ? " selected" : ""}>${esc(label)}</option>`;
+			})).join("");
+			return `<label class="al-pc-catalog-filter"><span>${esc(def.label)}</span><select class="form-control input-sm" data-catalog-filter="${esc(def.key)}">${opts}</select></label>`;
+		}).join("");
+		$box.html(html);
+	}
+
 	function render_catalog_list(state) {
 		const $list = $(state.page.main).find('[data-role="catalog_list"]');
 		if (!$list.length) return;
 		const items = state.catalog || [];
+		const total = _num(state.catalog_total) || items.length;
 		if (!items.length) {
-			$list.html(`<div class="al-pc-empty">${esc(__("Không tìm thấy BOM phù hợp. Đổi từ khoá tìm kiếm hoặc nhờ quản trị kiểm tra danh mục BOM đang dùng."))}</div>`);
+			$list.html(`<div class="al-pc-empty">${esc(__("Không tìm thấy BOM phù hợp. Đổi từ khóa tìm kiếm/bộ lọc hoặc nhờ quản trị kiểm tra danh mục BOM đang dùng."))}</div>`);
 			return;
 		}
-		$list.html(`<div class="al-pc-catalog-grid">
-			${items.map((item, idx) => `
-				<div class="al-pc-catalog-card">
-					<div class="al-pc-catalog-media">${tile_image_html({ item_image: item.item_image }, "al-pc-catalog-img")}</div>
-					<div class="al-pc-catalog-info">
-						<div class="al-pc-catalog-name">${esc(item.item_name || item.bom_name || item.bom_code || "—")}</div>
-						<div class="al-pc-catalog-code">${esc(item.item_code || "—")} · ${esc(__("BOM"))}: ${esc(item.bom_code || item.bom || "—")}</div>
-						<div class="al-pc-catalog-meta">
-							${item.product_type_name ? esc(__("Loại: {0}", [item.product_type_name])) : ""}
-							${item.profile_system_name ? esc(" · " + __("Hệ nhôm: {0}", [item.profile_system_name])) : ""}
-						</div>
-						${item.current_version ? `<div class="al-pc-small-muted">${esc(__("Phiên bản: {0}", [item.current_version]))}</div>` : ""}
+		const selected = state.catalog_selected || {};
+		const cards = items.map((item, idx) => {
+			const key = logic.catalog_item_key(item, idx);
+			const isSel = !!selected[key];
+			const name = item.item_name || item.bom_name || item.bom_code || "—";
+			const code = item.item_code || "—";
+			const desc = item.item_description || item.description || "";
+			const metaRows = [
+				item.brand ? [__("Hãng nhôm"), item.brand] : null,
+				item.accessory_brand ? [__("Hãng phụ kiện"), item.accessory_brand] : null,
+				item.profile_system_name ? [__("Hệ nhôm"), item.profile_system_name] : null,
+				item.product_type_name ? [__("Loại SP"), item.product_type_name] : null,
+				item.bom_code ? [__("BOM"), item.bom_code] : null,
+				(item.version_name || item.current_version_name)
+					? [__("Phiên bản"), item.version_name || item.current_version_name] : null,
+				item.uom ? [__("ĐVT"), item.uom] : null,
+			].filter(Boolean);
+			const bomHref = item.bom ? "/app/al-bom/" + encodeURIComponent(item.bom) : "";
+			return `<div class="al-pc-catalog-card ${isSel ? "is-selected" : ""}" data-catalog-card="${idx}">
+				<label class="al-pc-catalog-check" title="${esc(__("Chọn để thêm nhiều sản phẩm"))}">
+					<input type="checkbox" data-catalog-check="${idx}" ${isSel ? "checked" : ""} aria-label="${esc(__("Chọn {0}", [name]))}">
+				</label>
+				<div class="al-pc-catalog-media">${tile_image_html({ item_image: item.item_image }, "al-pc-catalog-img")}</div>
+				<div class="al-pc-catalog-info">
+					<div class="al-pc-catalog-name" title="${esc(name)}">${esc(name)}</div>
+					<div class="al-pc-catalog-code" title="${esc(code)}">${esc(code)}${item.bom_code ? " · " + esc(__("BOM")) + ": " + esc(item.bom_code) : ""}</div>
+					${desc ? `<div class="al-pc-catalog-desc" title="${esc(desc)}">${esc(desc)}</div>` : ""}
+					<div class="al-pc-catalog-meta-grid">
+						${metaRows.map((pair) => `<span><i>${esc(pair[0])}:</i> <b title="${esc(pair[1])}">${esc(pair[1])}</b></span>`).join("")}
 					</div>
-					<div class="al-pc-catalog-action">
-						<button type="button" class="btn btn-xs btn-primary" data-catalog-add="${idx}">${esc(__("+ Thêm vào báo giá"))}</button>
-					</div>
-				</div>`).join("")}
-		</div>`);
+				</div>
+				<div class="al-pc-catalog-actions">
+					<button type="button" class="al-pc-catalog-addbtn" data-catalog-pick="${idx}" title="${esc(__("Thêm ngay sản phẩm này"))}" aria-label="${esc(__("Thêm ngay"))}">+</button>
+					${bomHref ? `<a class="al-pc-catalog-open" href="${esc(bomHref)}" target="_blank" rel="noopener" title="${esc(__("Mở BOM"))}">↗</a>` : ""}
+					${item.item_code ? `<a class="al-pc-catalog-open" href="/app/item/${encodeURIComponent(item.item_code)}" target="_blank" rel="noopener" title="${esc(__("Mở sản phẩm"))}">${esc(__("SP"))}</a>` : ""}
+				</div>
+			</div>`;
+		}).join("");
+		const page = _num(state.catalog_page) || 1;
+		const pageSize = 24;
+		const pages = Math.max(1, Math.ceil(total / pageSize));
+		const pager = `<div class="al-pc-catalog-pager">
+			<span>${esc(__("Tổng {0} sản phẩm · Trang {1}/{2}", [total, page, pages]))}</span>
+			<button type="button" class="btn btn-xs btn-default" data-catalog-page="${page - 1}" ${page <= 1 ? "disabled" : ""}>${esc(__("Trang trước"))}</button>
+			<button type="button" class="btn btn-xs btn-default" data-catalog-page="${page + 1}" ${(!state.catalog_has_more && page >= pages) ? "disabled" : ""}>${esc(__("Trang sau"))}</button>
+		</div>`;
+		$list.html(`<div class="al-pc-catalog-grid">${cards}</div>${pager}`);
+		update_catalog_footer(state);
+	}
+
+	function update_catalog_footer(state) {
+		const $foot = $(state.page.main).find('[data-role="modal_foot"]');
+		if (!$foot.length || !state.modal || state.modal.kind !== "catalog") return;
+		$foot.html(catalog_footer_html(state));
+	}
+
+	function catalog_item_key(item, idx) {
+		return logic.catalog_item_key(item, idx);
+	}
+
+	function add_catalog_items(state, items, opts) {
+		const o = opts || {};
+		const list = (Array.isArray(items) ? items : []).filter(Boolean);
+		if (!list.length) {
+			notify(__("Chưa chọn sản phẩm nào để thêm."), "orange");
+			return;
+		}
+		const added = [];
+		list.forEach((item) => {
+			const row = logic.row_from_catalog(item, null, {
+				bom: item.bom,
+				bom_code: item.bom_code,
+				item_code: item.item_code,
+				item_name: item.item_name,
+				image: item.item_image,
+				uom: item.uom,
+				version: item.current_version,
+				version_name: item.version_name || item.current_version_name || "",
+				product_type: item.product_type_name,
+				brand: item.brand,
+				profile_system: item.profile_system_name,
+				accessory_set: item.accessory_set_name,
+				description: item.item_description || item.description || item.item_name,
+			});
+			row.description = row.description || row.product_name || "";
+			row.accessory_brand = item.accessory_brand || "";
+			state.rows.push(row);
+			added.push(row);
+		});
+		if (added.length) state.active_id = added[0].id;
+		if (o.clear_selected) state.catalog_selected = {};
+		touch(state);
+		close_modal(state);
+		const after_meta = (loaded) => {
+			render_all(state);
+			maybe_auto_recalc_all(state);
+			const ready = loaded === undefined ? added.length : _num(loaded);
+			const missing = Math.max(added.length - ready, 0);
+			if (missing > 0) {
+				notify(__("Đã thêm {0} sản phẩm nhưng chưa nạp được cấu hình cho {1} sản phẩm nên tham số mặc định và giá có thể chưa đủ. Kiểm tra quyền xem BOM và cấu hình BOM rồi thử lại.", [
+					added.length, missing,
+				]), "orange");
+			} else if (added.length === 1) {
+				notify(__("Đã thêm sản phẩm «{0}» và tự điền tham số mặc định. Kiểm tra rồi bấm «Tính lại».", [
+					added[0].product_name || added[0].item_code || "—",
+				]), "green");
+			} else {
+				notify(__("Đã thêm {0} sản phẩm, tự điền tham số mặc định, đang chờ tính giá. Bấm «Tính lại tất cả» nếu giá chưa tự cập nhật.", [added.length]), "green");
+			}
+		};
+		if (typeof frappe !== "undefined" && typeof frappe.call === "function") {
+			if (added.length > 1) {
+				notify(__("Đang nạp cấu hình và tham số mặc định cho {0} sản phẩm…", [added.length]), "blue");
+			}
+			preload_rows_meta(state, added, after_meta);
+		} else {
+			after_meta(added.length);
+		}
 	}
 
 	function add_catalog_item(state, item) {
-		if (!item) return;
-		const row = logic.row_from_catalog(item, null, {
-			bom: item.bom,
-			bom_code: item.bom_code,
-			item_code: item.item_code,
-			item_name: item.item_name,
-			image: item.item_image,
-			uom: item.uom,
-			version: item.current_version,
-			product_type: item.product_type_name,
-			brand: item.brand,
-			profile_system: item.profile_system_name,
-			accessory_set: item.accessory_set_name,
+		add_catalog_items(state, [item]);
+	}
+
+	// ══════════════════════════════════════════════════════════════════
+	// Tải lại báo giá đã lưu · Xuất Excel · Định nghĩa BOM
+	// ══════════════════════════════════════════════════════════════════
+	function open_quotation_picker(state) {
+		state.quotation_list = [];
+		state.quotation_search = "";
+		show_modal(state, {
+			title: __("Tải báo giá đã lưu"),
+			wide: true,
+			html: `
+				<div class="al-pc-catalog-toolbar">
+					<div class="al-pc-catalog-search">
+						<input type="text" class="form-control" data-role="quotation_search" placeholder="${esc(__("Tìm theo số báo giá, khách hàng…"))}" autocomplete="off">
+					</div>
+				</div>
+				<div data-role="quotation_list"><div class="al-pc-empty">${esc(__("Đang tải danh sách báo giá…"))}</div></div>`,
+			footer: modal_footer_buttons(state, []),
 		});
-		row.description = row.description || row.product_name || "";
-		state.rows.push(row);
-		state.active_id = row.id;
-		touch(state);
-		close_modal(state);
-		render_all(state);
-		notify(__("Đã thêm sản phẩm «{0}». Nhập tham số rồi bấm «Tính lại».", [row.product_name || row.item_code || "—"]), "green");
+		load_quotation_list(state);
+	}
+
+	function load_quotation_list(state) {
+		const seq = (state.quotation_seq || 0) + 1;
+		state.quotation_seq = seq;
+		const $list = $(state.page.main).find('[data-role="quotation_list"]');
+		if ($list.length) $list.html(`<div class="al-pc-empty">${esc(__("Đang tải danh sách báo giá…"))}</div>`);
+		if (typeof frappe === "undefined" || typeof frappe.call !== "function") {
+			if ($list.length) $list.html(`<div class="al-pc-empty">${esc(__("Chưa kết nối được máy chủ."))}</div>`);
+			return;
+		}
+		frappe.call({
+			method: "alumglass.api.pricing_center.get_quotation_list",
+			args: { search: state.quotation_search || "", limit: 30, page: 1 },
+			callback: (r) => {
+				if (seq !== state.quotation_seq) return;
+				const msg = r && r.message;
+				const items = Array.isArray(msg) ? msg : ((msg && Array.isArray(msg.items)) ? msg.items : []);
+				state.quotation_list = items;
+				render_quotation_list(state);
+			},
+			error: (err) => {
+				if (seq !== state.quotation_seq) return;
+				const $box = $(state.page.main).find('[data-role="quotation_list"]');
+				if ($box.length) {
+					$box.html(`<div class="al-pc-alert al-pc-alert-error"><span>${esc(logic.server_error_message(err, __("Không tải được danh sách báo giá. Kiểm tra quyền xem Báo giá rồi thử lại.")))}</span></div>`);
+				}
+			},
+		});
+	}
+
+	function quotation_status_label(status, docstatus) {
+		const map = {
+			Draft: __("Nháp"), Open: __("Đang mở"), Replied: __("Đã phản hồi"),
+			"Partially Ordered": __("Đặt một phần"), Ordered: __("Đã đặt hàng"),
+			Lost: __("Không chốt"), Cancelled: __("Đã huỷ"), Expired: __("Hết hiệu lực"),
+		};
+		const key = String(status || "").trim();
+		if (key && map[key]) return map[key];
+		if (cint_like(docstatus) === 1) return __("Đã duyệt");
+		if (cint_like(docstatus) === 2) return __("Đã huỷ");
+		return key || __("Nháp");
+	}
+
+	function cint_like(value) {
+		const n = Number(value);
+		return isFinite(n) ? Math.round(n) : 0;
+	}
+
+	function render_quotation_list(state) {
+		const $list = $(state.page.main).find('[data-role="quotation_list"]');
+		if (!$list.length) return;
+		const items = state.quotation_list || [];
+		if (!items.length) {
+			$list.html(`<div class="al-pc-empty">${esc(__("Không tìm thấy báo giá nào có dòng sản phẩm AlumGlass. Thử từ khóa khác hoặc tạo báo giá mới."))}</div>`);
+			return;
+		}
+		const rows = items.map((q) => `<div class="al-pc-quote-row">
+			<div class="al-pc-quote-main">
+				<div class="al-pc-quote-name">${esc(q.name || "—")}</div>
+				<div class="al-pc-quote-sub">${esc(q.customer_name || q.customer || "—")}</div>
+				<div class="al-pc-quote-meta">
+					<span>${esc(__("Ngày: {0}", [q.transaction_date ? format_date_vi(q.transaction_date) : "—"]))}</span>
+					<span>${esc(__("Hiệu lực: {0}", [q.valid_till ? format_date_vi(q.valid_till) : "—"]))}</span>
+					<span>${esc(__("Tổng: {0} {1}", [logic.format_number(q.grand_total, 0), q.currency || ""]))}</span>
+					<span>${esc(quotation_status_label(q.status, q.docstatus))}</span>
+				</div>
+			</div>
+			<div class="al-pc-quote-actions">
+				<a class="btn btn-xs btn-default" href="/app/quotation/${encodeURIComponent(q.name || "")}" target="_blank" rel="noopener">${esc(__("Mở phiếu"))}</a>
+				<button type="button" class="btn btn-xs btn-primary" data-quotation-load="${esc(q.name || "")}">${esc(__("Tải vào trang"))}</button>
+			</div>
+		</div>`).join("");
+		$list.html(`<div class="al-pc-quote-list">${rows}</div>`);
+	}
+
+	function confirm_load_quotation(state, name) {
+		if (!name) return;
+		if ((state.rows || []).length) {
+			confirm_action(__("Tải báo giá {0} và thay thế nội dung đang điền trên trang?", [name]), () => {
+				load_quotation(state, name);
+			});
+		} else {
+			load_quotation(state, name);
+		}
+	}
+
+	function load_quotation(state, name) {
+		if (typeof frappe === "undefined" || typeof frappe.call !== "function") {
+			notify(__("Chưa kết nối được máy chủ. Tải lại trang rồi thử lại."), "red");
+			return;
+		}
+		show_modal(state, {
+			title: __("Đang tải báo giá {0}", [name]),
+			wide: true,
+			html: `<div class="al-pc-empty">${esc(__("Đang tải thông tin báo giá và kết quả tính giá đã lưu…"))}</div>`,
+			footer: modal_footer_buttons(state, []),
+		});
+		frappe.call({
+			method: "alumglass.api.pricing_center.load_quotation_for_pricing",
+			args: { quotation: name },
+			callback: (r) => {
+				const payload = r && r.message;
+				if (!payload || !payload.quotation) {
+					notify(__("Không tải được báo giá {0}. Báo giá có thể đã bị xoá.", [name]), "red");
+					close_modal(state);
+					return;
+				}
+				close_modal(state);
+				apply_loaded_quotation(state, payload);
+			},
+			error: (err) => {
+				const message = logic.server_error_message(err, __("Không tải được báo giá. Kiểm tra quyền xem Báo giá rồi thử lại."));
+				show_modal(state, {
+					title: __("Chưa tải được báo giá"),
+					wide: true,
+					html: `<div class="al-pc-alert al-pc-alert-error"><span>${esc(message)}</span></div>`,
+					footer: modal_footer_buttons(state, []),
+				});
+			},
+		});
+	}
+
+	function apply_loaded_quotation(state, payload) {
+		const info = (payload && payload.quote_info) || {};
+		const name = String((payload && payload.quotation) || info.quotation || "");
+		state.meta_cache = {};
+		state.meta = null;
+		state.bomConfig = null;
+		state.var_meta = null;
+		state.meta_loading_key = "";
+		state.meta_error = "";
+		state.meta_seq = (state.meta_seq || 0) + 1;
+		state.detail_controls = {};
+		state.rows = ((payload && payload.rows) || []).map(normalize_loaded_row);
+		state.active_id = state.rows.length ? state.rows[0].id : "";
+		state.customer = info.customer || "";
+		state.customer_name = info.customer_name || "";
+		state.customer_display = info.customer_display || info.customer_name || info.customer || "";
+		state.contact_person = info.contact_person || "";
+		state.contact_display = info.contact_display || "";
+		state.contact_mobile = info.contact_mobile || "";
+		state.contact_email = info.contact_email || "";
+		state.prepared_by = info.prepared_by || "";
+		state.prepared_by_name = info.prepared_by_name || state.prepared_by;
+		if (info.prepared_by_field) state.prepared_by_field = info.prepared_by_field;
+		state.quote_date = info.quote_date || state.quote_date;
+		state.valid_till = info.valid_till || "";
+		state.valid_till_touched = true;
+		if (_num(info.validity_days) > 0) state.validity_days = _num(info.validity_days);
+		state.project = info.project || "";
+		state.project_display = info.project_display || info.project || "";
+		state.customer_address = info.customer_address || "";
+		state.address_display = info.address_display || "";
+		state.price_list = info.price_list || "";
+		state.currency = info.currency || "";
+		state.currency_touched = true;
+		state.taxes_and_charges = info.taxes_and_charges || "";
+		state.vat_rate = _num(info.vat_rate);
+		if (state.taxes_and_charges) {
+			const exists = (state.tax_templates || []).some((t) => t && t.name === state.taxes_and_charges);
+			if (!exists) {
+				state.tax_templates = (state.tax_templates || []).concat([{
+					name: state.taxes_and_charges, label: state.taxes_and_charges,
+					rate: state.vat_rate, is_default: 0, company: state.company || "",
+				}]);
+			}
+		}
+		state.payment_terms_template = info.payment_terms_template || "";
+		state.payment_terms = info.payment_terms || "";
+		if (state.payment_terms_template) {
+			const exists = (state.payment_terms_templates || []).some((t) => t && t.name === state.payment_terms_template);
+			if (!exists) {
+				state.payment_terms_templates = (state.payment_terms_templates || []).concat([{
+					name: state.payment_terms_template, label: state.payment_terms_template,
+					terms_text: state.payment_terms || "",
+				}]);
+			}
+		}
+		state.note = info.note || "";
+		state.loaded_quotation = name;
+		state.quote_number = name;
+		state.quote_display = __("Đã tải báo giá {0}", [name]);
+		state.created_quotation = "";
+		state.busy = false;
+		state.active_busy = false;
+		state.recalc_busy = false;
+		state.dirty = false;
+		state.draft_loaded = true;
+		state.all_collapsed = false;
+		set_control(state.controls.customer, state.customer);
+		set_control(state.controls.contact_person, state.contact_person);
+		set_control(state.controls.contact_mobile, state.contact_mobile);
+		set_control(state.controls.contact_email, state.contact_email);
+		set_control(state.controls.prepared_by, state.prepared_by);
+		set_control(state.controls.quote_date, state.quote_date);
+		set_control(state.controls.valid_till, state.valid_till);
+		set_control(state.controls.project, state.project);
+		set_control(state.controls.customer_address, state.customer_address);
+		set_control(state.controls.price_list, state.price_list);
+		set_control(state.controls.currency, state.currency);
+		set_tax_template_control(state, state.taxes_and_charges);
+		set_payment_terms_control(state, state.payment_terms_template);
+		set_control(state.controls.quote_status, state.quote_display);
+		$(state.page.main).find('[data-role="quote_note"]').val(state.note || "");
+		ensure_color_names(state);
+		show_loaded_banner(state, name);
+		const after_meta = (loaded) => {
+			render_all(state);
+			maybe_auto_recalc_all(state);
+			const total = (state.rows || []).length;
+			const ready = loaded === undefined ? total : _num(loaded);
+			const missing = Math.max(total - ready, 0);
+			if (missing > 0) {
+				notify(__("Đã tải báo giá {0} nhưng chưa nạp được cấu hình cho {1} sản phẩm nên tham số mặc định và giá có thể chưa đủ. Kiểm tra quyền xem BOM và cấu hình BOM rồi thử lại.", [
+					name, missing,
+				]), "orange");
+			} else {
+				notify(__("Đã tải báo giá {0}. Chỉnh sửa nếu cần rồi bấm «Tạo báo giá mới» hoặc mở báo giá gốc.", [name]), "green");
+			}
+		};
+		if ((state.rows || []).length) {
+			notify(__("Đang nạp cấu hình và tham số mặc định cho {0} sản phẩm của báo giá…", [state.rows.length]), "blue");
+			preload_rows_meta(state, state.rows, after_meta);
+		} else {
+			after_meta(0);
+		}
+	}
+
+	function show_loaded_banner(state, name) {
+		const $banner = $(state.page.main).find('[data-role="draft_banner"]');
+		if (!$banner.length) return;
+		state.loaded_banner = name;
+		$banner.html(`<div class="al-pc-draft-banner">
+			<span>${esc(__("Đang xem lại báo giá {0}. Sửa trực tiếp trên trang để tạo báo giá mới, hoặc mở phiếu gốc.", [name]))}</span>
+			<span class="al-pc-banner-actions">
+				<button type="button" class="btn btn-xs btn-default" data-action="open-loaded-quotation">${esc(__("Mở báo giá gốc"))}</button>
+				<button type="button" class="btn btn-xs btn-default" data-action="reset-page">${esc(__("Tạo trang mới"))}</button>
+			</span>
+		</div>`);
+	}
+
+	function open_loaded_quotation(state) {
+		if (!state.loaded_quotation) return;
+		if (typeof frappe.set_route === "function") frappe.set_route("Form", "Quotation", state.loaded_quotation);
+		else window.location.href = "/app/quotation/" + encodeURIComponent(state.loaded_quotation);
+	}
+
+	function export_quote(state) {
+		sync_quote_state_from_controls(state);
+		const rows = state.rows || [];
+		if (!rows.length) {
+			notify(__("Chưa có sản phẩm nào trong báo giá để xuất Excel."), "orange");
+			return;
+		}
+		const payload = logic.build_create_payload(state);
+		const info = logic.quote_info_from_state(state);
+		const fd = new FormData();
+		fd.append("rows", JSON.stringify(payload.rows));
+		fd.append("quote_info", JSON.stringify(info));
+		const headers = {};
+		if (typeof frappe !== "undefined" && frappe.csrf_token) headers["X-Frappe-CSRF-Token"] = frappe.csrf_token;
+		const safe = String(state.quote_number || state.loaded_quotation || ("bao_gia_" + (state.quote_date || "")))
+			.replace(/[^A-Za-z0-9_.-]+/g, "_").slice(0, 80) || "bao_gia";
+		const filename = "bao_gia_" + safe + ".xlsx";
+		fetch("/api/method/alumglass.api.pricing_center.export_quote_xlsx", {
+			method: "POST", headers: headers, body: fd, credentials: "same-origin",
+		}).then((resp) => {
+			const ct = (resp.headers && resp.headers.get && resp.headers.get("content-type")) || "";
+			if (!resp.ok || ct.indexOf("application/json") >= 0) {
+				return resp.text().then((txt) => {
+					const fallback = __("Không tải được Excel báo giá. Vui lòng thử lại.");
+					let msg = fallback;
+					try {
+						const data = JSON.parse(txt);
+						msg = logic.server_error_message(data, fallback) || fallback;
+					} catch (e) { /* giữ câu mặc định */ }
+					notify(msg, "red");
+				});
+			}
+			return resp.blob().then((blob) => {
+				const url = URL.createObjectURL(blob);
+				const a = document.createElement("a");
+				a.href = url; a.download = filename;
+				document.body.appendChild(a); a.click(); a.remove();
+				setTimeout(() => URL.revokeObjectURL(url), 1000);
+				notify(__("Đã xuất Excel tổng hợp báo giá."), "green");
+			});
+		}).catch(() => {
+			notify(__("Không kết nối được máy chủ để tải Excel. Kiểm tra mạng rồi thử lại."), "red");
+		});
+	}
+
+	function open_bom_detail(state, rowId) {
+		const row = rowId ? row_by_id(state, rowId) : active_row(state);
+		if (!row || !row.al_bom) {
+			notify(__("Sản phẩm chưa gắn BOM để xem định nghĩa."), "orange");
+			return;
+		}
+		show_modal(state, {
+			title: __("Định nghĩa BOM — {0}", [row.bom_code || row.al_bom]),
+			wide: true,
+			html: `<div class="al-pc-empty">${esc(__("Đang tải định nghĩa BOM…"))}</div>`,
+			footer: modal_footer_buttons(state, []),
+		});
+		frappe.call({
+			method: "alumglass.api.pricing_center.get_bom_detail",
+			args: { bom_code: row.al_bom, bom_version: row.al_bom_version || "" },
+			callback: (r) => {
+				const data = (r && r.message) || {};
+				show_modal(state, {
+					title: __("Định nghĩa BOM — {0}", [data.bom_code || row.bom_code || row.al_bom]),
+					wide: true,
+					html: render_bom_detail_html(state, data, row),
+					footer: modal_footer_buttons(state, []),
+				});
+			},
+			error: (err) => {
+				show_modal(state, {
+					title: __("Chưa xem được định nghĩa BOM"),
+					wide: true,
+					html: `<div class="al-pc-alert al-pc-alert-error"><span>${esc(logic.server_error_message(err, __("Không tải được định nghĩa BOM. Kiểm tra quyền xem BOM rồi thử lại.")))}</span></div>`,
+					footer: modal_footer_buttons(state, []),
+				});
+			},
+		});
+	}
+
+	function render_bom_detail_html(state, data, row) {
+		const cols = Array.isArray(data.columns) ? data.columns : [];
+		const items = Array.isArray(data.items) ? data.items : [];
+		const bomCode = data.bom_code || (row && row.bom_code) || data.bom || "";
+		const versionDoc = data.version_docname || data.version_name || "";
+		const version = versionDoc ? (data.version_label || __("Phiên bản chưa đặt tên")) : "";
+		const links = [
+			record_link_html("AL BOM", data.bom, bomCode || data.bom),
+			versionDoc ? record_link_html("AL BOM Version", versionDoc, version) : "—",
+			record_link_html("Item", data.item_code, data.item_name || data.item_code || "—"),
+		].filter((x) => x && x !== "—");
+		const numTypes = { Int: 1, Float: 1, Currency: 1, Percent: 1 };
+		const col_label = (c) => {
+			const raw = String((c && c.label) || "").trim();
+			const fieldname = String((c && c.fieldname) || "").trim();
+			if (!raw || raw === fieldname) return __("Trường chưa đặt tên");
+			return __(raw);
+		};
+		const head = cols.map((c) => `<th class="${numTypes[c.fieldtype] ? "" : "left"}">${esc(col_label(c))}</th>`).join("");
+		const body = items.map((it, rIdx) => {
+			const cells = cols.map((c) => {
+				const val = it[c.fieldname];
+				const text = val === null || val === undefined ? "" : String(val);
+				if (!text) return `<td>—</td>`;
+				const serverDisplay = String(it[c.fieldname + "__display"] || "").trim();
+				if (c.fieldtype === "Link" && c.options) {
+					const href = "/app/" + route_slug(c.options) + "/" + encodeURIComponent(text);
+					// ⛔ rơi về docname thô khi máy chủ chưa tra được tên.
+					const display = serverDisplay || __("Chưa có tên");
+					return `<td class="left"><a class="al-pc-rec-link" data-docname="${esc(text)}" href="${esc(href)}" target="_blank" rel="noopener" title="${esc(display)}">${esc(display)}</a></td>`;
+				}
+				if (c.fieldtype === "Check") return `<td class="left">${text === "1" || text.toLowerCase() === "true" ? esc(__("Có")) : esc(__("Không"))}</td>`;
+				if (c.fieldtype === "Select") {
+					const shown = serverDisplay || logic.enum_display_label(text);
+					return `<td class="left" title="${esc(shown)}">${esc(shown)}</td>`;
+				}
+				if (c.fieldtype === "Int" || c.fieldtype === "Float" || c.fieldtype === "Currency" || c.fieldtype === "Percent") {
+					return `<td class="num">${esc(logic.format_number(text, 4))}</td>`;
+				}
+				if (c.fieldtype === "JSON" || c.fieldtype === "Long Text" || c.fieldtype === "Small Text" || c.fieldtype === "Text") {
+					return `<td class="left"><div class="al-pc-bom-text">${esc(text)}</div></td>`;
+				}
+				return `<td class="left"><span title="${esc(text)}">${esc(text)}</span></td>`;
+			}).join("");
+			return `<tr><td>${rIdx + 1}</td>${cells}</tr>`;
+		}).join("");
+		return `<div class="al-pc-bom-head">
+			<div><b>${esc(data.bom_name || bomCode)}</b> <span class="al-pc-small-muted">(${esc(bomCode || data.bom || "—")})</span></div>
+			<div class="al-pc-small-muted">${esc(__("Phiên bản: {0} · Nguồn: {1} · {2} dòng vật tư", [
+				version || __("(chưa có)"),
+				data.source === "version" ? __("phiên bản đã chốt") : __("BOM hiện hành"),
+				items.length,
+			]))}</div>
+			<div class="al-pc-bom-links">${links.join(" · ")}</div>
+			${data.version_missing ? `<div class="al-pc-alert al-pc-alert-stale"><span>${esc(__("BOM chưa có phiên bản xuất bản hoặc phiên bản đã chọn không còn — đang hiển thị cấu hình hiện hành."))}</span></div>` : ""}
+		</div>
+		<div class="al-pc-table-wrap">
+			<table class="al-pc-table al-pc-table-compact al-pc-bom-table">
+				<thead><tr><th>${esc(__("STT"))}</th>${head}</tr></thead>
+				<tbody>${body || `<tr><td colspan="${cols.length + 1}">${esc(__("BOM chưa có dòng vật tư nào."))}</td></tr>`}</tbody>
+			</table>
+		</div>`;
 	}
 
 	function open_edit_description(state, rowId) {
@@ -3741,6 +5439,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		render_detail(state);
 		if (next.calc_status === "priced") {
 			notify(__("Đã cập nhật sản phẩm với tham số và giá mới."), "green");
+			// Hộp thoại dùng chung tính với bối cảnh mặc định của máy chủ; tính
+			// lại nền theo Bảng giá/Loại tiền đang chọn để giá dòng khớp đầu trang.
+			recalc_row(state, next.id, { quiet: true, background: true });
 		} else {
 			notify(__("Đã cập nhật sản phẩm nhưng cần kiểm tra: {0}", [
 				next.note || __("xem ghi chú của sản phẩm"),
@@ -3795,36 +5496,72 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		};
 	}
 
-	function recalc_active_row(state) {
-		if (state.active_busy) return;
-		const row = active_row(state);
+	function recalc_row(state, rowId, opts) {
+		const o = opts || {};
+		const row = row_by_id(state, rowId) || (o.row || null);
 		if (!row) return;
+		if (!o.background && state.active_busy) return;
 		if (!row.al_bom) {
-			notify(__("Sản phẩm chưa chọn BOM. Chọn BOM trong khối Chi tiết rồi thử lại."), "orange");
+			if (!o.quiet) notify(__("Sản phẩm chưa chọn BOM. Chọn BOM trong khối Chi tiết rồi thử lại."), "orange");
+			return;
+		}
+		const cached_meta = state.meta_cache && state.meta_cache[meta_key_for(row)];
+		if (!cached_meta && !o._meta_loaded
+			&& typeof frappe !== "undefined" && typeof frappe.call === "function") {
+			fetch_row_meta(state, row, (entry) => {
+				if (!entry) {
+					if (!o.quiet) {
+						notify(__("Chưa nạp được cấu hình BOM nên chưa tính được giá. Kiểm tra quyền xem BOM rồi thử lại."), "orange");
+					}
+					return;
+				}
+				recalc_row(state, row.id, Object.assign({}, o, { _meta_loaded: true }));
+			});
 			return;
 		}
 		const built = preview_params_for(state, row);
 		if (!built.params.item_code) {
-			notify(__("BOM chưa gắn sản phẩm đại diện nên chưa tính được giá. Nhờ quản trị gắn sản phẩm đại diện cho BOM rồi thử lại."), "orange");
+			if (!o.quiet) notify(__("BOM chưa gắn sản phẩm đại diện nên chưa tính được giá. Nhờ quản trị gắn sản phẩm đại diện cho BOM rồi thử lại."), "orange");
 			return;
 		}
 		if (!row.al_bom_version && built.params.al_bom_version) {
 			row.al_bom_version = built.params.al_bom_version;
 		}
-		state.active_busy = true;
-		render_detail_header(state);
-		if (typeof frappe === "undefined" || typeof frappe.call !== "function") {
-			state.active_busy = false;
+		const request_sig = JSON.stringify([
+			built.params.al_bom || "", built.params.al_bom_version || "", built.vars,
+			_num(built.params.qty) > 0 ? _num(built.params.qty) : 1,
+			built.params.uom || "", built.params.item_code || "",
+		]);
+		const sig_of = (r) => JSON.stringify([
+			(r && r.al_bom) || "", (r && r.al_bom_version) || "", row_vars(r),
+			_num(r && r.qty) > 0 ? _num(r.qty) : 1,
+			(r && r.uom) || "", (r && (r.item_code || r.product_code)) || "",
+		]);
+		const is_active = (active_row(state) || {}).id === row.id;
+		if (!o.background) {
+			state.active_busy = true;
 			render_detail_header(state);
-			notify(__("Chưa kết nối được máy chủ. Tải lại trang rồi thử lại."), "red");
+		}
+		if (typeof frappe === "undefined" || typeof frappe.call !== "function") {
+			if (!o.background) {
+				state.active_busy = false;
+				render_detail_header(state);
+			}
+			if (!o.quiet) notify(__("Chưa kết nối được máy chủ. Tải lại trang rồi thử lại."), "red");
 			return;
 		}
 		frappe.call({
-			method: "alumglass.api.preview_bom",
-			args: { quotation_item_name: "", params: JSON.stringify(built.params) },
+			method: "alumglass.api.pricing_center.preview_bom_pricing",
+			args: {
+				params: JSON.stringify(built.params),
+				price_list: state.price_list || "",
+				currency: state.currency || "",
+			},
 			callback: (r) => {
-				state.active_busy = false;
+				if (!o.background) state.active_busy = false;
 				const current = row_by_id(state, row.id) || row;
+				// Người dùng đã đổi tham số/số lượng trong lúc tính ⇒ bỏ kết quả cũ.
+				if (sig_of(current) !== request_sig) return;
 				const result = r && r.message;
 				const updated = logic.row_with_result(current, result, {
 					vars: built.vars,
@@ -3833,13 +5570,16 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				updated.item_code = updated.item_code || built.params.item_code;
 				updated.product_code = updated.product_code || updated.item_code;
 				updated.al_bom_version = updated.al_bom_version || built.params.al_bom_version;
+				updated._auto_calc_key = meta_key_for(updated);
 				replace_row_object(state, updated);
 				touch(state);
 				render_header(state);
 				render_tiles(state);
 				render_summary(state);
 				render_totals_bar(state);
-				render_detail(state);
+				if (is_active) render_detail(state);
+				else if ((state.rows || []).length) render_detail_header(state);
+				if (o.quiet) return;
 				if (updated.calc_status === "priced") {
 					notify(__("Đã tính lại giá cho «{0}»: {1}", [
 						updated.product_name || updated.item_code || __("sản phẩm"),
@@ -3852,27 +5592,59 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				}
 			},
 			error: (err) => {
-				state.active_busy = false;
+				if (!o.background) state.active_busy = false;
 				const current = row_by_id(state, row.id) || row;
+				if (sig_of(current) !== request_sig) return;
 				const updated = logic.row_with_result(current, null, {
 					error: logic.server_error_message(err, __("Không tính lại được giá — kiểm tra mạng rồi thử lại.")),
 				});
+				updated._auto_calc_key = meta_key_for(updated);
 				replace_row_object(state, updated);
 				touch(state);
 				render_header(state);
 				render_tiles(state);
 				render_summary(state);
 				render_totals_bar(state);
-				render_detail(state);
-				notify(updated.note || __("Không tính lại được giá."), "orange");
+				if (is_active) render_detail(state);
+				if (!o.quiet) notify(updated.note || __("Không tính lại được giá."), "orange");
 			},
 		});
+	}
+
+	function recalc_active_row(state) {
+		const row = active_row(state);
+		if (!row) return;
+		recalc_row(state, row.id, {});
+	}
+
+	function maybe_auto_recalc_row(state, row) {
+		if (!row || row.calc_status === "priced" || row.stale) return;
+		if (!row.al_bom || state.active_busy || state.recalc_busy) return;
+		const key = meta_key_for(row);
+		const cached = state.meta_cache && state.meta_cache[key];
+		if (!cached) return;
+		const meta = cached.meta || {};
+		const vars = row_vars(row);
+		if (!logic.vars_ready(Array.isArray(meta.variables) ? meta.variables : [], vars)) return;
+		const guard = "auto:" + key;
+		if (row._auto_calc_key === guard || row._auto_calc_key === key) return;
+		row._auto_calc_key = guard;
+		if (typeof frappe === "undefined" || typeof frappe.call !== "function") return;
+		recalc_row(state, row.id, { quiet: true, background: true });
+	}
+
+	function maybe_auto_recalc_all(state) {
+		(state.rows || []).forEach((row) => maybe_auto_recalc_row(state, row));
 	}
 
 	function update_recalc_all_ui(state) {
 		const $btn = $(state.page.main).find('[data-action="recalc-all"]');
 		if (!$btn.length) return;
 		if (state.recalc_busy) {
+			if (state.recalc_loading) {
+				$btn.prop("disabled", true).text(__("Đang nạp cấu hình sản phẩm…"));
+				return;
+			}
 			const total = _num(state.recalc_total);
 			const done = Math.min(_num(state.recalc_done), total);
 			$btn.prop("disabled", true).text(__("Đang tính lại {0}/{1} sản phẩm…", [done, total]));
@@ -3902,8 +5674,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		let index = 0;
 		let priced = 0;
 		let failed = 0;
+		const meta_loaded_once = {};
 		const finish = () => {
 			state.recalc_busy = false;
+			state.recalc_loading = false;
 			state.recalc_done = ids.length;
 			render_all(state);
 			update_recalc_all_ui(state);
@@ -3935,6 +5709,33 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				next_step();
 				return;
 			}
+			// Dòng chưa có meta trong cache ⇒ nạp trước rồi mới tính; ⛔ gửi
+			// params thiếu biến mặc định (OFFSET_FIXED, biến nhóm chọn…).
+			const cached_meta = state.meta_cache && state.meta_cache[meta_key_for(row)];
+			if (!cached_meta) {
+				if (!meta_loaded_once[id]) {
+					meta_loaded_once[id] = true;
+					index -= 1;
+					state.recalc_loading = true;
+					update_recalc_all_ui(state);
+					fetch_row_meta(state, row, () => {
+						state.recalc_loading = false;
+						update_recalc_all_ui(state);
+						next_step();
+					});
+					return;
+				}
+				const updated = logic.row_with_result(row, null, {
+					error: __("Chưa nạp được cấu hình BOM nên chưa tính được giá. Kiểm tra quyền xem BOM rồi bấm «Tính lại»."),
+				});
+				replace_row_object(state, updated);
+				failed += 1;
+				render_tiles(state);
+				render_summary(state);
+				render_totals_bar(state);
+				next_step();
+				return;
+			}
 			const built = preview_params_for(state, row);
 			if (!built.params.item_code) {
 				const updated = logic.row_with_result(row, null, {
@@ -3952,8 +5753,12 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				row.al_bom_version = built.params.al_bom_version;
 			}
 			frappe.call({
-				method: "alumglass.api.preview_bom",
-				args: { quotation_item_name: "", params: JSON.stringify(built.params) },
+				method: "alumglass.api.pricing_center.preview_bom_pricing",
+				args: {
+					params: JSON.stringify(built.params),
+					price_list: state.price_list || "",
+					currency: state.currency || "",
+				},
 				callback: (r) => {
 					const current = row_by_id(state, id) || row;
 					const updated = logic.row_with_result(current, r && r.message, {
@@ -3985,6 +5790,20 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			});
 		};
 		next_step();
+	}
+
+	function on_line_edit(state, field, lineIndex, value) {
+		const row = active_row(state);
+		if (!row) return;
+		const updated = logic.apply_line_edit(row, lineIndex, field, value);
+		if (updated === row) return;
+		replace_row_object(state, updated);
+		touch(state);
+		render_detail_body(state);
+		render_tiles(state);
+		render_summary(state);
+		render_totals_bar(state);
+		render_header(state);
 	}
 
 	function delete_row(state, rowId) {
@@ -4177,6 +5996,12 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const r = raw && typeof raw === "object" ? raw : {};
 		const vars = _parse_vars(r.vars !== undefined ? r.vars : r.al_bom_vars);
 		const product_name = String(r.product_name || r.item_name || r.item_code || __("Sản phẩm"));
+		let result = r.result && typeof r.result === "object" ? r.result : null;
+		if (!result && r.al_bom_result) {
+			result = _parse_vars(r.al_bom_result);
+			if (!result || !Object.keys(result).length) result = null;
+		}
+		const result_json = result ? JSON.stringify(result) : String(r.al_bom_result || "");
 		return Object.assign({}, r, {
 			id: r.id || ("row-" + Date.now() + "-" + Math.floor(Math.random() * 100000)),
 			product_name: product_name,
@@ -4187,27 +6012,17 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			qty: _num(r.qty) > 0 ? _num(r.qty) : 1,
 			uom: String(r.uom || ""),
 			item_image: String(r.item_image || r.image || ""),
-			calc_status: r.calc_status || "unpriced",
+			calc_status: r.calc_status || (result ? "priced" : "unpriced"),
 			note: String(r.note || ""),
 			stale: !!r.stale,
 			sizes: Array.isArray(r.sizes) ? r.sizes : [],
 			vars: vars,
 			al_bom_vars: JSON.stringify(vars),
-			result: r.result && typeof r.result === "object" ? r.result : null,
+			al_bom_result: result_json,
+			result: result,
+			unit_price: r.unit_price !== undefined ? _num(r.unit_price) : (result ? _num((result.gia_ban !== undefined ? result.gia_ban : result.gia_vat)) : 0),
+			amount: r.amount !== undefined ? _num(r.amount) : _num(r.unit_price) * (_num(r.qty) > 0 ? _num(r.qty) : 1),
 		});
-	}
-
-	function set_validity_control(state, days) {
-		const ctrl = state.controls && state.controls.validity_days;
-		if (!ctrl) return;
-		const n = _num(days) > 0 ? Math.round(_num(days)) : 30;
-		const label = n + " ngày";
-		const options = String((ctrl.df && ctrl.df.options) || "15 ngày\n30 ngày\n45 ngày\n60 ngày").split("\n");
-		if (options.indexOf(label) < 0) {
-			ctrl.df.options = options.concat([label]).join("\n");
-			try { ctrl.refresh && ctrl.refresh(); } catch (e) { /* bỏ qua */ }
-		}
-		set_control(ctrl, label);
 	}
 
 	function restore_draft(state) {
@@ -4230,40 +6045,62 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		state.contact_display = draft.contact_display;
 		state.contact_mobile = draft.contact_mobile;
 		state.contact_email = draft.contact_email;
+		state.prepared_by = draft.prepared_by || state.prepared_by || "";
+		state.prepared_by_name = draft.prepared_by_name || state.prepared_by_name || state.prepared_by;
 		state.quote_date = draft.quote_date || state.quote_date;
-		state.validity_days = draft.validity_days || 30;
-		state.valid_till = draft.valid_till || logic.valid_till_from(state.quote_date, state.validity_days);
+		state.validity_days = _num(draft.validity_days) || 0;
+		state.valid_till_touched = !!draft.valid_till_touched;
+		state.valid_till = draft.valid_till || (state.validity_days > 0
+			? logic.valid_till_from(state.quote_date, state.validity_days) : "");
 		state.project = draft.project;
 		state.project_display = draft.project_display;
 		state.customer_address = draft.customer_address;
 		state.address_display = draft.address_display;
 		state.price_list = draft.price_list;
 		state.currency = draft.currency || state.currency;
+		state.currency_touched = !!draft.currency_touched;
 		state.payment_terms = draft.payment_terms;
-		state.note = draft.note;
+		state.payment_terms_template = draft.payment_terms_template || "";
+		state.taxes_and_charges = draft.taxes_and_charges || "";
 		state.vat_rate = draft.vat_rate;
+		state.note = draft.note;
 		set_control(state.controls.customer, state.customer);
 		set_control(state.controls.contact_person, state.contact_person);
 		set_control(state.controls.contact_mobile, state.contact_mobile);
 		set_control(state.controls.contact_email, state.contact_email);
+		set_control(state.controls.prepared_by, state.prepared_by);
 		set_control(state.controls.quote_date, state.quote_date);
-		set_validity_control(state, state.validity_days);
 		set_control(state.controls.valid_till, state.valid_till);
 		set_control(state.controls.project, state.project);
 		set_control(state.controls.customer_address, state.customer_address);
 		set_control(state.controls.price_list, state.price_list);
 		set_control(state.controls.currency, state.currency);
-		set_vat_control(state, state.vat_rate);
+		set_tax_template_control(state, state.taxes_and_charges);
+		set_payment_terms_control(state, state.payment_terms_template);
 		set_control(state.controls.quote_status, state.quote_display);
-		set_control(state.controls.payment_terms, state.payment_terms);
 		$(state.page.main).find('[data-role="quote_note"]').val(state.note || "");
+		refresh_quote_notes(state);
 		if (state.active_id && state.rows.length) {
 			const row = row_by_id(state, state.active_id);
 			if (row) { state.bom = row.al_bom || state.bom; state.bomVersion = row.al_bom_version || ""; }
 		}
-		render_all(state);
 		show_draft_banner(state, draft.saved_at);
 		state.dirty = false;
+		if ((state.rows || []).length) {
+			preload_rows_meta(state, state.rows, (loaded) => {
+				render_all(state);
+				maybe_auto_recalc_all(state);
+				const total = (state.rows || []).length;
+				const missing = Math.max(total - _num(loaded), 0);
+				if (missing > 0) {
+					notify(__("Đã khôi phục bản nháp nhưng chưa nạp được cấu hình cho {0} sản phẩm nên tham số mặc định và giá có thể chưa đủ. Kiểm tra quyền xem BOM và cấu hình BOM rồi thử lại.", [
+						missing,
+					]), "orange");
+				}
+			});
+		} else {
+			render_all(state);
+		}
 	}
 
 	function reset_page_fields(state, clear_draft) {
@@ -4285,10 +6122,13 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		state.color_names = {};
 		state.color_pending = {};
 		state.recalc_busy = false;
+		state.recalc_loading = false;
 		state.recalc_total = 0;
 		state.recalc_done = 0;
 		state.created_quotation = "";
 		state.quote_number = "";
+		state.loaded_quotation = "";
+		state.loaded_banner = "";
 		state.customer = "";
 		state.customer_name = "";
 		state.customer_display = "";
@@ -4296,16 +6136,27 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		state.contact_display = "";
 		state.contact_mobile = "";
 		state.contact_email = "";
+		state.prepared_by = "";
+		state.prepared_by_name = "";
 		state.quote_date = today;
-		state.validity_days = 30;
-		state.valid_till = logic.valid_till_from(today, 30);
+		state.validity_days = 0;
+		state.valid_till_touched = false;
+		state.valid_till = "";
 		state.project = "";
 		state.project_display = "";
 		state.customer_address = "";
 		state.address_display = "";
+		state.price_list = "";
+		state.currency = "";
+		state.currency_touched = false;
+		state.taxes_and_charges = "";
+		state.payment_terms_template = "";
 		state.payment_terms = "";
 		state.note = "";
-		state.vat_rate = 10;
+		state.vat_rate = null;
+		state.cost_labels = {};
+		state.bucket_labels = {};
+		state.bucket_meta = [];
 		state.quote_display = __("Nháp — chưa lưu");
 		state.detail_controls = {};
 		state.detail_tab = "lines";
@@ -4314,17 +6165,20 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		set_control(state.controls.contact_person, "");
 		set_control(state.controls.contact_mobile, "");
 		set_control(state.controls.contact_email, "");
+		set_control(state.controls.prepared_by, "");
 		set_control(state.controls.quote_date, state.quote_date);
-		set_validity_control(state, 30);
-		set_control(state.controls.valid_till, state.valid_till);
+		set_control(state.controls.valid_till, "");
 		set_control(state.controls.project, "");
 		set_control(state.controls.customer_address, "");
-		set_vat_control(state, 10);
+		set_control(state.controls.price_list, "");
+		set_control(state.controls.currency, "");
+		set_tax_template_control(state, "");
+		set_payment_terms_control(state, "");
 		set_control(state.controls.quote_status, state.quote_display);
-		set_control(state.controls.payment_terms, "");
 		$(state.page.main).find('[data-role="quote_note"]').val("");
 		hide_draft_banner(state);
 		render_all(state);
+		load_quote_defaults(state);
 	}
 
 	function discard_draft(state) {
@@ -4388,6 +6242,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				customer_address: payload.customer_address,
 				price_list: payload.price_list,
 				currency: payload.currency,
+				prepared_by: payload.prepared_by,
+				taxes_and_charges: payload.taxes_and_charges,
+				payment_terms_template: payload.payment_terms_template,
 			},
 			callback: (r) => {
 				state.busy = false;
@@ -4402,6 +6259,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				state.dirty = false;
 				hide_draft_banner(state);
 				state.created_quotation = name;
+				state.loaded_quotation = "";
+				state.loaded_banner = "";
 				state.quote_number = name;
 				state.quote_display = __("Đã tạo báo giá {0}", [name]);
 				set_control(state.controls.quote_status, state.quote_display);
@@ -4458,6 +6317,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			else if (action === "create-quote") create_quotation(state);
 			else if (action === "recalc-all") recalc_all_rows(state);
 			else if (action === "discard-draft") discard_draft(state);
+			else if (action === "open-quotation-picker") open_quotation_picker(state);
+			else if (action === "export-quote") export_quote(state);
+			else if (action === "open-loaded-quotation") open_loaded_quotation(state);
 		});
 
 		$main.on("click.alpc", "[data-report]", function (e) {
@@ -4499,6 +6361,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			const rowId = $(this).attr("data-row-id");
 			if (action === "edit-desc") open_edit_description(state, rowId);
 			else if (action === "change-image") change_row_image(state, rowId);
+			else if (action === "delete-row") delete_row(state, rowId);
 		});
 
 		$main.on("click.alpc", "[data-detail-action]", function (e) {
@@ -4514,6 +6377,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			else if (action === "clear-image" && row) clear_row_image(state, row.id);
 			else if (action === "retry-meta" && row) ensure_row_meta(state, row);
 			else if (action === "add-extra-var") add_extra_var(state);
+			else if (action === "show-bom-detail") open_bom_detail(state, row ? row.id : "");
 		});
 
 		$main.on("click.alpc", "[data-detail-tab]", function (e) {
@@ -4527,10 +6391,88 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			if (id) select_row(state, id);
 		});
 
-		$main.on("click.alpc", "[data-catalog-add]", function (e) {
+		$main.on("change.alpc", "[data-line-edit]", function () {
+			const field = $(this).attr("data-line-edit");
+			const idx = Number($(this).attr("data-line-idx"));
+			const value = field === "qty" ? _num($(this).val()) : $(this).val();
+			on_line_edit(state, field, idx, value);
+		});
+
+		// Danh mục BOM: tìm kiếm, lọc động, chọn nhiều, thêm ngay, phân trang.
+		$main.on("input.alpc", '[data-role="catalog_search"]', function () {
+			state.catalog_search = $(this).val() || "";
+			if (state.catalog_timer) clearTimeout(state.catalog_timer);
+			state.catalog_timer = setTimeout(() => {
+				state.catalog_page = 1;
+				state.catalog = [];
+				load_catalog(state);
+			}, 250);
+		});
+		$main.on("change.alpc", "[data-catalog-filter]", function () {
+			const key = $(this).attr("data-catalog-filter");
+			state.catalog_filter_values = Object.assign({}, state.catalog_filter_values || {});
+			state.catalog_filter_values[key] = $(this).val() || "";
+			state.catalog_page = 1;
+			state.catalog = [];
+			load_catalog(state);
+		});
+		$main.on("change.alpc", "[data-catalog-check]", function (e) {
+			e.stopPropagation();
+			const idx = Number($(this).attr("data-catalog-check"));
+			const item = (state.catalog || [])[idx];
+			if (!item) return;
+			const key = catalog_item_key(item, idx);
+			state.catalog_selected = state.catalog_selected || {};
+			if ($(this).prop("checked")) state.catalog_selected[key] = item;
+			else delete state.catalog_selected[key];
+			$(this).closest(".al-pc-catalog-card").toggleClass("is-selected", !!state.catalog_selected[key]);
+			update_catalog_footer(state);
+		});
+		$main.on("click.alpc", "[data-catalog-pick]", function (e) {
 			e.preventDefault();
-			const idx = Number($(this).attr("data-catalog-add"));
+			e.stopPropagation();
+			const idx = Number($(this).attr("data-catalog-pick"));
 			add_catalog_item(state, (state.catalog || [])[idx]);
+		});
+		$main.on("click.alpc", "[data-catalog-card]", function (e) {
+			if ($(e.target).closest("input, button, a, label").length) return;
+			const idx = Number($(this).attr("data-catalog-card"));
+			const item = (state.catalog || [])[idx];
+			if (!item) return;
+			const key = catalog_item_key(item, idx);
+			state.catalog_selected = state.catalog_selected || {};
+			const $chk = $(this).find("[data-catalog-check]");
+			if (state.catalog_selected[key]) {
+				delete state.catalog_selected[key];
+				$chk.prop("checked", false);
+				$(this).removeClass("is-selected");
+			} else {
+				state.catalog_selected[key] = item;
+				$chk.prop("checked", true);
+				$(this).addClass("is-selected");
+			}
+			update_catalog_footer(state);
+		});
+		$main.on("click.alpc", "[data-catalog-page]", function (e) {
+			e.preventDefault();
+			const page = Number($(this).attr("data-catalog-page"));
+			if (!(page >= 1)) return;
+			state.catalog_page = page;
+			state.catalog = [];
+			load_catalog(state);
+		});
+
+		// Hộp chọn báo giá đã lưu.
+		$main.on("input.alpc", '[data-role="quotation_search"]', function () {
+			state.quotation_search = $(this).val() || "";
+			if (state.quotation_timer) clearTimeout(state.quotation_timer);
+			state.quotation_timer = setTimeout(() => { load_quotation_list(state); }, 250);
+		});
+		$main.on("click.alpc", "[data-quotation-load]", function (e) {
+			e.preventDefault();
+			const name = $(this).attr("data-quotation-load");
+			close_modal(state);
+			confirm_load_quotation(state, name);
 		});
 
 		$main.on("click.alpc", "[data-modal-action]", function (e) {
@@ -4540,6 +6482,16 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			else if (action === "print") print_modal(state);
 			else if (action === "retry-report") open_report(state, state.modal_report_type);
 			else if (action === "save-desc") save_edit_description(state);
+			else if (action === "catalog-clear-selected") {
+				state.catalog_selected = {};
+				render_catalog_list(state);
+			} else if (action === "catalog-add-selected") {
+				const selected = state.catalog_selected || {};
+				const items = Object.keys(selected)
+					.map((k) => selected[k])
+					.filter(Boolean);
+				add_catalog_items(state, items, { clear_selected: true });
+			}
 		});
 
 		$main.on("click.alpc", '[data-role="modal"]', function (e) {

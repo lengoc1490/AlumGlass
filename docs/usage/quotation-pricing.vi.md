@@ -36,7 +36,9 @@ theo nhóm chi phí, rồi chạy bảng chi phí chế tạo để ra **giá b�
 
 Kết quả gồm: giá bán, giá có VAT, chi tiết từng dòng vật tư, tổng theo nhóm chi phí và
 bảng chi phí chế tạo có diễn giải từng bước. Mỗi dòng vật tư có nút
-**"Vì sao ra số này?"**.
+**"Vì sao ra số này?"**. Đầu dialog Tham số BOM và dialog Kết quả tính giá có nút
+**«Mở rộng tất cả» / «Thu gọn tất cả»** để mở/thu gọn mọi mục gập cùng lúc; nhãn tự
+đổi theo trạng thái các mục.
 
 ## Khi có lỗi tính toán
 

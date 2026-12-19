@@ -26,10 +26,10 @@ tính và lưu** trên Quotation — **không tính lại giá**):
 
 | Print Format | Dùng để in |
 |---|---|
-| **Báo giá AlumGlass** | Bản in báo giá gửi khách hàng: đầu trang ALUMGLASS / BÁO GIÁ, kính gửi, công trình, địa chỉ; bảng STT / Ảnh / Mã SP KH / Mã SP / Diễn giải / Kích thước / SL / ĐVT / Đơn giá / Thành tiền; cộng tiền hàng, thuế VAT, tổng thanh toán; điều khoản, ghi chú, chữ ký. |
-| **Tổng hợp chi tiết vật tư AlumGlass** | Vật tư toàn báo giá gom theo nhóm (nhôm, kính, phụ kiện, vật tư phụ), cộng nhóm và tổng cộng. |
-| **Phân tích nhóm chi phí AlumGlass** | Ma trận chi phí (pivot ngang) theo từng sản phẩm: vật liệu, nhân công, (máy nếu có dữ liệu), chi phí chung, lợi nhuận, tổng tiền; cột nào không có dữ liệu thật thì ẩn. |
-| **Tổng hợp nhôm AlumGlass** | Danh sách cắt 1D: mỗi dòng là một thanh cần cắt cho một sản phẩm (không gom giữa các sản phẩm) kèm màu, kg/m, khối lượng, nơi cấp, vị trí lắp. |
+| **Báo giá AlumGlass** | Bản in báo giá gửi khách hàng: đầu trang ALUMGLASS / BÁO GIÁ, kính gửi, công trình, địa chỉ; bảng STT / Ảnh / Mã SP KH / Mã SP / Diễn giải đầy đủ (tên sản phẩm + thông số kính/phụ kiện) / **Rộng (mm)** / **Cao (mm)** / SL / ĐVT / Đơn giá / Thành tiền; cột chữ căn trái, số–tiền–ngày căn phải; cộng tiền hàng, thuế VAT, tổng thanh toán; điều khoản, ghi chú, chữ ký. |
+| **Tổng hợp chi tiết vật tư AlumGlass** | Vật tư toàn báo giá **gom theo mã vật tư** (không phân biệt sản phẩm), nhóm theo nhôm / kính / phụ kiện / vật tư phụ; nhôm có thêm cột **Độ dài (m)**; cộng nhóm và tổng cộng. |
+| **Phân tích nhóm chi phí AlumGlass** | Ma trận chi phí đầy đủ theo từng sản phẩm theo đúng cost template: vật liệu (nhôm, kính, phụ kiện, VTP), nhân công (SX, LĐ), chi phí khác/overhead (VC, QL…), giá thành, lợi nhuận, VAT, giá bán; **thêm cột Màu sắc**; nhãn lấy từ AL Cost Bucket / cost template, không phơi mã kỹ thuật. |
+| **Tổng hợp nhôm AlumGlass** | Danh sách cắt 1D: mỗi dòng là một thanh cần cắt cho một sản phẩm (không gom giữa các sản phẩm) kèm màu, **góc cắt**, kg/m, khối lượng, nơi cấp, vị trí lắp. |
 | **Tổng hợp kính AlumGlass** | Danh sách cắt kính: rộng/cao, số tấm, màu kính, diện tích, đơn giá, thành tiền. |
 | **Tổng hợp phụ kiện AlumGlass** | Phụ kiện & vật tư phụ gom theo mã vật tư trên toàn báo giá, kèm danh sách sản phẩm sử dụng. |
 

@@ -14,20 +14,22 @@ REPORT_PRINT_FORMATS = [
     {
         "name": "Tổng hợp chi tiết vật tư AlumGlass",
         "template": "templates/print_formats/bao_cao_vat_tu.html",
-        "description": "Tổng hợp chi tiết vật tư theo nhóm (nhôm, kính, phụ kiện, vật tư phụ) "
-                       "từ kết quả tính giá đã lưu của Quotation. Không tính lại.",
+        "description": "Tổng hợp chi tiết vật tư theo nhóm (nhôm, kính, phụ kiện, vật tư phụ), "
+                       "gom theo mã vật tư trên toàn báo giá; nhôm có cột Độ dài (m). "
+                       "Đọc kết quả tính giá đã lưu của Quotation, không tính lại.",
     },
     {
         "name": "Phân tích nhóm chi phí AlumGlass",
         "template": "templates/print_formats/phan_tich_chi_phi.html",
-        "description": "Phân tích nhóm chi phí theo từng sản phẩm (pivot ngang) từ kết quả tính giá "
-                       "đã lưu của Quotation. Không tính lại.",
+        "description": "Phân tích nhóm chi phí đầy đủ theo từng sản phẩm (vật liệu, nhân công, "
+                       "chi phí khác, lợi nhuận, VAT/giá bán) và cột Màu sắc, nhãn theo "
+                       "AL Cost Bucket/cost template. Không tính lại.",
     },
     {
         "name": "Tổng hợp nhôm AlumGlass",
         "template": "templates/print_formats/tong_hop_nhom.html",
-        "description": "Tổng hợp nhôm — danh sách cắt 1D theo từng sản phẩm (không gom tổng). "
-                       "Đọc kết quả tính giá đã lưu, không tính lại.",
+        "description": "Tổng hợp nhôm — danh sách cắt 1D theo từng sản phẩm (không gom tổng) "
+                       "kèm màu sắc, góc cắt, nơi cấp. Đọc kết quả tính giá đã lưu, không tính lại.",
     },
     {
         "name": "Tổng hợp kính AlumGlass",

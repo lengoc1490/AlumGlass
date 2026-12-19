@@ -69,6 +69,31 @@
 > `__build__` / `alumglass_build_expected` = `2026-12-17b`
 > (quotation_dialog_core.js, quotation.js, build_beacon.js cùng nhau). Sau khi
 > kéo mã: `bench build --app alumglass` + hard reload.
+>
+> **2026-12-19a (dấu build mới):** dialog Tham số BOM + dialog Kết quả tính giá
+> có thêm 1 nút «Mở rộng tất cả» / «Thu gọn tất cả» ở đầu dialog cho mọi mục
+> collapsible (Section Frappe + `<details>` kết quả). Asset:
+> `quotation_dialog_core.js?v=1.0.9`, `build_beacon.js?v=0.0.17`; dấu
+> `__build__` / `alumglass_build_expected` = `2026-12-19a`
+> (quotation_dialog_core.js, quotation.js, build_beacon.js cùng nhau). Bản in
+> Quotation cập nhật cột Rộng/Cao, diễn giải đầy đủ, vật tư gom theo mã +
+> Độ dài (m), nhôm thêm Góc cắt, phân tích chi phí đủ cost template + Màu sắc
+> (Print Format upsert qua `create_bao_gia_print_format` khi `bench migrate`).
+> Sau khi kéo mã: `bench build --app alumglass` + hard reload; chạy
+> `bench migrate` để upsert lại 6 Print Format.
+>
+> **2026-12-19 (liên kết biến trong công thức dùng chung FormulaLinks):**
+> - Asset `alumglass` (`app_include_js`, đã bump): `formula_setup.js?v=1.4.0`
+>   (đăng ký resolver biến → bản ghi), `cost_template.js?v=1.3.0` (truyền
+>   metadata nguồn + liên kết của biến); `quotation_dialog_core.js?v=1.0.9`,
+>   `build_beacon.js?v=0.0.17` (giữ nguyên dấu build `2026-12-19a`).
+> - Asset `formula_builder` mới: `formula_builder_links.js?v=1.0.0` (nạp TRƯỚC
+>   `formula_builder.js` trong `app_include_js`); bump `formula_builder.js` và
+>   `formula_builder_field.js` lên `v=30.1.0`.
+> - Triển khai: `bench build --app formula_builder` **và**
+>   `bench build --app alumglass`, sau đó `bench --site <site> clear-cache` +
+>   hard reload (Ctrl+Shift+R). Không đổi schema DB nên không bắt buộc migrate
+>   cho thay đổi này (các đợt 2026-12-19 khác vẫn cần migrate theo mục riêng).
 
 ---
 
@@ -399,6 +424,9 @@ node alumglass/tests/js/test_quotation_glass_pick.js
 
 # Đèn báo mã cũ: báo đúng 1 lần/phiên, không báo khi khớp, không đăng ký 2 lần
 node alumglass/tests/js/test_build_beacon.js
+
+# Nút Mở rộng/Thu gọn tất cả mục collapsible trong dialog Tham số BOM + BOMDialog
+node alumglass/tests/js/test_collapse_all.js
 
 # Hook after_migrate: xoá đúng 2 key form meta, idempotent, không ném khi cache trống
 python3 standalone_tests/test_cache_bust.py

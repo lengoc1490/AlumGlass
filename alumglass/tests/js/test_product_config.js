@@ -165,6 +165,125 @@ test("không có dữ liệu khối vẫn không ném", function () {
 	assert.ok(st.label.length > 0);
 });
 
+// ── field_text / link_title (hiển thị Link & trường động) ─────────────
+test("field_text ưu tiên tên người đọc, không ưu tiên mã", function () {
+	assert.strictEqual(
+		cfg.field_text({
+			label: "Loại sản phẩm",
+			display: "Cửa đi",
+			code: "DOOR",
+			value: "DOOR",
+		}),
+		"Cửa đi"
+	);
+});
+
+test("field_text rơi về label rồi value khi thiếu display", function () {
+	assert.strictEqual(cfg.field_text({ label: "Nhãn" }), "Nhãn");
+	assert.strictEqual(cfg.field_text({ value: "12" }), "12");
+	assert.strictEqual(cfg.field_text({}), "");
+	assert.strictEqual(cfg.field_text(null), "");
+});
+
+test("link_title hiện tên kèm mã trong tooltip khi khác tên", function () {
+	assert.strictEqual(
+		cfg.link_title({ label: "Cửa đi", code: "DOOR" }),
+		"Cửa đi · DOOR"
+	);
+});
+
+test("link_title không lặp khi tên trùng mã", function () {
+	assert.strictEqual(cfg.link_title({ label: "DOOR", code: "DOOR" }), "DOOR");
+	assert.strictEqual(cfg.link_title({ name: "RULE-1" }), "RULE-1");
+	assert.strictEqual(cfg.link_title(null), "");
+});
+
+// ── field_label (nhãn trường động) ────────────────────────────────────
+test("field_label thiếu nhãn hiện Trường chưa đặt tên, không phơi fieldname", function () {
+	assert.strictEqual(
+		cfg.field_label({ fieldname: "bom_name" }),
+		"Trường chưa đặt tên"
+	);
+	assert.strictEqual(
+		cfg.field_label({ fieldname: "brand", label: "   " }),
+		"Trường chưa đặt tên"
+	);
+	assert.strictEqual(
+		cfg.field_label({ fieldname: "brand", label: "Nhãn hàng" }),
+		"Nhãn hàng"
+	);
+	assert.strictEqual(cfg.field_label(null), "Trường chưa đặt tên");
+});
+
+// ── variable_view (biến của BOM) ──────────────────────────────────────
+test("variable_view đủ nhóm, nhãn, tên, kiểu, bắt buộc, giá trị, nguồn", function () {
+	const view = cfg.variable_view({
+		var_name: "W",
+		label: "Chiều rộng",
+		group: "Kích thước",
+		var_type: "Float",
+		required: 1,
+		default_value: "2400",
+		value_source: "Hệ nhôm",
+		source_note: "Lấy từ trường «Công thức rộng»",
+		library_link: "/app/al-variable-library/W",
+	});
+	assert.strictEqual(view.label, "Chiều rộng");
+	assert.strictEqual(view.var_name, "W");
+	assert.strictEqual(view.group, "Kích thước");
+	assert.strictEqual(view.type_text, "Float");
+	assert.strictEqual(view.required_text, "Có");
+	assert.strictEqual(view.value_text, "2400");
+	assert.strictEqual(view.value_source, "Hệ nhôm");
+	assert.strictEqual(view.source_note, "Lấy từ trường «Công thức rộng»");
+	assert.strictEqual(view.link, "/app/al-variable-library/W");
+	assert.strictEqual(view.hover_title, "Chiều rộng · W");
+	assert.strictEqual(view.error, "");
+});
+
+test("variable_view giữ lỗi biến thiếu, không bịa giá trị", function () {
+	const view = cfg.variable_view({
+		variable: "VAR-GHOST",
+		label: "Biến mất",
+		error: "Không đọc được biến VAR-GHOST — có thể đã bị xoá.",
+	});
+	assert.strictEqual(view.required_text, "Không");
+	assert.strictEqual(view.value_text, "");
+	assert.strictEqual(view.value_source, "");
+	assert.ok(view.error.includes("Không đọc được biến"));
+});
+
+test("variable_view dòng chưa chọn biến có nhãn thay thế", function () {
+	const view = cfg.variable_view({ error: "chưa chọn biến" });
+	assert.strictEqual(view.label, "Chưa chọn biến");
+	assert.strictEqual(view.var_name, "");
+	assert.strictEqual(view.link, "");
+});
+
+test("variable_view nhận is_required dạng 0/1 và default_value", function () {
+	const view = cfg.variable_view({
+		variable: "COLOR",
+		var_label: "Màu",
+		var_type: "Select",
+		is_required: 0,
+		default_value: "Trắng",
+	});
+	assert.strictEqual(view.label, "Màu");
+	assert.strictEqual(view.required_text, "Không");
+	assert.strictEqual(view.value_text, "Trắng");
+});
+
+test("variable_view ưu tiên nhãn kiểu tiếng Việt từ máy chủ", function () {
+	const vi = cfg.variable_view({
+		variable: "W",
+		var_type: "Float",
+		type_label: "Số thực",
+	});
+	assert.strictEqual(vi.type_text, "Số thực");
+	const raw = cfg.variable_view({ variable: "W", var_type: "Float" });
+	assert.strictEqual(raw.type_text, "Float");
+});
+
 // ── Hợp đồng với backend ──────────────────────────────────────────────
 test("tên method khớp API đã viết", function () {
 	assert.strictEqual(

@@ -37,7 +37,9 @@ click **Save** on the quotation. Details: the canonical guide above.
 
 The result shows: selling price, VAT-inclusive price, material-line detail, totals
 by cost bucket, and the manufacturing-cost table with a step-by-step explanation.
-Every material line has a **"Why this number?"** button.
+Every material line has a **"Why this number?"** button. Both the BOM Parameters
+dialog and the result dialog have an **"Expand all" / "Collapse all"** button at
+the top for every collapsible section; its label follows the current state.
 
 ## Behaviour on calculation errors
 

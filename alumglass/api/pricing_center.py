@@ -11,6 +11,7 @@ VỊ TRÍ: file MỚI cạnh `api/__init__.py` — không sửa file dùng chung
 agent khác giữ. Mọi hàm đều kiểm quyền và trả lỗi tiếng Việt có lối xử lý.
 """
 
+import html as html_lib
 import json
 import re
 import unicodedata
@@ -174,60 +175,1246 @@ def _compose_address_display(address_name):
     return ", ".join(p for p in parts if p)
 
 
+def _strip_html_text(value):
+    """Đổi HTML (mô tả Quotation Item/Item) thành chữ thuần nhiều dòng."""
+    raw = str(value or "")
+    if not raw.strip():
+        return ""
+    text = re.sub(r"(?i)<\s*br\s*/?>", "\n", raw)
+    text = re.sub(r"(?i)</\s*(p|div|li|tr|h[1-6])\s*>", "\n", text)
+    text = re.sub(r"(?s)<[^>]+>", " ", text)
+    text = html_lib.unescape(text)
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines()]
+    return "\n".join(line for line in lines if line).strip()
+
+
+def _split_description_and_params(raw_description):
+    """Tách mô tả Quotation Item thành `(description, params_text)`.
+
+    Mô tả do Pricing Center tạo có dạng `<p>mô tả</p><p><strong>Thông số:</strong>
+    ...</p>` — tách lại để mở báo giá đã lưu không nhân đôi thông số khi lưu lại.
+    """
+    text = _strip_html_text(raw_description)
+    if not text:
+        return "", ""
+    marker = re.search(r"(?im)^\s*thông\s+số\s*:\s*", text)
+    if not marker:
+        return text.strip(), ""
+    desc = text[:marker.start()].strip()
+    params = text[marker.end():].strip()
+    return desc, params
+
+
+def _parse_json_obj(value):
+    """JSON (chuỗi/dict) → dict; rỗng/hỏng ⇒ `{}` (không ném)."""
+    if isinstance(value, dict):
+        return value
+    if not value or not isinstance(value, str):
+        return {}
+    try:
+        data = json.loads(value)
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _find_prepared_by_field(meta=None):
+    """Tìm field Link→User sẵn có trên Quotation để lưu «Người lập phiếu».
+
+    ⛔ Không tự thêm field mới: chỉ dùng field đã có trong meta (Custom Field
+    hoặc chuẩn). Trả `""` nếu Quotation chưa có field phù hợp — khi đó nơi
+    gọi ghi chú/owner thay thế.
+    """
+    try:
+        meta = meta or frappe.get_meta("Quotation")
+        fields = getattr(meta, "fields", None)
+        if fields is None and isinstance(meta, dict):
+            fields = meta.get("fields")
+        fields = list(fields or [])
+    except Exception:
+        return ""
+    preferred = (
+        "al_prepared_by", "custom_prepared_by", "prepared_by",
+        "al_writer", "custom_writer", "writer", "al_created_by",
+        "custom_created_by", "al_quotation_by", "quotation_by",
+    )
+    by_name = {}
+    for field in fields:
+        fieldname = getattr(field, "fieldname", None) or (field.get("fieldname") if isinstance(field, dict) else "")
+        fieldtype = getattr(field, "fieldtype", None) or (field.get("fieldtype") if isinstance(field, dict) else "")
+        options = getattr(field, "options", None) or (field.get("options") if isinstance(field, dict) else "")
+        label = str(
+            getattr(field, "label", None)
+            or (field.get("label") if isinstance(field, dict) else "")
+            or ""
+        ).strip().lower()
+        if fieldtype == "Link" and options == "User":
+            by_name[str(fieldname or "")] = (str(fieldname or ""), label)
+    for candidate in preferred:
+        if candidate in by_name:
+            return by_name[candidate][0]
+    for fieldname, label in by_name.values():
+        if any(token in fieldname.lower() or token in label for token in (
+            "prepared", "người lập", "nguoi lap", "người báo giá", "nguoi bao gia",
+            "người tạo báo giá", "nguoi tao bao gia",
+        )):
+            return fieldname
+    return ""
+
+
+def _user_display(user):
+    """Tên hiển thị của User (họ tên nếu có, else email/mã đăng nhập)."""
+    user = str(user or "").strip()
+    if not user:
+        return ""
+    try:
+        full_name = frappe.db.get_value("User", user, "full_name") or ""
+    except Exception:
+        full_name = ""
+    return str(full_name).strip() or user
+
+
+def _template_tax_rate(name):
+    """Tổng thuế suất (%) của mẫu thuế bán hàng (đọc từ dòng con)."""
+    name = str(name or "").strip()
+    if not name:
+        return 0.0
+    try:
+        rows = frappe.get_all(
+            "Sales Taxes and Charges",
+            filters={"parent": name, "parenttype": "Sales Taxes and Charges Template"},
+            fields=["charge_type", "rate"],
+            order_by="idx asc",
+            limit_page_length=50,
+        ) or []
+    except Exception:
+        return 0.0
+    total = 0.0
+    for row in rows:
+        charge_type = str(row.get("charge_type") or "").strip()
+        if charge_type in ("On Net Total", "On Previous Row Amount", "On Previous Row Total", ""):
+            val = _as_number(row.get("rate"))
+            if val is not None:
+                total += val
+    return round(total, 4)
+
+
+def _tax_template_options(company):
+    """Danh sách mẫu VAT bán hàng của công ty kèm thuế suất động."""
+    filters = {"disabled": 0}
+    if company:
+        filters["company"] = company
+    try:
+        rows = frappe.get_all(
+            "Sales Taxes and Charges Template",
+            filters=filters,
+            fields=["name", "title", "is_default", "company"],
+            order_by="is_default desc, name asc",
+            limit_page_length=200,
+        ) or []
+    except Exception:
+        return []
+    out = []
+    for row in rows:
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        rate = _template_tax_rate(name)
+        title = str(row.get("title") or "").strip()
+        out.append({
+            "name": name,
+            "label": title or name,
+            "title": title,
+            "rate": rate,
+            "is_default": 1 if cint(row.get("is_default")) else 0,
+            "company": row.get("company") or "",
+        })
+    return out
+
+
+# Mốc tính hạn thanh toán (enum tiếng Anh của ERPNext) → câu tiếng Việt đọc
+# được. ⛔ Không ghép enum thô vào nội dung điều khoản in cho khách.
+_DUE_DATE_BASED_ON_TEXT = {
+    "Day(s) after invoice date": _("sau ngày hoá đơn"),
+    "Day(s) after the end of the invoice month": _("sau cuối tháng hoá đơn"),
+    "Month(s) after the end of the invoice month": _("sau cuối tháng hoá đơn"),
+}
+
+
+def _payment_terms_template_text(name):
+    """Nội dung điều khoản thanh toán đọc được từ Payment Terms Template."""
+    name = str(name or "").strip()
+    if not name:
+        return ""
+    try:
+        rows = frappe.get_all(
+            "Payment Terms Template Detail",
+            filters={"parent": name, "parenttype": "Payment Terms Template"},
+            fields=[
+                "payment_term", "description", "invoice_portion",
+                "due_date_based_on", "credit_days", "credit_months",
+            ],
+            order_by="idx asc",
+            limit_page_length=100,
+        ) or []
+    except Exception:
+        rows = []
+    if not rows:
+        return ""
+    lines = []
+    for row in rows:
+        desc = str(row.get("description") or "").strip()
+        term = str(row.get("payment_term") or "").strip()
+        portion = _as_number(row.get("invoice_portion"))
+        portion_text = ""
+        if portion is not None and portion > 0:
+            portion_text = _("{0}%").format(
+                ("%g" % portion) if abs(portion - round(portion)) > 1e-9 else str(round(portion))
+            )
+        credit_bits = []
+        credit_days = _as_number(row.get("credit_days"))
+        if credit_days is not None and credit_days > 0:
+            credit_bits.append(_("{0} ngày").format(round(credit_days)))
+        credit_months = _as_number(row.get("credit_months"))
+        if credit_months is not None and credit_months > 0:
+            credit_bits.append(_("{0} tháng").format(round(credit_months)))
+        due = str(row.get("due_date_based_on") or "").strip()
+        due_text = _DUE_DATE_BASED_ON_TEXT.get(due, "")
+        credit_text = ", ".join(credit_bits)
+        if credit_text and due_text:
+            due_tail = "{0} {1}".format(credit_text, due_text)
+        elif due_text:
+            due_tail = due_text
+        elif credit_text:
+            due_tail = credit_text
+        elif due:
+            # Enum lạ (phiên bản ERP khác): dùng câu an toàn, ⛔ phơi mã tiếng Anh.
+            due_tail = _("Theo thoả thuận thanh toán")
+        else:
+            due_tail = ""
+        head = " — ".join(x for x in (term, portion_text) if x)
+        tail = desc or due_tail
+        line = ": ".join(x for x in (head, tail) if x)
+        if line:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def _payment_terms_template_options():
+    """Danh sách mẫu điều khoản thanh toán (tên + nội dung đọc được)."""
+    try:
+        rows = frappe.get_all(
+            "Payment Terms Template",
+            fields=["name", "template_name"],
+            order_by="template_name asc, name asc",
+            limit_page_length=200,
+        ) or []
+    except Exception:
+        return []
+    out = []
+    for row in rows:
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        out.append({
+            "name": name,
+            "label": str(row.get("template_name") or "").strip() or name,
+            "terms_text": _payment_terms_template_text(name),
+        })
+    return out
+
+
+def _default_validity_days():
+    """Số ngày hiệu lực mặc định: CRM Settings → add_months 1 tháng của ERPNext."""
+    try:
+        raw = frappe.db.get_single_value("CRM Settings", "default_valid_till")
+        match = re.search(r"\d+", str(raw or ""))
+        value = int(match.group(0)) if match else 0
+        if value > 0:
+            return value, "CRM Settings"
+    except Exception:
+        pass
+    try:
+        from frappe.utils import add_months
+        base = getdate(today())
+        return max((getdate(add_months(base, 1)) - base).days, 1), "ERPNext"
+    except Exception:
+        return 30, "ERPNext"
+
+
+def _bucket_meta():
+    """Metadata đầy đủ của AL Cost Bucket để phân tích nhóm chi phí động."""
+    meta = frappe.get_meta("AL Cost Bucket")
+    wanted = [
+        "bucket_code", "bucket_name", "bucket_role", "parent_bucket",
+        "report_group", "source_type", "sort_order",
+    ]
+    fields = ["name"] + [f for f in wanted if meta.has_field(f)]
+    try:
+        rows = frappe.get_all(
+            "AL Cost Bucket",
+            fields=fields,
+            order_by=("sort_order asc, bucket_code asc" if meta.has_field("sort_order") else "name asc"),
+            limit_page_length=1000,
+        ) or []
+    except Exception:
+        return []
+    out = []
+    for row in rows:
+        code = str(row.get("bucket_code") or row.get("name") or "").strip()
+        if not code:
+            continue
+        out.append({
+            "code": code,
+            "name": row.get("name") or code,
+            "label": row.get("bucket_name") or row.get("name") or code,
+            "role": row.get("bucket_role") or "",
+            "parent_bucket": row.get("parent_bucket") or "",
+            "report_group": row.get("report_group") or "",
+            "source_type": row.get("source_type") or "",
+            "sort_order": cint(row.get("sort_order") or 0) if meta.has_field("sort_order") else 0,
+        })
+    return out
+
+
+def _version_names_map(version_docnames):
+    """Tra nhãn `version_name` (vd v1.0) cho nhiều docname AL BOM Version một lượt."""
+    names = sorted({str(v or "").strip() for v in (version_docnames or [])} - {""})
+    if not names:
+        return {}
+    try:
+        rows = frappe.get_all(
+            "AL BOM Version",
+            filters={"name": ["in", names]},
+            fields=["name", "version_name"],
+            limit_page_length=len(names),
+        ) or []
+    except Exception:
+        return {}
+    out = {}
+    for row in rows:
+        name = str(row.get("name") or "").strip()
+        if name:
+            out[name] = str(row.get("version_name") or "").strip()
+    return out
+
+
+def _cost_line_labels():
+    """Nhãn khoản mục chi phí động: nhãn thật từ mẫu tính giá trước, bộ chuẩn fallback."""
+    out = {}
+    try:
+        rows = frappe.get_all(
+            "AL Cost Template Item",
+            fields=["line_code", "line_label"],
+            limit_page_length=5000,
+        ) or []
+    except Exception:
+        rows = []
+    for row in rows:
+        code = str(row.get("line_code") or "").strip()
+        label = str(row.get("line_label") or "").strip()
+        if code and label and not out.get(code):
+            out[code] = label
+    for code, label in _KNOWN_COST_LABELS.items():
+        if not out.get(code):
+            out[code] = label
+    return out
+
+
+def _link_title_field(doctype):
+    """Trường tên người-đọc-được của DocType Link (ưu tiên metadata title_field)."""
+    doctype = str(doctype or "").strip()
+    if not doctype:
+        return ""
+    try:
+        meta = frappe.get_meta(doctype)
+        title_field = getattr(meta, "title_field", None)
+        if title_field:
+            return str(title_field)
+        if isinstance(meta, dict) and meta.get("title_field"):
+            return str(meta.get("title_field"))
+    except Exception:
+        pass
+    return {
+        "Item": "item_name",
+        "User": "full_name",
+        "Customer": "customer_name",
+        "Brand": "brand",
+        "AL BOM": "bom_name",
+        "AL BOM Version": "version_name",
+        "AL Cost Bucket": "bucket_name",
+        "AL Cost Template": "template_name",
+        "AL Profile System": "system_name",
+        "AL Accessory Set": "set_name",
+        "AL Product Type": "type_name",
+        "AL Glass Master": "glass_name",
+        "AL Color Standard": "color_name",
+    }.get(doctype, "")
+
+
+def _link_display_map(doctype, names):
+    """Map docname → tên người-đọc-được cho các ô Link (một truy vấn cho cả cột)."""
+    values = sorted({str(n or "").strip() for n in (names or [])} - {""})
+    if not values:
+        return {}
+    field = _link_title_field(doctype)
+    if not field:
+        return {}
+    try:
+        rows = frappe.get_all(
+            doctype,
+            filters={"name": ["in", values]},
+            fields=["name", field],
+            limit_page_length=len(values),
+        ) or []
+    except Exception:
+        return {}
+    out = {}
+    for row in rows:
+        name = str(row.get("name") or "").strip()
+        if name:
+            out[name] = str(row.get(field) or "").strip()
+    return out
+
+
+def _quotation_vat_rate(doc):
+    """Thuế suất VAT (%) đọc từ mẫu thuế / dòng thuế của Quotation."""
+    name = str(doc.get("taxes_and_charges") or "").strip()
+    if name:
+        rate = _template_tax_rate(name)
+        if rate:
+            return rate
+    taxes = doc.get("taxes") or []
+    total = 0.0
+    for tax in taxes:
+        charge_type = str(tax.get("charge_type") or "").strip()
+        if charge_type in ("On Net Total", "On Previous Row Amount", "On Previous Row Total", ""):
+            val = _as_number(tax.get("rate"))
+            if val is not None:
+                total += val
+    if total:
+        return round(total, 4)
+    try:
+        net_total = _as_number(doc.get("total"))
+        tax_total = _as_number(doc.get("total_taxes_and_charges"))
+        if net_total and tax_total and net_total > 0:
+            return round(tax_total / net_total * 100.0, 4)
+    except Exception:
+        pass
+    return 0.0
+
+
+def _row_width_height(row, vars_dict=None):
+    """Lấy (Rộng, Cao) từ sizes hoặc biến kích thước của dòng (không bịa)."""
+    data = row if isinstance(row, dict) else {}
+    vars_dict = vars_dict if isinstance(vars_dict, dict) else _parse_json_obj(data.get("al_bom_vars"))
+    sizes = data.get("sizes")
+    width = height = None
+    if isinstance(sizes, list):
+        for item in sizes:
+            if not isinstance(item, dict):
+                continue
+            key = " ".join(str(item.get(k) or "") for k in ("var_name", "label", "var_label")).lower()
+            val = item.get("value")
+            if val in (None, ""):
+                continue
+            if re.search(r"rộng|width|\bw\b|^w_", key) and not re.search(r"cao|height", key):
+                if width is None:
+                    width = val
+            elif re.search(r"cao|height|\bh\b|^h_", key):
+                if height is None:
+                    height = val
+    if width in (None, "") or height in (None, ""):
+        for key in ("W_mm", "width", "w"):
+            if vars_dict.get(key) not in (None, ""):
+                width = width if width not in (None, "") else vars_dict.get(key)
+                break
+        for key in ("H_mm", "height", "h"):
+            if vars_dict.get(key) not in (None, ""):
+                height = height if height not in (None, "") else vars_dict.get(key)
+                break
+    return width, height
+
+
+def _line_group_kind(line):
+    """Phân loại dòng vật tư theo dữ liệu kết quả (⛔ hardcode mã nhóm)."""
+    l = line if isinstance(line, dict) else {}
+    width = _as_number(l.get("width")) or 0
+    height = _as_number(l.get("height")) or 0
+    unit = str(l.get("unit") or "").strip().lower()
+    if width > 0 and height > 0:
+        return "area"
+    if width > 0 or unit in ("m", "kg"):
+        return "length"
+    return "count"
+
+
+def _line_thickness(line):
+    l = line if isinstance(line, dict) else {}
+    for key in ("total_thick_mm", "glass_thick", "thickness", "thick", "depth"):
+        val = _as_number(l.get(key))
+        if val is not None and val > 0:
+            return val
+    return None
+
+
+def _row_materials_xlsx_rows(row, row_index):
+    """Dòng chi tiết vật tư cho Excel (cùng quy tắc với bảng Chi tiết vật tư)."""
+    data = row if isinstance(row, dict) else {}
+    result = data.get("result") if isinstance(data.get("result"), dict) else _parse_json_obj(data.get("al_bom_result"))
+    vars_dict = data.get("vars") if isinstance(data.get("vars"), dict) else _parse_json_obj(data.get("al_bom_vars"))
+    lines = result.get("lines") if isinstance(result, dict) else []
+    out = []
+    row_qty = _as_number(data.get("qty")) or 0
+    product_label = str(
+        data.get("item_name") or data.get("product_name") or data.get("item_code") or data.get("product_code") or ""
+    ).strip()
+    for idx, line in enumerate(lines or [], 1):
+        if not isinstance(line, dict):
+            continue
+        kind = _line_group_kind(line)
+        width = _as_number(line.get("width"))
+        height = _as_number(line.get("height"))
+        thick = _line_thickness(line)
+        sl = _as_number(line.get("qty"))
+        if sl is None:
+            sl = 1.0 if _as_number(line.get("unit_qty")) == 1 else 0.0
+        total_sl = sl * row_qty
+        weight_per_unit = _as_number(line.get("weight_per_unit")) or 0.0
+        if kind == "area":
+            length_mm = None
+            kl = ((width or 0) * (height or 0) / 1_000_000.0) * total_sl
+        elif kind == "length":
+            length_mm = width if width is not None else height
+            kl = ((length_mm or 0) * total_sl / 1000.0 * weight_per_unit) if weight_per_unit else 0.0
+        else:
+            length_mm = None
+            kl = None
+        unit_price = _as_number(line.get("unit_price")) or 0.0
+        line_total = _as_number(line.get("line_total"))
+        if line_total is None:
+            line_total = (_as_number(line.get("total_qty")) or 0.0) * unit_price
+        amount = line_total * row_qty
+        color_code = str(line.get("color") or "").strip()
+        # Dòng nhôm chưa tô màu riêng ⇒ dùng màu nhôm của tham số dòng (như màn Pricing Center).
+        if not color_code and "NHOM" in str(line.get("cost_bucket") or "").upper():
+            color_code = str((vars_dict or {}).get("aluminum_color") or "").strip()
+        out.append({
+            "row_index": row_index,
+            "line_index": idx,
+            "product": product_label,
+            "bucket": str(line.get("cost_bucket") or ""),
+            "item_code": str(line.get("item_code") or ""),
+            "item_name": str(line.get("item_name") or line.get("line_label") or line.get("line_name") or "").strip(),
+            "width": width if kind == "area" else None,
+            "height": height if kind == "area" else None,
+            "thickness": thick,
+            "length": length_mm if kind == "length" else None,
+            "sl": sl,
+            "total_sl": total_sl,
+            "unit": str(line.get("unit") or ""),
+            "weight_per_unit": weight_per_unit if kind == "length" else None,
+            "kl": kl if kl is not None else None,
+            "color": color_code,
+            "supplier": str(line.get("supplier_location") or ""),
+            "install_position": str(line.get("install_position") or ""),
+            "note": str(line.get("note") or ""),
+            "unit_price": unit_price,
+            "amount": amount,
+        })
+    return out
+
+
+def _load_cost_template_snapshot_for(bom_code, version_name):
+    """Đọc dòng mẫu tính giá của BOM/Version cho Excel (nhãn + công thức)."""
+    version_name = str(version_name or "").strip()
+    bom_code = str(bom_code or "").strip()
+    if not version_name and bom_code:
+        try:
+            version_name = frappe.db.get_value("AL BOM", bom_code, "current_version") or ""
+        except Exception:
+            version_name = ""
+    if version_name:
+        try:
+            raw = frappe.db.get_value("AL BOM Version", version_name, "cost_template_snapshot") or ""
+            snap = _parse_json_obj(raw)
+            items = snap.get("items") if isinstance(snap, dict) else []
+            if items:
+                return items
+        except Exception:
+            pass
+    if not bom_code:
+        return []
+    try:
+        template = frappe.db.get_value("AL BOM", bom_code, "default_cost_template") or ""
+        if not template:
+            return []
+        rows = frappe.get_all(
+            "AL Cost Template Item",
+            filters={"parent": template, "parenttype": "AL Cost Template"},
+            fields=["line_code", "line_label", "calc_formula", "cost_bucket", "sort_order"],
+            order_by="sort_order asc, idx asc",
+            limit_page_length=300,
+        )
+        return rows or []
+    except Exception:
+        return []
+
+
+def _resolve_quotation_payload(quotation):
+    """Đọc đầy đủ 1 Quotation (thông tin đầu + các dòng AlumGlass) cho trang."""
+    name = str(quotation or "").strip()
+    if not name:
+        frappe.throw(_("Chưa chọn báo giá cần tải."))
+    if not frappe.db.exists("Quotation", name):
+        frappe.throw(_("Không tìm thấy báo giá '{0}'. Có thể báo giá đã bị xoá — tải lại danh sách.").format(name))
+    _require_doc_read("Quotation", name, "tải báo giá này")
+    doc = frappe.get_doc("Quotation", name)
+    prepared_field = _find_prepared_by_field(doc.meta)
+    pricing_items = [
+        item for item in (doc.get("items") or [])
+        if item.get("al_bom") or item.get("al_bom_result")
+    ]
+    version_names = _version_names_map(
+        [item.get("al_bom_version") for item in pricing_items]
+    )
+    rows = []
+    for idx, item in enumerate(pricing_items, 1):
+        row = _quotation_item_to_row(item, idx, prepared_field, version_names)
+        rows.append(row)
+    if not rows:
+        frappe.throw(_(
+            "Báo giá '{0}' không có dòng sản phẩm tính giá AlumGlass nên không tải lại để chỉnh sửa được."
+        ).format(name))
+    try:
+        # Suy tên kính/bộ phụ kiện đọc được (1 lô) để màn, báo cáo và Excel khớp nhau.
+        rows = _report_helpers().enrich_rows_display(rows)
+    except Exception:
+        pass
+    return doc, prepared_field, rows
+
+
+def _quotation_item_to_row(item, index, prepared_field="", version_names=None):
+    """Chuyển 1 Quotation Item đã lưu thành dòng của trang Pricing Center."""
+    result = _parse_json_obj(item.get("al_bom_result"))
+    vars_dict = _parse_json_obj(item.get("al_bom_vars"))
+    raw_desc = item.get("description") or ""
+    desc_text, params_text = _split_description_and_params(raw_desc)
+    item_name = str(item.get("item_name") or "").strip()
+    item_code = str(item.get("item_code") or "").strip()
+    product_name = item_name or item_code or _("Sản phẩm")
+    description = desc_text or product_name
+    qty = _as_number(item.get("qty"))
+    if qty is None or qty <= 0:
+        qty = 1.0
+    rate = _as_number(item.get("rate"))
+    if rate is None:
+        rate = 0.0
+    amount = _as_number(item.get("amount"))
+    if amount is None:
+        amount = rate * qty
+    totals = _preview_totals(result) if result else {}
+    result_json = json.dumps(result, ensure_ascii=False) if result else ""
+    status_raw = str(item.get("al_calc_status") or "").strip().lower()
+    if result and (not status_raw or status_raw in ("success", "priced", "đã tính giá")):
+        calc_status = "priced"
+        note = ""
+    elif result and status_raw in ("failed", "error"):
+        calc_status = "error"
+        note = str(item.get("al_calc_error") or _("Dòng đã lưu ở trạng thái lỗi — bấm «Tính lại» để cập nhật."))
+    elif result:
+        calc_status = "priced"
+        note = ""
+    else:
+        calc_status = "error" if status_raw in ("failed", "error") else "unpriced"
+        note = str(item.get("al_calc_error") or _("Dòng chưa có kết quả tính giá — bấm «Tính lại» để tính."))
+    row = {
+        "id": "loaded-" + str(item.get("name") or index),
+        "item_code": item_code,
+        "product_code": item_code,
+        "item_name": item_name,
+        "product_name": product_name,
+        "customer_product_code": str(item.get("customer_item_code") or ""),
+        "description": description,
+        "params_text": params_text,
+        "qty": qty,
+        "uom": str(item.get("uom") or ""),
+        "unit_price": rate,
+        "price_before_vat": rate,
+        "amount": amount,
+        "calc_status": calc_status,
+        "note": note,
+        "stale": False,
+        "al_bom": str(item.get("al_bom") or ""),
+        "al_bom_version": str(item.get("al_bom_version") or ""),
+        "al_bom_version_name": str(
+            (version_names or {}).get(str(item.get("al_bom_version") or ""), "") or ""
+        ),
+        "al_bom_vars": json.dumps(vars_dict, ensure_ascii=False),
+        "vars": vars_dict,
+        "al_bom_result": result_json,
+        "result": result or None,
+        "weight_kg": _as_number(totals.get("weight_kg")) or 0.0,
+        "item_image": str(item.get("image") or item.get("item_image") or ""),
+        "brand": str(item.get("brand") or ""),
+        "sizes": [],
+        "glass_summary": "",
+        "loaded_item_name": str(item.get("name") or ""),
+    }
+    if result:
+        row["al_gia_ban"] = _as_number(item.get("al_gia_ban")) if _as_number(item.get("al_gia_ban")) is not None else totals.get("gia_ban")
+        row["al_gia_vat"] = _as_number(item.get("al_gia_vat")) if _as_number(item.get("al_gia_vat")) is not None else totals.get("gia_vat")
+    return row
+
+
+def _quotation_quote_info(doc, prepared_field=""):
+    """Thông tin đầu báo giá đọc từ Quotation đã lưu."""
+    raw_terms = str(doc.get("terms") or "")
+    payment_text = ""
+    note_text = ""
+    if raw_terms:
+        # Mô tả do trang tạo: mỗi đoạn 1 <p> — đoạn mở đầu bằng nhãn
+        # «Điều khoản thanh toán» là điều khoản, các đoạn còn lại là ghi chú.
+        is_html_para = bool(re.search(r"(?i)<\s*p[\s>]", raw_terms))
+        if is_html_para:
+            blocks = [
+                _strip_html_text(part)
+                for part in re.split(r"(?is)</\s*p\s*>", raw_terms)
+                if part.strip()
+            ]
+            for block in blocks:
+                text_block = str(block or "").strip()
+                if not text_block:
+                    continue
+                first_line = text_block.splitlines()[0].strip()
+                low = first_line.lower()
+                if low.startswith("điều khoản thanh toán") or low.startswith("dieu khoan thanh toan"):
+                    rest = text_block[len(first_line):].strip()
+                    if rest:
+                        payment_text = (payment_text + "\n" + rest).strip()
+                    continue
+                note_text = (note_text + "\n" + text_block).strip()
+        else:
+            in_payment = False
+            for line in _strip_html_text(raw_terms).splitlines():
+                clean = line.strip()
+                if not clean:
+                    continue
+                low = clean.lower()
+                if low.startswith("điều khoản thanh toán") or low.startswith("dieu khoan thanh toan"):
+                    in_payment = True
+                    rest = clean.split(":", 1)[1].strip() if ":" in clean else ""
+                    if rest:
+                        payment_text = (payment_text + "\n" + rest).strip()
+                    continue
+                if in_payment:
+                    payment_text = (payment_text + "\n" + clean).strip()
+                else:
+                    note_text = (note_text + "\n" + clean).strip()
+    template_name = str(doc.get("payment_terms_template") or "")
+    if not payment_text and template_name:
+        payment_text = _payment_terms_template_text(template_name)
+    prepared_by = ""
+    if prepared_field:
+        prepared_by = str(doc.get(prepared_field) or "").strip()
+    if not prepared_by:
+        prepared_by = str(doc.get("owner") or "").strip()
+    project = str(doc.get("project") or "")
+    project_display = project
+    if project:
+        try:
+            project_display = frappe.db.get_value("Project", project, "project_name") or project
+        except Exception:
+            project_display = project
+    quote_date = str(doc.get("transaction_date") or "")
+    valid_till = str(doc.get("valid_till") or "")
+    validity_days = 0
+    if quote_date and valid_till:
+        try:
+            validity_days = max((getdate(valid_till) - getdate(quote_date)).days, 0)
+        except Exception:
+            validity_days = 0
+    return {
+        "quotation": doc.get("name") or "",
+        "status": doc.get("status") or "",
+        "docstatus": cint(doc.get("docstatus")),
+        "customer": str(doc.get("party_name") or doc.get("customer") or ""),
+        "customer_name": str(doc.get("customer_name") or ""),
+        "customer_display": str(doc.get("customer_name") or doc.get("party_name") or ""),
+        "contact_person": str(doc.get("contact_person") or ""),
+        "contact_display": str(doc.get("contact_display") or ""),
+        "contact_mobile": str(doc.get("contact_mobile") or ""),
+        "contact_email": str(doc.get("contact_email") or ""),
+        "quote_date": quote_date,
+        "valid_till": valid_till,
+        "validity_days": validity_days,
+        "project": project,
+        "project_display": project_display,
+        "customer_address": str(doc.get("customer_address") or ""),
+        "address_display": str(doc.get("address_display") or ""),
+        "price_list": str(doc.get("selling_price_list") or ""),
+        "currency": str(doc.get("currency") or ""),
+        "taxes_and_charges": str(doc.get("taxes_and_charges") or ""),
+        "vat_rate": _quotation_vat_rate(doc),
+        "payment_terms_template": template_name,
+        "payment_terms": payment_text,
+        "note": note_text or str(doc.get("note") or ""),
+        "prepared_by": prepared_by,
+        "prepared_by_name": _user_display(prepared_by),
+        "prepared_by_field": prepared_field,
+        "grand_total": _as_number(doc.get("grand_total")) or 0.0,
+        "currency_symbol": str(doc.get("currency") or ""),
+    }
+
+
+def _resolve_quotation_preview_payload(quotation=None, rows=None, quote_info=None):
+    """Chuẩn hoá dữ liệu cho Excel: ưu tiên Quotation đã lưu nếu có tên."""
+    qname = str(quotation or "").strip()
+    if qname:
+        doc, prepared_field, rows_data = _resolve_quotation_payload(qname)
+        return _quotation_quote_info(doc, prepared_field), rows_data
+    info = _parse_json_obj(quote_info) if isinstance(quote_info, (str, dict)) else {}
+    raw_rows = _parse_json_arg(rows, [], _("Danh sách dòng"))
+    if not isinstance(raw_rows, list):
+        raw_rows = []
+    if len(raw_rows) > 200:
+        frappe.throw(_("Báo giá có quá nhiều dòng (tối đa 200 dòng mỗi lần). Chia thành nhiều báo giá rồi xuất lại."))
+    if len(json.dumps(raw_rows, ensure_ascii=False)) > 12 * 1024 * 1024:
+        frappe.throw(_("Dữ liệu báo giá quá lớn để xuất Excel. Rút gọn số dòng sản phẩm rồi thử lại."))
+    out_rows = []
+    for raw in raw_rows:
+        if not isinstance(raw, dict):
+            continue
+        row = dict(raw)
+        result = row.get("result")
+        if not isinstance(result, dict) or not result:
+            result = _parse_json_obj(row.get("al_bom_result"))
+        row["result"] = result or {}
+        row["al_bom_result"] = json.dumps(result, ensure_ascii=False) if result else str(row.get("al_bom_result") or "")
+        out_rows.append(row)
+    return info, out_rows
+
+
+_REPORT_HELPERS_CACHE = None
+
+
+def _report_helpers():
+    """Nạp module báo cáo dùng chung — Excel ghép diễn giải giống bản in/báo cáo."""
+    global _REPORT_HELPERS_CACHE
+    if _REPORT_HELPERS_CACHE is not None:
+        return _REPORT_HELPERS_CACHE
+    mod = None
+    try:
+        from alumglass.api import pricing_reports as mod  # noqa: F401
+    except Exception:
+        mod = None
+    if mod is None:
+        import importlib.util
+        import os
+        import sys
+        import types
+        injected = []
+        # Môi trường test độc lập không giữ `frappe` trong sys.modules — bổ tạm
+        # để nạp được module báo cáo; production `frappe` luôn có sẵn.
+        if "frappe" not in sys.modules:
+            sys.modules["frappe"] = frappe
+            injected.append("frappe")
+        if "frappe.utils" not in sys.modules:
+            utils_mod = types.ModuleType("frappe.utils")
+            flt_fn = getattr(frappe, "flt", None)
+            utils_mod.flt = flt_fn if callable(flt_fn) else (
+                lambda value=0, precision=None: float(value or 0)
+            )
+            getdate_fn = getattr(frappe, "getdate", None)
+            if not callable(getdate_fn):
+                def getdate_fn(value):
+                    return value
+            utils_mod.getdate = getdate_fn
+            sys.modules["frappe.utils"] = utils_mod
+            injected.append("frappe.utils")
+        try:
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pricing_reports.py")
+            spec = importlib.util.spec_from_file_location("alumglass_pricing_reports_shared", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        finally:
+            for name in injected:
+                sys.modules.pop(name, None)
+    _REPORT_HELPERS_CACHE = mod
+    return mod
+
+
+def _xlsx_code_like(value):
+    """Giá trị trông như mã kỹ thuật (ALLCAPS / có số / gạch dưới)."""
+    text = str(value or "").strip()
+    if not text:
+        return False
+    if re.search(r"[^\x00-\x7f]", text) or " " in text:
+        return False
+    if re.search(r"[A-Za-z]", text) and text == text.upper():
+        return True
+    return bool(re.search(r"[_\d]", text))
+
+
+def _xlsx_color_label(code, color_names):
+    """Tên màu đọc được cho Excel; ⛔ phơi mã thô khi chưa có tên."""
+    clean = str(code or "").strip()
+    if not clean:
+        return ""
+    name = str((color_names or {}).get(clean) or "").strip()
+    if name and name != clean and not _xlsx_code_like(name):
+        return name
+    if not _xlsx_code_like(clean):
+        return clean
+    return _("Chưa có tên màu")
+
+
+def _xlsx_bucket_label(code, buckets, bucket_meta):
+    """Nhãn nhóm chi phí đọc được; thiếu map / chỉ có mã thô ⇒ «Nhóm khác»."""
+    clean = str(code or "").strip()
+    if not clean:
+        return _("Nhóm khác")
+    candidates = [
+        (buckets or {}).get(clean),
+        (buckets or {}).get(clean.upper()),
+        (bucket_meta.get(clean) or {}).get("label") if isinstance(bucket_meta, dict) else "",
+        (bucket_meta.get(clean.upper()) or {}).get("label") if isinstance(bucket_meta, dict) else "",
+    ]
+    for label in candidates:
+        text = str(label or "").strip()
+        if text and text != clean and not _xlsx_code_like(text):
+            return text
+    return _("Nhóm khác")
+
+
+def _xlsx_color_label_map(rows_data):
+    """Tên màu đọc được cho cột Màu sắc của Excel (⛔ phơi mã thô nếu có tên)."""
+    codes = set()
+    for row in rows_data or []:
+        data = row if isinstance(row, dict) else {}
+        vars_dict = data.get("vars") if isinstance(data.get("vars"), dict) else _parse_json_obj(data.get("al_bom_vars"))
+        alu_color = str((vars_dict or {}).get("aluminum_color") or data.get("aluminum_color") or "").strip()
+        if alu_color:
+            codes.add(alu_color)
+        result = data.get("result") if isinstance(data.get("result"), dict) and data.get("result") else _parse_json_obj(data.get("al_bom_result"))
+        for line in (result.get("lines") if isinstance(result, dict) else None) or []:
+            if isinstance(line, dict):
+                code = str(line.get("color") or "").strip()
+                if code:
+                    codes.add(code)
+    if not codes:
+        return {}
+    try:
+        meta = frappe.get_meta("AL Color Standard")
+        if hasattr(meta, "has_field") and not meta.has_field("color_name"):
+            return {}
+        rows = frappe.get_all(
+            "AL Color Standard",
+            filters={"name": ["in", sorted(codes)]},
+            fields=["name", "color_name"],
+            limit_page_length=min(len(codes), 500),
+        ) or []
+    except Exception:
+        return {}
+    return {
+        str(r.get("name")): str(r.get("color_name")).strip()
+        for r in rows
+        if r and r.get("name") and str(r.get("color_name") or "").strip()
+    }
+
+
+def _xlsx_write_quote_sheets(wb, info, rows_data):
+    """Ghi các sheet Tổng hợp / Chi tiết vật tư / Cấu trúc chi phí cho 1 báo giá."""
+    from openpyxl.styles import Alignment, Font
+
+    report_helpers = None
+    try:
+        report_helpers = _report_helpers()
+        rows_data = report_helpers.enrich_rows_display(rows_data)
+    except Exception:
+        report_helpers = None
+    buckets = _bucket_names()
+    bucket_meta = {b["code"]: b for b in _bucket_meta()}
+    color_names = _xlsx_color_label_map(rows_data)
+    currency = str(info.get("currency") or "")
+    vat_rate = _as_number(info.get("vat_rate")) or 0.0
+
+    # ── Sheet 1: Tổng hợp báo giá ────────────────────────────────────
+    ws = wb.active
+    ws.title = "Tổng hợp báo giá"
+    _set_sheet_header(ws, ["Chỉ tiêu", "Giá trị"], [32, 46])
+    meta_rows = [
+        (_("Số báo giá"), info.get("quotation") or info.get("quote_no") or ""),
+        (_("Ngày báo giá"), info.get("quote_date") or ""),
+        (_("Hiệu lực đến"), info.get("valid_till") or ""),
+        (_("Khách hàng"), info.get("customer_display") or info.get("customer_name") or info.get("customer") or ""),
+        (_("Người liên hệ"), info.get("contact_display") or info.get("contact_person") or ""),
+        (_("Điện thoại"), info.get("contact_mobile") or info.get("phone") or ""),
+        (_("Email"), info.get("contact_email") or info.get("email") or ""),
+        (_("Công trình"), info.get("project_display") or info.get("project") or ""),
+        (_("Địa chỉ"), info.get("address_display") or info.get("address") or ""),
+        (_("Bảng giá"), info.get("price_list") or ""),
+        (_("Loại tiền"), currency),
+        (_("Người lập phiếu"), info.get("prepared_by_name") or info.get("prepared_by") or ""),
+        (_("Mẫu VAT"), info.get("taxes_and_charges") or ""),
+        (_("Thuế suất VAT (%)"), vat_rate),
+        (_("Mẫu điều khoản thanh toán"), info.get("payment_terms_template") or ""),
+        (_("Điều khoản thanh toán"), info.get("payment_terms") or ""),
+        (_("Ghi chú"), info.get("note") or ""),
+    ]
+    for label, value in meta_rows:
+        ws.append([label, _cell_value(value)])
+    ws.append([])
+    headers = [
+        _("STT"), _("Mã SP KH"), _("Mã SP"), _("Tên sản phẩm"), _("Diễn giải"),
+        _("Rộng"), _("Cao"), _("SL"), _("ĐVT"), _("Đơn giá chưa VAT"),
+        _("Thành tiền chưa VAT"), _("VAT"), _("Tổng sau VAT"), _("BOM"),
+        _("Phiên bản BOM"), _("Hãng nhôm"),
+    ]
+    header_row = ws.max_row + 1
+    ws.append(headers)
+    for col in range(1, len(headers) + 1):
+        cell = ws.cell(row=header_row, column=col)
+        cell.font = Font(bold=True)
+    total_amount = 0.0
+    total_vat = 0.0
+    total_qty = 0.0
+    for idx, row in enumerate(rows_data, 1):
+        data = row if isinstance(row, dict) else {}
+        vars_dict = _parse_json_obj(data.get("al_bom_vars")) if not isinstance(data.get("vars"), dict) else data.get("vars")
+        result = data.get("result") if isinstance(data.get("result"), dict) else _parse_json_obj(data.get("al_bom_result"))
+        priced = str(data.get("calc_status") or "").strip().lower() == "priced" and not bool(data.get("stale"))
+        qty = _as_number(data.get("qty")) or 0.0
+        unit_price = _as_number(data.get("price_before_vat"))
+        if unit_price is None:
+            unit_price = _as_number(data.get("unit_price")) or 0.0
+        amount = _as_number(data.get("amount"))
+        if amount is None:
+            amount = unit_price * qty
+        vat_amount = amount * vat_rate / 100.0 if priced else 0.0
+        if priced:
+            total_amount += amount
+            total_vat += vat_amount
+            total_qty += qty
+        width, height = _row_width_height(data, vars_dict)
+        item_name = str(data.get("item_name") or data.get("product_name") or "").strip()
+        if report_helpers:
+            # Cùng một logic ghép diễn giải với bản in/báo cáo (tên + mô tả + kính + phụ kiện + thông số).
+            full_desc = report_helpers.compose_row_description(data, idx - 1)
+        else:
+            desc = str(data.get("description") or "").strip()
+            params_text = str(data.get("params_text") or "").strip()
+            full_desc = desc or item_name
+            if item_name and desc and item_name.casefold() not in desc.casefold():
+                full_desc = item_name + "\n" + desc
+            if params_text and params_text.casefold() not in full_desc.casefold():
+                full_desc = (full_desc + "\n" + _("Thông số: {0}").format(params_text)).strip()
+        ws.append([
+            idx,
+            _cell_value(data.get("customer_product_code") or data.get("customer_item_code")),
+            _cell_value(data.get("item_code") or data.get("product_code")),
+            _cell_value(item_name),
+            _cell_value(full_desc if priced else (full_desc or _("Chưa tính giá"))),
+            _cell_value(width),
+            _cell_value(height),
+            qty,
+            _cell_value(data.get("uom")),
+            unit_price if priced else "",
+            amount if priced else "",
+            vat_amount if priced else "",
+            (amount + vat_amount) if priced else "",
+            _cell_value(data.get("al_bom")),
+            _cell_value(data.get("al_bom_version")),
+            _cell_value(data.get("brand")),
+        ])
+    ws.append([])
+    ws.append([_("Tổng số lượng"), total_qty])
+    ws.append([_("Cộng tiền hàng (chưa VAT)"), total_amount])
+    ws.append([_("Thuế VAT ({0}%)").format("%g" % vat_rate), total_vat])
+    ws.append([_("Tổng thanh toán"), total_amount + total_vat])
+    for row in ws.iter_rows(min_row=1, min_col=1, max_col=len(headers)):
+        for cell in row:
+            cell.alignment = Alignment(vertical="top", wrap_text=True)
+    for col, width in enumerate(
+        [26, 16, 14, 28, 44, 10, 10, 8, 8, 14, 16, 12, 14, 18, 22, 16], 1
+    ):
+        from openpyxl.utils import get_column_letter
+        ws.column_dimensions[get_column_letter(col)].width = width
+
+    # ── Sheet 2: Chi tiết vật tư ─────────────────────────────────────
+    ws2 = wb.create_sheet("Chi tiết vật tư")
+    headers2 = [
+        _("STT"), _("Sản phẩm"), _("Nhóm chi phí"), _("Mã vật tư"), _("Tên vật tư"),
+        _("Rộng (mm)"), _("Cao (mm)"), _("Dày (mm)"), _("Dài (mm)"), _("SL"),
+        _("Tổng SL"), _("ĐVT"), _("Trọng lượng (kg/m)"), _("KL"), _("Màu sắc"),
+        _("Nơi cấp"), _("Vị trí lắp đặt"), _("Ghi chú"), _("Đơn giá"), _("Thành tiền"),
+    ]
+    _set_sheet_header(
+        ws2, headers2,
+        [6, 26, 18, 16, 28, 10, 10, 10, 10, 8, 10, 8, 14, 12, 12, 12, 18, 24, 14, 16],
+    )
+    line_idx = 0
+    for row_idx, row in enumerate(rows_data, 1):
+        for line_row in _row_materials_xlsx_rows(row, row_idx):
+            line_idx += 1
+            bucket_code = line_row["bucket"]
+            bucket_label = _xlsx_bucket_label(bucket_code, buckets, bucket_meta)
+            ws2.append([
+                line_idx,
+                _cell_value(line_row["product"]),
+                _cell_value(bucket_label),
+                _cell_value(line_row["item_code"]),
+                _cell_value(line_row["item_name"]),
+                _cell_value(line_row["width"]),
+                _cell_value(line_row["height"]),
+                _cell_value(line_row["thickness"]),
+                _cell_value(line_row["length"]),
+                line_row["sl"],
+                line_row["total_sl"],
+                _cell_value(line_row["unit"]),
+                _cell_value(line_row["weight_per_unit"]),
+                _cell_value(line_row["kl"]),
+                _cell_value(_xlsx_color_label(line_row["color"], color_names)),
+                _cell_value(line_row["supplier"]),
+                _cell_value(line_row["install_position"]),
+                _cell_value(line_row["note"]),
+                line_row["unit_price"],
+                line_row["amount"],
+            ])
+    for row in ws2.iter_rows(min_row=2, min_col=6, max_col=20):
+        for cell in row:
+            if isinstance(cell.value, (int, float)):
+                cell.number_format = "#,##0.00" if isinstance(cell.value, float) else "#,##0"
+
+    # ── Sheet 3: Cấu trúc chi phí ────────────────────────────────────
+    ws3 = wb.create_sheet("Cấu trúc chi phí")
+    headers3 = [
+        _("STT"), _("Sản phẩm"), _("STT khoản mục"), _("Mã khoản mục"),
+        _("Tên khoản mục"), _("Công thức"), _("Giá trị"),
+    ]
+    _set_sheet_header(ws3, headers3, [6, 26, 10, 18, 30, 44, 16])
+    out_idx = 0
+    for row in rows_data:
+        data = row if isinstance(row, dict) else {}
+        result = data.get("result") if isinstance(data.get("result"), dict) else _parse_json_obj(data.get("al_bom_result"))
+        ct_values = result.get("cost_template") if isinstance(result, dict) else {}
+        ct_values = ct_values if isinstance(ct_values, dict) else {}
+        template_items = _load_cost_template_snapshot_for(data.get("al_bom"), data.get("al_bom_version"))
+        product_label = str(data.get("item_name") or data.get("product_name") or data.get("item_code") or "").strip()
+        seen = set()
+        item_idx = 0
+        for tmpl in template_items or []:
+            if not isinstance(tmpl, dict):
+                continue
+            code = str(tmpl.get("line_code") or "").strip()
+            if not code or code in seen:
+                continue
+            seen.add(code)
+            item_idx += 1
+            out_idx += 1
+            label = tmpl.get("line_label") or _KNOWN_COST_LABELS.get(code) or _("Khoản mục khác")
+            val = ct_values.get(code)
+            ws3.append([
+                out_idx,
+                _cell_value(product_label),
+                item_idx,
+                _cell_value(code),
+                _cell_value(label),
+                _cell_value(tmpl.get("calc_formula") or ""),
+                _as_number(val) if _as_number(val) is not None else _cell_value(val),
+            ])
+        for code, val in ct_values.items():
+            if code in seen:
+                continue
+            label = _KNOWN_COST_LABELS.get(code) or buckets.get(code) or _("Khoản mục khác")
+            item_idx += 1
+            out_idx += 1
+            ws3.append([
+                out_idx,
+                _cell_value(product_label),
+                item_idx,
+                _cell_value(code),
+                _cell_value(label),
+                "",
+                _as_number(val) if _as_number(val) is not None else _cell_value(val),
+            ])
+
+    # ── Sheet 4: Tổng hợp theo nhóm chi phí ───────────────────────────
+    ws4 = wb.create_sheet("Tổng hợp nhóm chi phí")
+    _set_sheet_header(ws4, [_("Mã nhóm"), _("Nhóm chi phí"), _("Giá trị")], [20, 34, 18])
+    totals = {}
+    for row in rows_data:
+        data = row if isinstance(row, dict) else {}
+        result = data.get("result") if isinstance(data.get("result"), dict) else _parse_json_obj(data.get("al_bom_result"))
+        row_qty = _as_number(data.get("qty")) or 0.0
+        for line in (result.get("lines") or []) if isinstance(result, dict) else []:
+            if not isinstance(line, dict):
+                continue
+            bucket = str(line.get("cost_bucket") or "")
+            line_total = _as_number(line.get("line_total"))
+            if line_total is None:
+                line_total = (_as_number(line.get("total_qty")) or 0.0) * (_as_number(line.get("unit_price")) or 0.0)
+            totals[bucket] = totals.get(bucket, 0.0) + line_total * row_qty
+    for code, val in sorted(totals.items(), key=lambda kv: (-kv[1], kv[0])):
+        label = _xlsx_bucket_label(code, buckets, bucket_meta)
+        ws4.append([_cell_value(code), _cell_value(label), val])
+    return {"total_amount": total_amount, "total_vat": total_vat, "total_qty": total_qty}
+
+
 # ══════════════════════════════════════════════════════════════════════════
 # 0) Dữ liệu cho trang Pricing Center (danh mục BOM, cấu hình BOM, mặc định)
 # ══════════════════════════════════════════════════════════════════════════
 @frappe.whitelist()
-def get_bom_catalog(search="", limit=30):
-    """Danh mục BOM đang dùng cho hộp «Thêm sản phẩm vào báo giá».
+def get_bom_catalog(search="", limit=30, page=1, brand="", accessory_brand="",
+                    product_type="", profile_system=""):
+    """Danh mục BOM cho hộp «Thêm sản phẩm vào báo giá».
 
-    Gom dữ liệu theo lô (⛔ N+1): BOM + Item + loại sản phẩm + hệ nhôm + phụ kiện.
+    Trả `{items, total, page, page_size, has_more, filters}`:
+      - `items`: thông tin sản phẩm/BOM phong phú (mã, tên, mô tả, ảnh, ĐVT,
+        hãng nhôm, hãng phụ kiện, hệ nhôm, BOM, phiên bản…).
+      - `filters`: bộ lọc dựng ĐỘNG từ dữ liệu thật (hãng nhôm, hãng phụ
+        kiện, loại sản phẩm, hệ nhôm) — ⛔ danh sách cứng.
+    Gom truy vấn theo lô (⛔ N+1).
     """
     _require_read("AL BOM")
-    keyword = str(search or "").strip()[:100]
+    keyword = _fold_text(str(search or "").strip()[:100])
     try:
         limit_n = max(1, min(100, int(limit or 30)))
     except (TypeError, ValueError):
         limit_n = 30
+    try:
+        page_n = max(1, int(page or 1))
+    except (TypeError, ValueError):
+        page_n = 1
+    brand_filter = str(brand or "").strip()
+    accessory_brand_filter = str(accessory_brand or "").strip()
+    product_type_filter = str(product_type or "").strip()
+    profile_filter = str(profile_system or "").strip()
 
     bom_meta = frappe.get_meta("AL BOM")
-    fields = [
+    wanted_fields = [
         "name", "bom_code", "bom_name", "representative_item", "product_type",
         "brand", "profile_system", "default_accessory_set", "current_version",
     ]
-    fields = [f for f in fields if f == "name" or bom_meta.has_field(f)]
-    filters = {}
-    if bom_meta.has_field("is_active"):
-        filters["is_active"] = 1
-    or_filters = None
-    if keyword:
-        or_filters = [
-            ["bom_code", "like", "%{0}%".format(keyword)],
-            ["bom_name", "like", "%{0}%".format(keyword)],
-            ["name", "like", "%{0}%".format(keyword)],
-        ]
-        if bom_meta.has_field("representative_item"):
-            or_filters.append(["representative_item", "like", "%{0}%".format(keyword)])
+    fields = [f for f in wanted_fields if f == "name" or bom_meta.has_field(f)]
     try:
         boms = frappe.get_all(
             "AL BOM",
-            filters=filters,
-            or_filters=or_filters,
+            filters=({"is_active": 1} if bom_meta.has_field("is_active") else {}),
             fields=fields,
             order_by="bom_code asc, name asc",
-            limit_page_length=limit_n,
-        )
+            limit_page_length=2000,
+        ) or []
     except Exception:
-        # Site chưa migrate cột mới: thử lại không lọc is_active và chỉ field lõi.
         core_fields = [f for f in ("name", "bom_code", "bom_name", "representative_item") if f in fields]
         boms = frappe.get_all(
             "AL BOM",
-            or_filters=or_filters,
             fields=core_fields,
             order_by="name asc",
-            limit_page_length=limit_n,
-        )
+            limit_page_length=2000,
+        ) or []
 
+    # ── Nạp theo lô: Item, bộ phụ kiện + item phụ kiện, nhãn hệ/loại ─────
     item_codes = sorted({str(b.get("representative_item") or "").strip() for b in boms} - {""})
     items = {}
     if item_codes:
@@ -235,12 +1422,50 @@ def get_bom_catalog(search="", limit=30):
             item_rows = frappe.get_all(
                 "Item",
                 filters={"name": ["in", item_codes]},
-                fields=["name", "item_name", "image", "stock_uom"],
+                fields=["name", "item_name", "description", "image", "stock_uom", "brand"],
                 limit_page_length=len(item_codes),
-            )
+            ) or []
             items = {r["name"]: r for r in item_rows}
         except Exception:
             items = {}
+
+    accessory_set_names = sorted({
+        str(b.get("default_accessory_set") or "").strip() for b in boms
+    } - {""})
+    accessory_items = {}
+    accessory_brand_by_item = {}
+    if accessory_set_names:
+        try:
+            acc_rows = frappe.get_all(
+                "AL Accessory Item",
+                filters={"parent": ["in", accessory_set_names], "parenttype": "AL Accessory Set"},
+                fields=["parent", "item_code", "selection_group", "selection_value"],
+                limit_page_length=5000,
+            ) or []
+            for r in acc_rows:
+                parent = r.get("parent")
+                code = str(r.get("item_code") or "").strip()
+                if parent and code:
+                    accessory_items.setdefault(parent, []).append(r)
+        except Exception:
+            accessory_items = {}
+        acc_codes = sorted({
+            str(r.get("item_code") or "").strip()
+            for rows in accessory_items.values()
+            for r in rows
+        } - {""})
+        if acc_codes:
+            try:
+                for r in frappe.get_all(
+                    "Item",
+                    filters={"name": ["in", acc_codes]},
+                    fields=["name", "brand"],
+                    limit_page_length=len(acc_codes),
+                ) or []:
+                    if r.get("brand"):
+                        accessory_brand_by_item[r["name"]] = str(r["brand"]).strip()
+            except Exception:
+                accessory_brand_by_item = {}
 
     def _labels(doctype, names, code_field, name_field):
         names = sorted({str(n or "").strip() for n in names} - {""})
@@ -252,7 +1477,7 @@ def get_bom_catalog(search="", limit=30):
                 filters={"name": ["in", names]},
                 fields=["name", code_field, name_field],
                 limit_page_length=len(names),
-            )
+            ) or []
             out = {}
             for r in rows:
                 out[r["name"]] = {
@@ -275,42 +1500,126 @@ def get_bom_catalog(search="", limit=30):
     )
     accessories = _labels(
         "AL Accessory Set",
-        [b.get("default_accessory_set") for b in boms],
+        accessory_set_names,
         "set_code", "set_name",
     )
 
-    out = []
+    # Nhãn phiên bản hiện hành (v1.0…) một lượt cho cả danh mục — ⛔ hiện docname thô.
+    version_names = _version_names_map([b.get("current_version") for b in boms])
+
+    def _accessory_brands(acc_set):
+        brands = []
+        for acc_row in accessory_items.get(str(acc_set or "").strip(), []):
+            code = str(acc_row.get("item_code") or "").strip()
+            b = accessory_brand_by_item.get(code) or ""
+            if b and b not in brands:
+                brands.append(b)
+        return brands
+
+    enriched = []
+    brand_options = []
+    accessory_brand_options = []
+    product_type_options = []
+    profile_options = []
+    seen = {"brand": set(), "acc": set(), "pt": set(), "ps": set()}
+
+    def _add_option(target, seen_set, value, label):
+        if not value or value in seen_set:
+            return
+        seen_set.add(value)
+        target.append({"value": value, "label": label or value})
+
     for row in boms:
         rep = str(row.get("representative_item") or "").strip()
         item = items.get(rep, {})
         pt = product_types.get(row.get("product_type"), {})
         ps = profiles.get(row.get("profile_system"), {})
         acc = accessories.get(row.get("default_accessory_set"), {})
-        out.append({
+        acc_brands = _accessory_brands(row.get("default_accessory_set"))
+        item_name = item.get("item_name") or row.get("bom_name") or row.get("bom_code") or row.get("name")
+        item_code = item.get("name") or rep
+        description = _strip_html_text(item.get("description") or "")
+        entry = {
             "bom": row.get("name"),
             "bom_code": row.get("bom_code") or row.get("name"),
             "bom_name": row.get("bom_name") or row.get("bom_code") or row.get("name"),
-            "item_code": item.get("name") or rep,
-            "item_name": item.get("item_name") or row.get("bom_name") or row.get("bom_code") or row.get("name"),
+            "item_code": item_code,
+            "item_name": item_name,
+            "item_description": description,
+            "description": description,
             "item_image": item.get("image") or "",
             "uom": item.get("stock_uom") or "",
             "product_type": row.get("product_type") or "",
             "product_type_code": pt.get("code") or "",
             "product_type_name": pt.get("name") or "",
             "brand": row.get("brand") or "",
+            "brand_label": row.get("brand") or "",
             "profile_system": row.get("profile_system") or "",
             "profile_system_code": ps.get("code") or "",
             "profile_system_name": ps.get("name") or "",
             "accessory_set": row.get("default_accessory_set") or "",
             "accessory_set_code": acc.get("code") or "",
             "accessory_set_name": acc.get("name") or "",
+            "accessory_brands": acc_brands,
+            "accessory_brand": " · ".join(acc_brands),
+            "accessory_brand_label": " · ".join(acc_brands),
             "current_version": row.get("current_version") or "",
-        })
-    return out
+            "version_name": version_names.get(str(row.get("current_version") or "").strip(), ""),
+            "item_brand": item.get("brand") or "",
+        }
+        enriched.append(entry)
+        _add_option(brand_options, seen["brand"], entry["brand"], entry["brand_label"])
+        for ab in acc_brands:
+            _add_option(accessory_brand_options, seen["acc"], ab, ab)
+        _add_option(
+            product_type_options, seen["pt"], entry["product_type"],
+            entry["product_type_name"] or entry["product_type"],
+        )
+        _add_option(
+            profile_options, seen["ps"], entry["profile_system"],
+            entry["profile_system_name"] or entry["profile_system"],
+        )
+
+    def _matches(entry):
+        if brand_filter and entry.get("brand") != brand_filter:
+            return False
+        if product_type_filter and entry.get("product_type") != product_type_filter:
+            return False
+        if profile_filter and entry.get("profile_system") != profile_filter:
+            return False
+        if accessory_brand_filter and accessory_brand_filter not in (entry.get("accessory_brands") or []):
+            return False
+        if keyword:
+            haystack = _fold_text(" ".join(str(entry.get(k) or "") for k in (
+                "bom_code", "bom_name", "item_code", "item_name", "item_description",
+                "product_type_name", "profile_system_name", "brand", "accessory_brand",
+                "accessory_set_name",
+            )))
+            if keyword not in haystack:
+                return False
+        return True
+
+    filtered = [e for e in enriched if _matches(e)]
+    total = len(filtered)
+    start = (page_n - 1) * limit_n
+    page_items = filtered[start:start + limit_n]
+    return {
+        "items": page_items,
+        "total": total,
+        "page": page_n,
+        "page_size": limit_n,
+        "has_more": start + len(page_items) < total,
+        "filters": {
+            "brands": brand_options,
+            "accessory_brands": accessory_brand_options,
+            "product_types": product_type_options,
+            "profile_systems": profile_options,
+        },
+    }
 
 
 @frappe.whitelist()
-def get_bom_config(bom_code, bom_version=""):
+def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""):
     """Cấu hình chi tiết của 1 BOM cho khối «Chi tiết sản phẩm».
 
     Trả thông tin sản phẩm/BOM + dòng công thức chi phí (từ snapshot version
@@ -356,6 +1665,7 @@ def get_bom_config(bom_code, bom_version=""):
                     _require_doc_read("AL BOM Version", current, "xem cấu hình phiên bản BOM này")
                     version = ver
                     version_name = current
+                    version_missing = False
             except frappe.PermissionError:
                 raise
             except Exception:
@@ -381,25 +1691,66 @@ def get_bom_config(bom_code, bom_version=""):
         except Exception:
             return name
 
+    product_type_code = ""
     product_type_name = _doc_label("AL Product Type", bom.get("product_type"), "type_name")
+    if bom.get("product_type"):
+        try:
+            product_type_code = frappe.db.get_value(
+                "AL Product Type", bom.get("product_type"), "type_code"
+            ) or bom.get("product_type")
+        except Exception:
+            product_type_code = bom.get("product_type")
     profile_code = ""
     profile_name = ""
-    if bom.get("profile_system"):
+    profile_system_variables = {}
+    profile_ref = str(profile_system or "").strip() or str(bom.get("profile_system") or "").strip()
+    if profile_ref:
         try:
-            ps = frappe.get_doc("AL Profile System", bom.get("profile_system"))
-            profile_code = ps.get("system_code") or bom.get("profile_system")
+            ps = frappe.get_doc("AL Profile System", profile_ref)
+            profile_code = ps.get("system_code") or profile_ref
             profile_name = ps.get("system_name") or ""
+            for row in (ps.get("system_variables") or []):
+                var_name = row.get("variable") or ""
+                val = row.get("value")
+                if var_name and row.get("is_active") and val not in (None, ""):
+                    profile_system_variables[var_name] = val
         except Exception:
-            profile_code = bom.get("profile_system")
+            profile_code = profile_ref
     accessory_code = ""
     accessory_name = ""
-    if bom.get("default_accessory_set"):
+    selection_variables = []
+    acc_ref = str(accessory_set or "").strip() or str(bom.get("default_accessory_set") or "").strip()
+    if acc_ref:
         try:
-            acc = frappe.get_doc("AL Accessory Set", bom.get("default_accessory_set"))
-            accessory_code = acc.get("set_code") or bom.get("default_accessory_set")
+            acc = frappe.get_doc("AL Accessory Set", acc_ref)
+            accessory_code = acc.get("set_code") or acc_ref
             accessory_name = acc.get("set_name") or ""
+            seen_groups = []
+            for acc_item in (acc.get("items") or []):
+                group = str(acc_item.get("selection_group") or "").strip()
+                if group and group not in seen_groups:
+                    seen_groups.append(group)
+            if seen_groups:
+                lib_rows = frappe.get_all(
+                    "AL Variable Library",
+                    filters={"name": ["in", seen_groups]},
+                    fields=["name", "var_label", "var_type", "select_options", "default_value", "group_label"],
+                    limit_page_length=len(seen_groups),
+                ) or []
+                lib_map = {r["name"]: r for r in lib_rows}
+                for group in seen_groups:
+                    lib = lib_map.get(group) or {}
+                    selection_variables.append({
+                        "var_name": group,
+                        "var_label": lib.get("var_label") or group,
+                        "var_type": lib.get("var_type") or "Select",
+                        "select_options": lib.get("select_options") or "",
+                        "default_value": lib.get("default_value") or "",
+                        "group_label": lib.get("group_label") or _("Phụ kiện"),
+                        "required": 1,
+                    })
         except Exception:
-            accessory_code = bom.get("default_accessory_set")
+            accessory_code = acc_ref
     vs_code = ""
     vs_name = ""
     if bom.get("variable_set"):
@@ -419,16 +1770,19 @@ def get_bom_config(bom_code, bom_version=""):
         if isinstance(snap, dict):
             ct_code = snap.get("template_code") or ""
             ct_name = snap.get("template_name") or ""
-            for item_row in snap.get("items") or []:
-                if not isinstance(item_row, dict):
-                    continue
+            snap_items = [x for x in (snap.get("items") or []) if isinstance(x, dict)]
+            snap_items.sort(key=lambda x: _as_number(x.get("sort_order")) or 0)
+            for item_row in snap_items:
                 ct_items.append({
                     "line_code": item_row.get("line_code") or "",
                     "line_label": item_row.get("line_label") or _KNOWN_COST_LABELS.get(item_row.get("line_code") or "") or "",
                     "calc_formula": item_row.get("calc_formula") or "",
                     "cost_bucket": item_row.get("cost_bucket") or "",
+                    "sort_order": cint(item_row.get("sort_order") or len(ct_items) + 1),
                     "is_final_price": 1 if item_row.get("is_final_price") else 0,
                     "is_pre_vat_price": 1 if item_row.get("is_pre_vat_price") else 0,
+                    "is_subtotal": 1 if item_row.get("is_subtotal") else 0,
+                    "show_on_quotation": 1 if item_row.get("show_on_quotation") else 0,
                 })
     if not ct_items and bom.get("default_cost_template"):
         try:
@@ -470,33 +1824,48 @@ def get_bom_config(bom_code, bom_version=""):
         "bom_name": bom.get("bom_name") or "",
         "current_version": bom.get("current_version") or "",
         "version_name": version_name,
+        "version_label": str(version.get("version_name") or "").strip() if version else "",
         "version_missing": version_missing,
         "item_code": item.get("name") or rep,
         "item_name": item.get("item_name") or bom.get("bom_name") or "",
         "item_image": item.get("image") or "",
         "uom": item.get("stock_uom") or "",
         "product_type": bom.get("product_type") or "",
-        "product_type_code": "",
+        "product_type_code": product_type_code,
         "product_type_name": product_type_name,
         "variable_set_code": vs_code,
         "variable_set_name": vs_name,
         "brand": bom.get("brand") or "",
-        "profile_system": bom.get("profile_system") or "",
+        "profile_system": profile_ref,
         "profile_system_code": profile_code,
         "profile_system_name": profile_name,
-        "accessory_set": bom.get("default_accessory_set") or "",
+        "accessory_set": acc_ref,
         "accessory_set_code": accessory_code,
         "accessory_set_name": accessory_name,
         "cost_template": bom.get("default_cost_template") or "",
         "cost_template_code": ct_code,
         "cost_template_name": ct_name,
         "cost_template_items": ct_items,
+        # Biến hệ thống lấy từ AL Profile System (bảng con system_variables) và
+        # biến lựa chọn phụ kiện — để client tự điền mặc định, ⛔ bắt nhập lại.
+        "profile_system_variables": profile_system_variables,
+        "selection_variables": selection_variables,
     }
 
 
 @frappe.whitelist()
 def get_quote_defaults():
-    """Giá trị mặc định cho đầu báo giá (công ty, tiền tệ, bảng giá)."""
+    """Giá trị mặc định động cho đầu báo giá (công ty, tiền tệ, bảng giá…).
+
+    Mọi lựa chọn lấy từ dữ liệu/cấu hình thật:
+      - Người lập phiếu: người dùng đang đăng nhập + field sẵn có trên Quotation.
+      - Bảng giá: Selling Settings / mặc định bán hàng.
+      - Loại tiền: mặc định người dùng / công ty.
+      - VAT: danh sách Sales Taxes and Charges Template của công ty kèm thuế suất
+        đọc từ dòng thuế (⛔ danh sách 0/5/8/10 cứng).
+      - Điều khoản thanh toán: danh sách Payment Terms Template + nội dung.
+      - Hiệu lực báo giá: CRM Settings.default_valid_till / quy tắc ERPNext.
+    """
     currency = ""
     company = ""
     try:
@@ -514,10 +1883,10 @@ def get_quote_defaults():
             frappe.defaults.get_user_default("currency")
             or company_currency
             or frappe.db.get_single_value("Global Defaults", "default_currency")
-            or "VND"
+            or ""
         )
     except Exception:
-        currency = company_currency or "VND"
+        currency = company_currency or ""
     selling_price_list = ""
     try:
         from alumglass.engine.bom_orchestrator import _default_price_list
@@ -531,13 +1900,411 @@ def get_quote_defaults():
             selling_price_list = ""
     if selling_price_list and not frappe.db.exists("Price List", selling_price_list):
         selling_price_list = ""
+
+    prepared_by = ""
+    try:
+        prepared_by = str(frappe.session.user or "").strip()
+    except Exception:
+        prepared_by = ""
+    prepared_by_field = _find_prepared_by_field()
+
+    tax_templates = _tax_template_options(company)
+    default_tax = next((t for t in tax_templates if t.get("is_default")), None)
+    if not default_tax and tax_templates:
+        default_tax = tax_templates[0]
+    payment_terms_templates = _payment_terms_template_options()
+    validity_days, validity_source = _default_validity_days()
+    bucket_meta = _bucket_meta()
+
     return {
         "company": company,
-        "currency": currency or "VND",
+        "currency": currency or company_currency or "",
+        "company_currency": company_currency or "",
         "price_list": selling_price_list or "",
+        "prepared_by": prepared_by,
+        "prepared_by_name": _user_display(prepared_by),
+        "prepared_by_field": prepared_by_field,
+        "taxes_and_charges": (default_tax or {}).get("name") or "",
+        "vat_rate": (default_tax or {}).get("rate") or 0,
+        "tax_templates": tax_templates,
+        "payment_terms_template": "",
+        "payment_terms_templates": payment_terms_templates,
+        "validity_days": validity_days,
+        "validity_source": validity_source,
         "bucket_labels": _bucket_names(),
+        "bucket_meta": bucket_meta,
+        "cost_labels": _cost_line_labels(),
         "color_options": _color_options(),
     }
+
+
+@frappe.whitelist()
+def get_bom_detail(bom_code, bom_version=""):
+    """Toàn bộ định nghĩa vật tư của BOM (theo phiên bản đã chọn/snapshot).
+
+    Cột dựng ĐỘNG từ metadata `AL Bom Item`: mọi trường có dữ liệu (bỏ trường
+    trình bày HTML/section), kèm Link tới bản ghi (slug, item, rule, kính…).
+    """
+    bom_code = str(bom_code or "").strip()
+    if not bom_code:
+        frappe.throw(_("Chưa chọn BOM để xem chi tiết."))
+    _require_read("AL BOM")
+    if not frappe.db.exists("AL BOM", bom_code):
+        frappe.throw(_("Không tìm thấy BOM '{0}'. Bản ghi có thể đã bị xoá.").format(bom_code))
+    _require_doc_read("AL BOM", bom_code, "xem định nghĩa BOM này")
+    bom = frappe.get_doc("AL BOM", bom_code)
+
+    version_name = str(bom_version or "").strip() or str(bom.get("current_version") or "")
+    version_missing = not bool(version_name)
+    version = None
+    if version_name:
+        try:
+            if not frappe.db.exists("AL BOM Version", version_name):
+                version_missing = True
+            else:
+                ver = frappe.get_doc("AL BOM Version", version_name)
+                if ver.get("bom") != bom_code:
+                    version_missing = True
+                    version = None
+                else:
+                    _require_doc_read("AL BOM Version", version_name, "xem định nghĩa phiên bản BOM này")
+                    version = ver
+        except frappe.PermissionError:
+            raise
+        except Exception:
+            version_missing = True
+    if version_missing and bom.get("current_version"):
+        current = str(bom.get("current_version") or "")
+        if current and current != version_name and frappe.db.exists("AL BOM Version", current):
+            try:
+                ver = frappe.get_doc("AL BOM Version", current)
+                if ver.get("bom") == bom_code:
+                    _require_doc_read("AL BOM Version", current, "xem định nghĩa phiên bản BOM này")
+                    version = ver
+                    version_name = current
+                    version_missing = False
+            except frappe.PermissionError:
+                raise
+            except Exception:
+                pass
+
+    rows = []
+    source = "live"
+    if version:
+        snap = _parse_json_obj(version.get("bom_set_snapshot"))
+        snap_items = snap.get("items") if isinstance(snap, dict) else None
+        if not snap_items:
+            snap_items = snap.get("bom_items") if isinstance(snap, dict) else None
+        if isinstance(snap_items, list) and snap_items:
+            rows = [dict(r) for r in snap_items if isinstance(r, dict)]
+            source = "version"
+    if not rows:
+        try:
+            rows = [r.as_dict() if hasattr(r, "as_dict") else dict(r) for r in (bom.get("items") or [])]
+        except Exception:
+            rows = []
+
+    meta = frappe.get_meta("AL Bom Item")
+    skip_types = {
+        "HTML", "Section Break", "Column Break", "Tab Break", "Button",
+        "Table", "Table MultiSelect",
+    }
+    skip_fields = {
+        "name", "parent", "parenttype", "parentfield", "docstatus", "idx", "doctype",
+    }
+    core_fields = {"slug", "line_name", "category", "item_code", "qty", "calc_pattern", "cost_bucket"}
+    columns = []
+    for field in list(getattr(meta, "fields", None) or []):
+        fieldname = getattr(field, "fieldname", None) or ""
+        fieldtype = getattr(field, "fieldtype", None) or ""
+        if not fieldname or fieldname in skip_fields or fieldtype in skip_types:
+            continue
+        has_value = any(
+            row.get(fieldname) not in (None, "", [])
+            for row in rows if isinstance(row, dict)
+        )
+        if not has_value and fieldname not in core_fields:
+            continue
+        columns.append({
+            "fieldname": fieldname,
+            "label": str(getattr(field, "label", None) or fieldname),
+            "fieldtype": fieldtype,
+            "options": str(getattr(field, "options", None) or ""),
+            "precision": getattr(field, "precision", None),
+        })
+    # Nếu meta không đọc được field nào (site lạ) vẫn trả các cột lõi có dữ liệu.
+    if not columns:
+        keys = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            for key, val in row.items():
+                if key in skip_fields or key in keys:
+                    continue
+                if val not in (None, "", []):
+                    keys.append(key)
+        columns = [
+            {"fieldname": k, "label": k.replace("_", " ").title(), "fieldtype": "Data", "options": "", "precision": None}
+            for k in keys
+        ]
+    # Tên người-đọc-được cho các cột Link (một truy vấn mỗi cột) — ⛔ hiện docname thô.
+    link_display_maps = {}
+    for col in columns:
+        if col.get("fieldtype") == "Link" and col.get("options"):
+            link_display_maps[col["fieldname"]] = _link_display_map(
+                col["options"], [row.get(col["fieldname"]) for row in rows if isinstance(row, dict)]
+            )
+    # Tên dòng đích cho ô «Lấy dữ liệu từ dòng» (giá trị lưu là slug, ⛔ hiện slug thô).
+    row_slug_labels = {}
+    for idx, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            continue
+        slug = str(row.get("slug") or "").strip()
+        if not slug or slug in row_slug_labels:
+            continue
+        label = str(
+            row.get("line_name") or row.get("item_name") or row.get("item_code") or ""
+        ).strip()
+        row_slug_labels[slug] = label or _("Dòng {0}").format(idx)
+    out_items = []
+    for idx, row in enumerate(rows, 1):
+        item = {"_idx": idx}
+        for col in columns:
+            val = row.get(col["fieldname"])
+            if isinstance(val, (dict, list)):
+                try:
+                    val = json.dumps(val, ensure_ascii=False)
+                except Exception:
+                    val = str(val)
+            item[col["fieldname"]] = val if val is not None else ""
+        for fieldname, display_map in link_display_maps.items():
+            raw_val = item.get(fieldname)
+            item[fieldname + "__display"] = (
+                display_map.get(str(raw_val or "").strip(), "") if raw_val not in (None, "") else ""
+            )
+        raw_row_slug = str(item.get("rule_input_row") or "").strip()
+        if raw_row_slug:
+            item["rule_input_row__display"] = row_slug_labels.get(
+                raw_row_slug, _("Dòng không còn trong bộ")
+            )
+        out_items.append(item)
+
+    return {
+        "bom": bom.name,
+        "bom_code": bom.get("bom_code") or bom.name,
+        "bom_name": bom.get("bom_name") or "",
+        "version_name": version_name,
+        "version_docname": version_name,
+        "version_label": str(version.get("version_name") or "").strip() if version else "",
+        "current_version": bom.get("current_version") or "",
+        "version_missing": version_missing,
+        "source": source,
+        "item_code": bom.get("representative_item") or "",
+        "item_name": frappe.db.get_value("Item", bom.get("representative_item"), "item_name") if bom.get("representative_item") else "",
+        "columns": columns,
+        "items": out_items,
+        "total": len(out_items),
+    }
+
+
+@frappe.whitelist()
+def get_quotation_list(search="", limit=20, page=1):
+    """Danh sách báo giá đã có dòng sản phẩm AlumGlass để tải lại."""
+    _require_read("Quotation")
+    keyword = _fold_text(str(search or "").strip()[:100])
+    try:
+        limit_n = max(1, min(50, int(limit or 20)))
+    except (TypeError, ValueError):
+        limit_n = 20
+    try:
+        page_n = max(1, int(page or 1))
+    except (TypeError, ValueError):
+        page_n = 1
+    item_rows = []
+    for field in ("al_bom", "al_bom_result"):
+        try:
+            item_rows.extend(frappe.get_all(
+                "Quotation Item",
+                filters={"parenttype": "Quotation", field: ["is", "set"]},
+                fields=["parent"],
+                limit_page_length=3000,
+            ) or [])
+        except Exception:
+            continue
+    names = []
+    seen = set()
+    for row in item_rows:
+        parent = str(row.get("parent") or "").strip()
+        if parent and parent not in seen:
+            seen.add(parent)
+            names.append(parent)
+    if not names:
+        return {"items": [], "total": 0, "page": page_n, "page_size": limit_n, "has_more": False}
+    try:
+        quotes = frappe.get_list(
+            "Quotation",
+            filters={"name": ["in", names]},
+            fields=[
+                "name", "customer_name", "party_name", "transaction_date", "valid_till",
+                "grand_total", "currency", "status", "company", "docstatus", "modified",
+            ],
+            order_by="modified desc",
+            limit_page_length=1000,
+        ) or []
+    except Exception:
+        quotes = []
+    out = []
+    for q in quotes:
+        customer = str(q.get("customer_name") or q.get("party_name") or "")
+        haystack = _fold_text(" ".join(str(q.get(k) or "") for k in (
+            "name", "customer_name", "party_name", "status", "company",
+        )))
+        if keyword and keyword not in haystack:
+            continue
+        out.append({
+            "name": q.get("name"),
+            "customer": q.get("party_name") or "",
+            "customer_name": customer,
+            "transaction_date": q.get("transaction_date") or "",
+            "valid_till": q.get("valid_till") or "",
+            "grand_total": _as_number(q.get("grand_total")) or 0.0,
+            "currency": q.get("currency") or "",
+            "status": q.get("status") or "",
+            "company": q.get("company") or "",
+            "docstatus": cint(q.get("docstatus")),
+        })
+    total = len(out)
+    start = (page_n - 1) * limit_n
+    return {
+        "items": out[start:start + limit_n],
+        "total": total,
+        "page": page_n,
+        "page_size": limit_n,
+        "has_more": start + min(limit_n, max(total - start, 0)) < total,
+    }
+
+
+@frappe.whitelist()
+def load_quotation_for_pricing(quotation):
+    """Tải lại 1 báo giá đã lưu (thông tin đầu + dòng + kết quả đã tính)."""
+    doc, prepared_field, rows = _resolve_quotation_payload(quotation)
+    return {
+        "quotation": doc.name,
+        "loaded_quotation": doc.name,
+        "status": doc.get("status") or "",
+        "docstatus": cint(doc.get("docstatus")),
+        "quote_info": _quotation_quote_info(doc, prepared_field),
+        "rows": rows,
+    }
+
+
+@frappe.whitelist()
+def get_quotation_for_pricing(quotation):
+    """Bí danh tương thích cho `load_quotation_for_pricing`."""
+    return load_quotation_for_pricing(quotation)
+
+
+@frappe.whitelist()
+def export_quote_xlsx(quotation="", rows=None, quote_info=None):
+    """Xuất Excel TỔNG HỢP toàn bộ báo giá (nhiều sản phẩm / nhiều sheet)."""
+    qname = str(quotation or "").strip()
+    if not qname:
+        raw_rows = _parse_json_arg(rows, [], _("Danh sách dòng"))
+        if isinstance(raw_rows, list) and any(
+            isinstance(r, dict) and r.get("al_bom") for r in raw_rows
+        ):
+            _require_read("AL BOM")
+    try:
+        import openpyxl
+    except Exception:
+        frappe.throw(_("Máy chủ chưa cài thư viện xuất Excel. Báo quản trị cài đặt rồi thử lại."))
+    info, rows_data = _resolve_quotation_preview_payload(qname, rows, quote_info)
+    if not rows_data:
+        frappe.throw(_("Chưa có sản phẩm nào trong báo giá để xuất Excel."))
+    wb = openpyxl.Workbook()
+    _xlsx_write_quote_sheets(wb, info, rows_data)
+    # Chặn chèn công thức từ dữ liệu người dùng nhập.
+    for sheet in wb.worksheets:
+        for row in sheet.iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str):
+                    cell.data_type = "s"
+    stream = BytesIO()
+    wb.save(stream)
+    base = re.sub(r"[^A-Za-z0-9_.-]+", "_", qname or str(info.get("quote_no") or "bao_gia"))[:80] or "bao_gia"
+    frappe.response["filecontent"] = stream.getvalue()
+    frappe.response["filename"] = "bao_gia_{0}.xlsx".format(base)
+    frappe.response["filetype"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    frappe.response["type"] = "binary"
+
+
+@frappe.whitelist()
+def preview_bom_pricing(params=None, price_list="", currency=""):
+    """Tính thử BOM theo bảng giá/loại tiền người dùng chọn (không ghi DB).
+
+    Bọc `alumglass.api.preview_bom` nhưng nhận thêm 2 lựa chọn đầu báo giá;
+    máy chủ tự kiểm tra hợp lệ rồi truyền làm bối cảnh giá cho engine (client
+    ⛔ gửi trực tiếp các khoá `_price_list/_currency`).
+    """
+    try:
+        from alumglass.api import (
+            _enqueue_preview,
+            _estimate_bom_line_count,
+            _get_async_threshold,
+            _normalize_bom_response,
+            _parse_preview_params,
+            _require_doc_read_permission,
+            _require_quotation_permission,
+        )
+    except Exception:
+        frappe.throw(_("Chưa nạp được bộ tính giá. Tải lại trang rồi thử lại."))
+    parsed = _parse_preview_params(params)
+    parent = str(parsed.get("parent") or "").strip()
+    _require_quotation_permission(parent, ptype="read")
+    try:
+        from alumglass.engine.bom_orchestrator import assert_parent_editable
+    except Exception:
+        assert_parent_editable = None
+    if assert_parent_editable:
+        assert_parent_editable(parent)
+    if "al_bom" in parsed:
+        _require_doc_read_permission("AL BOM", parsed.get("al_bom"), " nên không xem trước được giá của mã BOM này")
+    if "al_bom_version" in parsed:
+        _require_doc_read_permission(
+            "AL BOM Version", parsed.get("al_bom_version"),
+            " nên không xem trước được giá của phiên bản BOM này",
+        )
+    engine_params = dict(parsed)
+    engine_params["parent"] = parent
+    engine_params["parenttype"] = "Quotation"
+    engine_params["name"] = "new-preview-item"
+
+    price_list = str(price_list or "").strip()
+    currency = str(currency or "").strip()
+    if price_list:
+        if not frappe.db.exists("Price List", price_list):
+            frappe.throw(_("Không tìm thấy bảng giá '{0}'. Chọn lại bảng giá rồi thử lại.").format(price_list))
+        engine_params["_price_list"] = price_list
+    if currency:
+        if not frappe.db.exists("Currency", currency):
+            frappe.throw(_("Không tìm thấy loại tiền '{0}'. Chọn lại loại tiền rồi thử lại.").format(currency))
+        engine_params["_currency"] = currency
+    try:
+        company = _resolve_company()
+    except Exception:
+        company = ""
+    if company:
+        engine_params["_company"] = company
+
+    line_count = _estimate_bom_line_count(engine_params)
+    threshold = _get_async_threshold()
+    if line_count <= threshold:
+        from alumglass.engine.bom_orchestrator import BomOrchestrator
+        result = BomOrchestrator(
+            quotation_item_name=None, params=engine_params, persist=False,
+        ).run()
+        return _normalize_bom_response(result)
+    return _enqueue_preview(engine_params, line_count)
 
 
 def _color_options():
@@ -1125,9 +2892,11 @@ def _friendly_preview_result(row):
     result = row.get("result")
     if isinstance(result, str):
         result = _parse_json_arg(result, None, _("Kết quả tính giá"))
-    if not isinstance(result, dict):
+    if not isinstance(result, dict) or not result:
         result = _parse_json_arg(row.get("result_json"), None, _("Kết quả tính giá"))
-    return result if isinstance(result, dict) else None
+    if not isinstance(result, dict) or not result:
+        result = _parse_json_obj(row.get("al_bom_result"))
+    return result if isinstance(result, dict) and result else None
 
 
 @frappe.whitelist()
@@ -1135,7 +2904,8 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
                                note="", vat_rate=0, rows=None, payment_terms="",
                                project="", contact_person="", contact_mobile="",
                                contact_email="", customer_address="", price_list="",
-                               currency=""):
+                               currency="", prepared_by="", taxes_and_charges="",
+                               payment_terms_template=""):
     """Tạo Quotation nháp (docstatus 0) từ các dòng đã tính giá của trang Pricing Center.
 
     Quyền: cần `create` trên Quotation; `doc.insert()` chạy đầy đủ validate của
@@ -1164,6 +2934,39 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
     customer_address = _clean_text(customer_address, 140, _("Địa chỉ"))
     price_list = _clean_text(price_list, 140, _("Bảng giá"))
     currency = _clean_text(currency, 10, _("Loại tiền"))
+    prepared_by = _clean_text(prepared_by, 140, _("Người lập phiếu"))
+    if not prepared_by:
+        try:
+            prepared_by = str(frappe.session.user or "").strip()
+        except Exception:
+            prepared_by = ""
+    taxes_and_charges = _clean_text(taxes_and_charges, 140, _("Mẫu thuế VAT"))
+    payment_terms_template = _clean_text(
+        payment_terms_template, 140, _("Mẫu điều khoản thanh toán")
+    )
+    if prepared_by and not frappe.db.exists("User", prepared_by):
+        frappe.throw(_(
+            "Không tìm thấy người lập phiếu '{0}'. Chọn lại người lập phiếu rồi thử lại."
+        ).format(prepared_by))
+    if taxes_and_charges:
+        tax_tpl = frappe.db.get_value(
+            "Sales Taxes and Charges Template", taxes_and_charges,
+            ["company", "disabled"], as_dict=True,
+        )
+        if not tax_tpl:
+            frappe.throw(_(
+                "Không tìm thấy mẫu thuế VAT '{0}'. Chọn lại mẫu thuế rồi thử lại."
+            ).format(taxes_and_charges))
+        if cint(tax_tpl.get("disabled")):
+            frappe.throw(_(
+                "Mẫu thuế VAT '{0}' đang bị tắt. Chọn mẫu khác rồi thử lại."
+            ).format(taxes_and_charges))
+    if payment_terms_template and not frappe.db.exists(
+        "Payment Terms Template", payment_terms_template
+    ):
+        frappe.throw(_(
+            "Không tìm thấy mẫu điều khoản thanh toán '{0}'. Chọn lại rồi thử lại."
+        ).format(payment_terms_template))
 
     rows_list = _parse_json_arg(rows, [], _("Danh sách dòng"))
     if not isinstance(rows_list, list) or not rows_list:
@@ -1254,6 +3057,12 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
             "Mở dòng đó rồi bấm «Tính lại» hoặc «Chọn tham số & tính giá», hoặc «Xoá sản phẩm» nếu không cần."
         ).format(shown))
 
+    report_helpers = None
+    try:
+        report_helpers = _report_helpers()
+        rows_list = report_helpers.enrich_rows_display(rows_list)
+    except Exception:
+        report_helpers = None
     prepared = []
     for index, row in enumerate(rows_list, 1):
         if not isinstance(row, dict):
@@ -1313,10 +3122,19 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
             row.get("description") or row.get("product_description") or "",
             5000, _("Diễn giải dòng {0}").format(index),
         )
+        body_desc = row_desc
+        if report_helpers:
+            # Lưu đủ tên + mô tả + kính + phụ kiện vào mô tả (thông số tách dòng dưới)
+            # để bản in/báo cáo đọc lại Quotation đã lưu vẫn đầy đủ như Tổng hợp báo giá.
+            body_desc = report_helpers._compose_full_description(
+                row_desc, item_name, "",
+                row.get("glass_summary") or "",
+                row.get("accessory_set") or "",
+            )
         desc_parts = []
-        if row_desc:
-            desc_parts.append("<p>{0}</p>".format(escape_html(row_desc).replace("\n", "<br>")))
-        if params_text:
+        if body_desc:
+            desc_parts.append("<p>{0}</p>".format(escape_html(body_desc).replace("\n", "<br>")))
+        if params_text and params_text.casefold() not in str(body_desc or "").casefold():
             desc_parts.append("<p><strong>Thông số:</strong> {0}</p>".format(
                 escape_html(params_text).replace("\n", "<br>")
             ))
@@ -1357,6 +3175,7 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
             "rate": unit_price,
             "image": row_image,
             "customer_item_code": customer_item_code,
+            "brand": _clean_text(row.get("brand") or "", 140, _("Hãng dòng {0}").format(index)),
             "al_bom": al_bom,
             "al_bom_version": bom_version,
             "al_bom_vars": al_bom_vars,
@@ -1424,8 +3243,16 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
     vat = _as_number(vat_rate)
     if vat is None:
         vat = 0
-    if vat < 0 or vat > 100:
+    if taxes_and_charges:
+        vat = _template_tax_rate(taxes_and_charges)
+    elif vat < 0 or vat > 100:
         frappe.throw(_("Thuế VAT phải nằm trong khoảng 0 đến 100%. Sửa lại ô VAT rồi thử lại."))
+
+    prepared_field = ""
+    try:
+        prepared_field = _find_prepared_by_field(frappe.get_meta("Quotation"))
+    except Exception:
+        prepared_field = ""
 
     doc = frappe.new_doc("Quotation")
     doc.quotation_to = "Customer"
@@ -1441,6 +3268,13 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
     if doc.meta.has_field("currency"):
         doc.currency = quote_currency
         doc.conversion_rate = exchange_rate
+    if prepared_by and prepared_field and doc.meta.has_field(prepared_field):
+        doc.set(prepared_field, prepared_by)
+    if payment_terms_template:
+        doc.payment_terms_template = payment_terms_template
+        template_terms = _payment_terms_template_text(payment_terms_template)
+        if template_terms:
+            payment_terms = template_terms
     if project and doc.meta.has_field("project"):
         if not frappe.db.exists("Project", project):
             frappe.throw(_(
@@ -1504,38 +3338,65 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
         clean = {k: v for k, v in item.items() if item_meta.has_field(k)}
         doc.append("items", clean)
 
-    account_head, cost_center = _resolve_tax_account(company)
-    if vat > 0:
-        if not account_head:
+    if taxes_and_charges:
+        tpl_doc = frappe.get_doc("Sales Taxes and Charges Template", taxes_and_charges)
+        tpl_company = str(tpl_doc.get("company") or "").strip()
+        if tpl_company and tpl_company != company:
             frappe.throw(_(
-                "Chưa tìm thấy tài khoản thuế GTGT của công ty {0}. Nhờ quản trị cấu hình mẫu thuế bán hàng mặc định, "
-                "hoặc đặt VAT = 0% rồi thử lại."
-            ).format(company))
-        if not cost_center:
-            cost_center = frappe.db.get_value("Company", company, "cost_center")
-        tax_row = {
-            "charge_type": "On Net Total",
-            "account_head": account_head,
-            "description": _("Thuế GTGT {0}%").format(vat),
-            "rate": vat,
-        }
-        if cost_center:
-            tax_row["cost_center"] = cost_center
-        doc.append("taxes", tax_row)
-    elif account_head:
-        # VAT = 0 nhưng công ty CÓ mẫu thuế mặc định: thêm dòng thuế 0% để
-        # ERPNext ⛔ tự áp mẫu mặc định (sẽ cộng VAT ngoài ý người dùng).
-        tax_row = {
-            "charge_type": "On Net Total",
-            "account_head": account_head,
-            "description": _("Không áp dụng thuế GTGT"),
-            "rate": 0,
-        }
-        if not cost_center:
-            cost_center = frappe.db.get_value("Company", company, "cost_center")
-        if cost_center:
-            tax_row["cost_center"] = cost_center
-        doc.append("taxes", tax_row)
+                "Mẫu thuế VAT '{0}' thuộc công ty '{1}', không dùng cho công ty '{2}'. "
+                "Chọn mẫu thuế của đúng công ty rồi thử lại."
+            ).format(taxes_and_charges, tpl_company, company))
+        doc.taxes_and_charges = taxes_and_charges
+        if doc.meta.has_field("tax_category") and tpl_doc.get("tax_category"):
+            doc.tax_category = tpl_doc.get("tax_category")
+        tax_meta = frappe.get_meta("Sales Taxes and Charges")
+        for trow in (tpl_doc.get("taxes") or []):
+            data = trow.as_dict() if hasattr(trow, "as_dict") else dict(trow)
+            clean_tax = {}
+            for fieldname in (
+                "charge_type", "row_id", "account_head", "cost_center", "description",
+                "included_in_print_rate", "rate", "account_currency",
+            ):
+                if tax_meta.has_field(fieldname) and data.get(fieldname) not in (None, ""):
+                    clean_tax[fieldname] = data.get(fieldname)
+            if not clean_tax.get("account_head"):
+                frappe.throw(_(
+                    "Mẫu thuế VAT '{0}' có dòng chưa chọn tài khoản thuế. Nhờ kế toán sửa mẫu thuế rồi thử lại."
+                ).format(taxes_and_charges))
+            doc.append("taxes", clean_tax)
+    else:
+        account_head, cost_center = _resolve_tax_account(company)
+        if vat > 0:
+            if not account_head:
+                frappe.throw(_(
+                    "Chưa tìm thấy tài khoản thuế GTGT của công ty {0}. Nhờ quản trị cấu hình mẫu thuế bán hàng mặc định, "
+                    "hoặc chọn mẫu thuế VAT phù hợp rồi thử lại."
+                ).format(company))
+            if not cost_center:
+                cost_center = frappe.db.get_value("Company", company, "cost_center")
+            tax_row = {
+                "charge_type": "On Net Total",
+                "account_head": account_head,
+                "description": _("Thuế GTGT {0}%").format(vat),
+                "rate": vat,
+            }
+            if cost_center:
+                tax_row["cost_center"] = cost_center
+            doc.append("taxes", tax_row)
+        elif account_head:
+            # VAT = 0 nhưng công ty CÓ mẫu thuế mặc định: thêm dòng thuế 0% để
+            # ERPNext ⛔ tự áp mẫu mặc định (sẽ cộng VAT ngoài ý người dùng).
+            tax_row = {
+                "charge_type": "On Net Total",
+                "account_head": account_head,
+                "description": _("Không áp dụng thuế GTGT"),
+                "rate": 0,
+            }
+            if not cost_center:
+                cost_center = frappe.db.get_value("Company", company, "cost_center")
+            if cost_center:
+                tax_row["cost_center"] = cost_center
+            doc.append("taxes", tax_row)
 
     try:
         doc.insert()
@@ -1552,7 +3413,31 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
             "Kiểm tra lại khách hàng, công ty, bảng giá và thuế VAT rồi thử lại; nếu vẫn lỗi, báo quản trị."
         ))
 
+    if prepared_by and not prepared_field and prepared_by != frappe.session.user:
+        # Quotation chưa có field «Người lập phiếu» và người lập khác người
+        # tạo: ghi chú nhật ký + owner để tải lại vẫn biết người lập.
+        try:
+            doc.add_comment(
+                "Comment",
+                text=_("Người lập phiếu: {0} ({1})").format(
+                    _user_display(prepared_by), prepared_by
+                ),
+            )
+        except Exception:
+            pass
+        try:
+            frappe.db.set_value(
+                "Quotation", doc.name, "owner", prepared_by, update_modified=False
+            )
+            doc.owner = prepared_by
+        except Exception:
+            pass
+
     return {
         "quotation": doc.name,
         "message": _("Đã tạo báo giá nháp {0}.").format(doc.name),
+        "prepared_by": prepared_by,
+        "prepared_by_field": prepared_field,
+        "taxes_and_charges": taxes_and_charges,
+        "payment_terms_template": payment_terms_template,
     }

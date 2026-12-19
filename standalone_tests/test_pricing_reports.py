@@ -15,6 +15,7 @@ CÁCH CHẠY (không cần site):
 import copy
 import datetime
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -471,6 +472,232 @@ def test_saved_row_normalization():
     print("ok - chuẩn hoá dòng Quotation đã lưu: mô tả HTML → chữ, kích thước, JSON result")
 
 
+def test_customer_print_width_height_full_description():
+    mod = _load_reports_module()
+    rows = _sample_rows()
+    rows[0]["sizes"] = [
+        {"var_name": "W_mm", "label": "Rộng", "value": "1200"},
+        {"var_name": "H_mm", "label": "Cao", "value": "2400"},
+    ]
+    rows[0]["params_text"] = "Loại kính: Kính cường lực · Loại khóa: Tay nắm"
+    options = {"color_names": COLOR_NAMES}
+    data = mod.build_customer_print(rows[:1], {"currency": "VND"}, options)
+    row = data["rows"][0]
+    assert row["width"] == "1.200", row["width"]
+    assert row["height"] == "2.400", row["height"]
+    assert "Kính cường lực" in row["description"] and "Tay nắm" in row["description"]
+    html = mod.render_report_html("print", rows[:1], {"currency": "VND"}, options)
+    assert "Rộng (mm)" in html and "Cao (mm)" in html
+    assert "Kích thước" not in html, "⛔ cột Kích thước gộp cũ còn sót"
+    assert '<th class="left">Mã SP KH</th>' in html
+    assert '<th class="left">Diễn giải</th>' in html
+    assert '<th class="left">ĐVT</th>' in html
+    assert '<th class="num">Đơn giá</th>' in html and '<th class="num">Thành tiền</th>' in html
+    assert "Kính cường lực" in html and "Tay nắm" in html
+
+    # Dòng Pricing Center chỉ có chuỗi dimensions → vẫn tách được 2 cột.
+    row2 = _sample_rows()[1]
+    row2["dimensions"] = "900 x 2100 mm"
+    d2 = mod.build_customer_print([row2], {}, {})
+    assert d2["rows"][0]["width"] == "900"
+    assert d2["rows"][0]["height"] == "2.100"
+    print("ok - bản in khách: tách Rộng/Cao, diễn giải đầy đủ, căn lề chữ/số")
+
+
+def test_materials_aggregate_by_code_and_length():
+    mod = _load_reports_module()
+    rows = _sample_rows()
+    # Thêm cùng mã NHOM-01 ở sản phẩm 2 (tên khác) ⇒ phải gom chung 1 dòng.
+    rows[1]["result"]["lines"] = [
+        {
+            "item_code": "NHOM-01", "item_name": "Thanh nhôm đứng (tên khác)",
+            "cost_bucket": "VL_NHOM", "width": 2400, "height": 0,
+            "qty": 1, "total_qty": 2.4, "unit": "m",
+            "unit_price": 100000, "line_total": 240000,
+            "weight_per_unit": 1.2, "color": "WHITE",
+        },
+    ]
+    options = {"bucket_labels": BUCKET_LABELS, "color_names": COLOR_NAMES}
+    data = mod.build_materials_report(rows, {}, options)
+    nhom_group = next(g for g in data["groups"] if g["code"] == "VL_NHOM")
+    nhom_rows = [r for r in nhom_group["rows"] if r["code"] == "NHOM-01"]
+    assert len(nhom_rows) == 1, "gom theo mã vật tư, mỗi mã 1 dòng"
+    merged = nhom_rows[0]
+    assert abs(merged["qty"] - 12.0) < 1e-9          # 9.6 + 2.4
+    assert abs(merged["pieces"] - 5) < 1e-9          # 4 thanh + 1 thanh
+    assert abs(merged["length_m"] - 12.0) < 1e-9
+    assert abs(merged["amount"] - 1200000) < 1e-6
+    assert merged["used_in"] == ["SP-01", "SP-02"]   # giữ dữ liệu cũ, ⛔ in lên báo cáo
+    html = mod.render_report_html("materials", rows, {}, options)
+    assert "Độ dài (m)" in html
+    assert "Dùng cho SP" not in html, "bỏ liệt kê theo sản phẩm"
+    assert html.count("NHOM-01") == 1
+    assert "12,000" in html, "độ dài gộp đúng mét cho nhôm"
+    print("ok - vật tư: gom theo mã, nhôm có Độ dài (m), bỏ cột Dùng cho SP")
+
+
+def test_aluminum_cut_angle():
+    mod = _load_reports_module()
+    rows = _sample_rows()
+    rows[0]["result"]["lines"][0]["cut_angle"] = "45°"
+    data = mod.build_aluminum_report(rows, {}, {"color_names": COLOR_NAMES})
+    row = next(r for r in data["rows"] if r["material_code"] == "NHOM-01")
+    assert row["cut_angle"] == "45°"
+    html = mod.render_report_html("aluminum", rows, {}, {"color_names": COLOR_NAMES})
+    assert "Góc cắt" in html and "45°" in html
+    assert "Màu sắc" in html and "Nơi cấp" in html
+
+    # Fallback từ biến dòng; thiếu hẳn ⇒ "—"
+    rows2 = _sample_rows()
+    rows2[0]["al_bom_vars"] = '{"aluminum_color":"WHITE","cut_angle":"90°"}'
+    d2 = mod.build_aluminum_report(rows2, {}, {"color_names": COLOR_NAMES})
+    assert d2["rows"][0]["cut_angle"] == "90°"
+    rows3 = _sample_rows()
+    rows3[0]["result"]["lines"][0].pop("cut_angle", None)
+    assert mod.build_aluminum_report(rows3, {}, {})["rows"][0]["cut_angle"] == "—"
+    print("ok - tổng hợp nhôm: thêm cột Góc cắt + màu sắc + nơi cấp")
+
+
+def test_cost_report_detail_structure_and_color():
+    mod = _load_reports_module()
+    template_items = [
+        {"line_code": "TONG_VL", "line_label": "Tổng vật liệu", "cost_bucket": "TONG_VL", "is_subtotal": 1},
+        {"line_code": "NC_SX", "line_label": "Nhân công sản xuất", "cost_bucket": "NC_SX"},
+        {"line_code": "NC_LD", "line_label": "Nhân công lắp đặt", "cost_bucket": "NC_LD"},
+        {"line_code": "TONG_NC", "line_label": "Tổng nhân công", "cost_bucket": "TONG_NC", "is_subtotal": 1},
+        {"line_code": "OH_VC", "line_label": "Overhead vận chuyển", "cost_bucket": "OH_VC"},
+        {"line_code": "OH_QLY", "line_label": "Overhead quản lý", "cost_bucket": "OH_QLY"},
+        {"line_code": "TONG_OH", "line_label": "Tổng overhead", "cost_bucket": "TONG_OH", "is_subtotal": 1},
+        {"line_code": "GIA_THANH", "line_label": "Giá thành", "cost_bucket": "GIA_THANH", "is_subtotal": 1},
+        {"line_code": "PROFIT", "line_label": "Lợi nhuận"},
+        {"line_code": "GIA_BAN", "line_label": "Giá bán chưa VAT", "cost_bucket": "GIA_BAN",
+         "is_subtotal": 1, "is_pre_vat_price": 1},
+        {"line_code": "VAT", "line_label": "Thuế VAT"},
+        {"line_code": "GIA_VAT", "line_label": "Giá bán có VAT", "cost_bucket": "GIA_VAT",
+         "is_subtotal": 1, "is_final_price": 1},
+    ]
+    rows = _sample_rows()
+    for row in rows:
+        row["al_bom_version"] = "VER-1"
+        row["result"]["cost_template"].update({
+            "NC_SX": 400000, "NC_LD": 100000, "OH_VC": 200000, "OH_QLY": 100000,
+            "VAT": 325000, "GIA_VAT": 3575000,
+        })
+    options = {
+        "bucket_labels": BUCKET_LABELS,
+        "color_names": COLOR_NAMES,
+        "bucket_meta": {
+            "VL_NHOM": {"label": "Vật liệu nhôm", "parent": "TONG_VL", "sort_order": 1},
+            "NC_SX": {"label": "Nhân công SX", "parent": "TONG_NC", "sort_order": 2},
+        },
+        "cost_templates": {"VER-1": template_items},
+    }
+    data = mod.build_cost_report(rows, {}, options)
+    # Giữ dữ liệu cũ cho tương thích
+    assert [c["key"] for c in data["columns"]] == ["material", "labor", "overhead", "profit", "sell"]
+    detail_keys = [c["code"] for c in data["detail_columns"]]
+    expected = [
+        "VL_NHOM", "VL_KINH", "VL_PK", "VL_VTP", "TONG_VL",
+        "NC_SX", "NC_LD", "TONG_NC", "OH_VC", "OH_QLY", "TONG_OH",
+        "GIA_THANH", "PROFIT", "GIA_BAN", "VAT", "GIA_VAT",
+    ]
+    assert detail_keys == expected, detail_keys
+    labels = {c["code"]: c["label"] for c in data["detail_columns"]}
+    assert labels["VL_NHOM"] == "Vật liệu nhôm"
+    assert labels["NC_SX"] == "Nhân công sản xuất"
+    assert labels["NC_LD"] == "Nhân công lắp đặt"
+    assert labels["OH_VC"] == "Overhead vận chuyển"
+    assert labels["GIA_VAT"] == "Giá bán có VAT"
+    for code, label in labels.items():
+        assert label != code, "⛔ phơi mã kỹ thuật %s trong nhãn: %s" % (code, label)
+        assert "_" not in label, "⛔ còn mã kỹ thuật trong nhãn: %s" % label
+    r1 = data["rows"][0]
+    assert r1["color"] == "Trắng sứ, Trong", r1["color"]
+    assert abs(r1["detail_values"]["VL_NHOM"] - 480000 * 2) < 1e-6
+    assert abs(r1["detail_values"]["NC_SX"] - 400000 * 2) < 1e-6
+    assert abs(r1["detail_values"]["GIA_VAT"] - 3575000 * 2) < 1e-6
+    html = mod.render_report_html("cost", rows, {}, options)
+    assert "Màu sắc" in html and "Trắng sứ" in html
+    assert "Nhân công sản xuất" in html and "Nhân công lắp đặt" in html
+    assert "Overhead vận chuyển" in html and "Thuế VAT" in html and "Giá bán có VAT" in html
+    assert "VL_NHOM" not in html and "NC_SX" not in html and "GIA_VAT" not in html
+
+    # Không có snapshot (dữ liệu cũ) vẫn đủ cột động, nhãn đọc được.
+    default = mod.build_cost_report(_sample_rows(), {})
+    keys_default = [c["code"] for c in default["detail_columns"]]
+    assert keys_default[:4] == ["VL_NHOM", "VL_KINH", "VL_PK", "VL_VTP"]
+    assert "GIA_BAN" in keys_default and "PROFIT" in keys_default
+    for col in default["detail_columns"]:
+        assert col["label"] and col["label"] != col["code"] and "_" not in col["label"]
+    print("ok - phân tích chi phí: đầy đủ nhóm cost template động + cột Màu sắc")
+
+
+def test_print_format_registration_and_upsert():
+    """6 Print Format Quotation: đăng ký tự động + upsert idempotent."""
+    hooks_path = os.path.join(_REPO_ROOT, "alumglass", "hooks.py")
+    hooks_src = open(hooks_path, encoding="utf-8").read()
+    assert hooks_src.count("create_bao_gia_print_format()") >= 2, \
+        "after_install + after_migrate đều phải gọi create_bao_gia_print_format()"
+    pf_path = os.path.join(_REPO_ROOT, "alumglass", "setup", "print_format.py")
+    pf_src = open(pf_path, encoding="utf-8").read()
+    assert 'PRINT_FORMAT_NAME = "Báo giá AlumGlass"' in pf_src
+    assert "create_pricing_report_print_formats()" in pf_src
+
+    # Thử upsert trên frappe giả: đủ 6 format, đều thuộc Quotation, lần 2 bỏ qua.
+    created = {}
+
+    class FakeDoc(dict):
+        def get(self, key, default=None):
+            return dict.get(self, key, default)
+
+        def set(self, key, value):
+            self[key] = value
+
+        def insert(self, ignore_permissions=False):
+            created[self["name"]] = self
+
+        def save(self, ignore_permissions=False):
+            created[self["name"]] = self
+
+    frappe_stub = types.ModuleType("frappe")
+    frappe_stub.db = types.SimpleNamespace(
+        exists=lambda dt, name: name in created,
+        commit=lambda: None,
+    )
+    frappe_stub.get_app_path = lambda app, path: os.path.join(_REPO_ROOT, "alumglass", path)
+    frappe_stub.get_doc = lambda *args, **kwargs: (
+        created.get(args[1]) if args and args[0] == "Print Format" else FakeDoc(args[0])
+    )
+    frappe_stub.logger = lambda name: types.SimpleNamespace(info=lambda *a, **k: None, warning=lambda *a, **k: None)
+    saved = sys.modules.get("frappe")
+    sys.modules["frappe"] = frappe_stub
+    try:
+        spec = importlib.util.spec_from_file_location("alumglass_pf_setup_under_test", _SETUP_PATH)
+        setup_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(setup_mod)
+        assert setup_mod.ensure_quotation_print_format(
+            "Báo giá AlumGlass", "templates/print_formats/bao_gia.html", "Mô tả"
+        ) is True
+        assert setup_mod.create_pricing_report_print_formats() is True
+        assert len(created) == 6
+        for name, doc in created.items():
+            assert doc.get("doc_type") == "Quotation", name
+            assert doc.get("custom_format") == 1, name
+            assert doc.get("print_format_type") == "Jinja", name
+            assert doc.get("html"), name
+        # Lần 2: nội dung khớp ⇒ không tạo/cập nhật lại.
+        assert setup_mod.ensure_quotation_print_format(
+            "Báo giá AlumGlass", "templates/print_formats/bao_gia.html", "Mô tả"
+        ) is False
+        assert setup_mod.create_pricing_report_print_formats() is False
+    finally:
+        if saved is None:
+            sys.modules.pop("frappe", None)
+        else:
+            sys.modules["frappe"] = saved
+    print("ok - 6 Print Format Quotation đăng ký sau cài/migrate, upsert idempotent")
+
+
 def test_templates_and_setup():
     expected = {
         "bao_gia.html": "render_quotation_print_html",
@@ -513,6 +740,214 @@ def test_templates_and_setup():
     print("ok - 6 template Print Format + module setup 5 báo cáo")
 
 
+def test_report_alignment_text_left_numbers_right():
+    """Mọi báo cáo/bản in: chữ căn trái, số–tiền–ngày căn phải (mặc định bảng trái)."""
+    mod = _load_reports_module()
+    rows = _sample_rows()
+    rows[0]["result"]["lines"][0]["cut_angle"] = "45°"
+    options = {"bucket_labels": BUCKET_LABELS, "color_names": COLOR_NAMES}
+    css = mod._REPORT_CSS
+    assert "text-align:left;vertical-align:top" in css
+    assert "table.rpt-table td.num,.al-rpt table.rpt-table th.num{text-align:right" in css
+    for rtype in ("materials", "cost", "aluminum", "glass", "hardware", "print"):
+        html = mod.render_report_html(rtype, rows, {"currency": "VND"}, options)
+        table = html.split('<table class="rpt-table"', 1)[1].split("</table>", 1)[0]
+        thead = table.split("<thead>", 1)[1].split("</thead>", 1)[0]
+        tbody = table.split("<tbody>", 1)[1]
+        assert not re.search(r"<th(?![^>]*\bclass=)", thead), \
+            "%s còn cột tiêu đề chưa đánh dấu căn lề" % rtype
+        assert not re.search(r"<td(?![^>]*\bclass=)", tbody), \
+            "%s còn ô dữ liệu chưa đánh dấu căn lề" % rtype
+        assert 'class="num"' in tbody, "%s thiếu ô số căn phải" % rtype
+
+    print_html = mod.render_report_html("print", rows, {"currency": "VND"}, options)
+    assert '<th class="left">Mã SP KH</th>' in print_html
+    assert '<th class="left">Mã SP</th>' in print_html
+    assert '<th class="left">Diễn giải</th>' in print_html
+    assert '<th class="left">ĐVT</th>' in print_html
+    assert '<th class="num">Rộng (mm)</th>' in print_html and '<th class="num">Cao (mm)</th>' in print_html
+    assert '<th class="num">SL</th>' in print_html and '<th class="num">Đơn giá</th>' in print_html
+    assert '<th class="num">Thành tiền</th>' in print_html
+
+    alu_html = mod.render_report_html("aluminum", rows, {}, options)
+    assert '<th class="left">Góc cắt</th>' in alu_html
+    assert '<td class="left">45°</td>' in alu_html
+
+    glass_html = mod.render_report_html("glass", rows, {"currency": "VND"}, options)
+    for label in ("Mã SP", "Mã KH", "Mã vật tư", "Màu kính", "Nơi cấp", "Vị trí lắp"):
+        assert '<th class="left">%s</th>' % label in glass_html, label
+    assert '<td class="left">KINH-01</td>' in glass_html
+    assert '<td class="left">Trong</td>' in glass_html
+    assert '<td class="left">Kính A</td>' in glass_html
+    assert '<th class="num">Rộng (mm)</th>' in glass_html
+    assert '<th class="num">Diện tích (m²)</th>' in glass_html
+
+    hw_html = mod.render_report_html("hardware", rows, {"currency": "VND"}, options)
+    for label in ("Mã vật tư", "Tên vật tư", "Nhóm", "ĐVT", "Nơi cấp", "Sử dụng cho SP"):
+        assert '<th class="left">%s</th>' % label in hw_html, label
+    assert '<td class="left">PK-01</td>' in hw_html
+    assert '<td class="left">bộ</td>' in hw_html
+    assert '<td class="left">Draho</td>' in hw_html
+    assert '<th class="num">Tổng SL</th>' in hw_html and '<th class="num">Thành tiền</th>' in hw_html
+    print("ok - căn lề: mặc định chữ trái, số–tiền–ngày phải ở mọi báo cáo/bản in")
+
+
+def test_full_description_glass_accessory_shared():
+    """Diễn giải đầy đủ tên + mô tả + Kính + Phụ kiện + Thông số, dùng chung báo cáo/Excel."""
+    mod = _load_reports_module()
+    result = {
+        "lines": [{
+            "item_code": "KINH-01", "item_name": "Kính cường lực 10mm",
+            "cost_bucket": "VL_KINH", "is_glass_row": 1,
+            "glass_master": "GM-01", "glass_master_name": "Kính cường lực 10mm",
+            "qty": 1, "total_qty": 2.16, "unit": "m²", "unit_price": 500000,
+            "line_total": 1080000, "color": "CLEAR",
+        }],
+        "cost_template": {"GIA_BAN": 3250000},
+    }
+    row = {
+        "item_code": "SP-01", "product_code": "SP-01", "item_name": "Cửa đi 2 cánh",
+        "description": "Cửa đi 2 cánh mở trong",
+        "params_text": "Rộng: 1200 · Cao: 2400",
+        "qty": 1, "uom": "Bộ", "price_before_vat": 3250000, "unit_price": 3250000,
+        "amount": 3250000, "calc_status": "priced", "al_bom": "BOM-CUA",
+        "al_bom_vars": json.dumps({"_accessory_set": "ACC-DRAHO", "aluminum_color": "WHITE"}),
+        "result": result,
+    }
+
+    def fake_get_all(doctype, filters=None, fields=None, limit_page_length=0, **kw):
+        wanted = (filters or {}).get("name", ["in", []])
+        names = wanted[1] if isinstance(wanted, list) and len(wanted) > 1 else []
+        if doctype == "AL Accessory Set":
+            if "ACC-DRAHO" in names:
+                return [{"name": "ACC-DRAHO", "set_code": "ACC-DRAHO", "set_name": "Bộ phụ kiện Draho"}]
+        if doctype == "AL Glass Master":
+            if "GM-01" in names:
+                return [{"name": "GM-01", "glass_name": "Kính cường lực 10mm", "item_code": "KINH-01"}]
+        return []
+
+    saved_get_all = getattr(mod.frappe, "get_all", None)
+    try:
+        mod.frappe.get_all = fake_get_all
+        enriched = mod.enrich_rows_display([row])
+        assert enriched[0]["glass_summary"] == "Kính cường lực 10mm", enriched[0]
+        assert enriched[0]["accessory_set"] == "Bộ phụ kiện Draho", enriched[0]
+        html = mod.render_report_html("print", enriched, {"currency": "VND"}, {})
+        assert "Kính: Kính cường lực 10mm" in html
+        assert "Phụ kiện: Bộ phụ kiện Draho" in html
+        assert "Thông số: Rộng: 1200" in html
+        assert "ACC-DRAHO" not in html and "GM-01" not in html
+        desc_idx = html.index("Cửa đi 2 cánh mở trong")
+        glass_idx = html.index("Kính: Kính cường lực 10mm")
+        acc_idx = html.index("Phụ kiện: Bộ phụ kiện Draho")
+        param_idx = html.index("Thông số: Rộng: 1200")
+        assert desc_idx < glass_idx < acc_idx < param_idx
+
+        # Excel dùng cùng hàm ghép diễn giải.
+        full = mod.compose_row_description(enriched[0])
+        assert "Kính: Kính cường lực 10mm" in full, full
+        assert "Phụ kiện: Bộ phụ kiện Draho" in full, full
+        assert "Thông số: Rộng: 1200" in full, full
+
+        # Mã kính trong vars tra được tên từ AL Glass Master (không phơi mã).
+        only_vars = {
+            "item_code": "SP-02", "item_name": "Vách kính",
+            "al_bom_vars": json.dumps({"glass_master_map": {"o_kinh": "GM-01"}}),
+            "result": {"lines": []},
+        }
+        enriched2 = mod.enrich_rows_display([only_vars])
+        assert enriched2[0]["glass_summary"] == "Kính cường lực 10mm", enriched2[0]
+    finally:
+        if saved_get_all is None:
+            del mod.frappe.get_all
+        else:
+            mod.frappe.get_all = saved_get_all
+
+    # Thiếu dữ liệu ⇒ không chèn nhãn rỗng/rác.
+    plain = {
+        "item_code": "SP-09", "item_name": "Cửa đơn", "description": "Cửa đơn",
+        "qty": 1, "price_before_vat": 10, "amount": 10, "calc_status": "priced",
+        "al_bom_vars": "{}", "result": {},
+    }
+    norm = mod.normalize_row(plain, 0)
+    assert norm["description"] == "Cửa đơn", norm["description"]
+    assert "Kính:" not in norm["description"] and "Phụ kiện:" not in norm["description"]
+    assert "Thông số:" not in norm["description"]
+
+    # Mô tả đã lưu sẵn Kính/Phụ kiện/Thông số ⇒ không lặp lại.
+    saved_row = dict(
+        row,
+        description=(
+            "<p>Cửa đi 2 cánh mở trong<br>Kính: Kính cường lực 10mm<br>"
+            "Phụ kiện: Bộ phụ kiện Draho</p>"
+            "<p><strong>Thông số:</strong> Rộng: 1200 · Cao: 2400</p>"
+        ),
+        params_text="",
+        accessory_set="Bộ phụ kiện Draho",
+    )
+    norm2 = mod.normalize_row(saved_row, 0)
+    assert norm2["description"].count("Kính: Kính cường lực 10mm") == 1, norm2["description"]
+    assert norm2["description"].count("Phụ kiện: Bộ phụ kiện Draho") == 1, norm2["description"]
+    assert norm2["description"].count("Thông số:") == 1, norm2["description"]
+    print("ok - diễn giải đầy đủ: tên + mô tả + Kính + Phụ kiện + Thông số, không lặp rác")
+
+
+def test_quotation_saved_report_full_description():
+    """Bản in từ Quotation đã lưu (chỉ có description + result/vars) vẫn ra đủ Kính/Phụ kiện."""
+    mod = _load_reports_module()
+    result = {
+        "lines": [{
+            "item_code": "KINH-01", "item_name": "Kính cường lực 10mm",
+            "cost_bucket": "VL_KINH", "is_glass_row": 1,
+            "glass_master": "GM-01", "glass_master_name": "Kính cường lực 10mm",
+            "qty": 1, "total_qty": 2.16, "unit": "m²", "unit_price": 500000,
+            "line_total": 1080000,
+        }],
+        "cost_template": {"GIA_BAN": 3250000},
+    }
+    item = {
+        "item_code": "SP-01", "item_name": "Cửa đi 2 cánh",
+        "qty": 1, "uom": "Bộ", "rate": 3250000, "amount": 3250000,
+        "description": "<p>Cửa đi 2 cánh mở trong</p><p><strong>Thông số:</strong> Rộng: 1200</p>",
+        "al_bom": "BOM-CUA", "al_bom_version": "V1",
+        "al_bom_vars": json.dumps({"_accessory_set": "ACC-DRAHO"}),
+        "al_bom_result": json.dumps(result),
+    }
+    doc = {
+        "name": "QTN-2026-0001", "customer_name": "Công ty A", "currency": "VND",
+        "transaction_date": "2026-12-15", "total": 3250000,
+        "total_taxes_and_charges": 0, "grand_total": 3250000, "items": [item],
+    }
+
+    def fake_get_all(doctype, filters=None, fields=None, limit_page_length=0, **kw):
+        wanted = (filters or {}).get("name", ["in", []])
+        names = wanted[1] if isinstance(wanted, list) and len(wanted) > 1 else []
+        if doctype == "AL Accessory Set" and "ACC-DRAHO" in names:
+            return [{"name": "ACC-DRAHO", "set_code": "ACC-DRAHO", "set_name": "Bộ phụ kiện Draho"}]
+        return []
+
+    saved_doc = getattr(mod.frappe, "get_doc", None)
+    saved_all = getattr(mod.frappe, "get_all", None)
+    try:
+        mod.frappe.get_doc = lambda doctype, name: doc
+        mod.frappe.get_all = fake_get_all
+        html = mod._render_quotation_report("QTN-2026-0001", "print")
+        assert "Kính: Kính cường lực 10mm" in html, html
+        assert "Phụ kiện: Bộ phụ kiện Draho" in html, html
+        assert "Thông số: Rộng: 1200" in html, html
+        assert "ACC-DRAHO" not in html and "GM-01" not in html
+    finally:
+        if saved_doc is None:
+            del mod.frappe.get_doc
+        else:
+            mod.frappe.get_doc = saved_doc
+        if saved_all is None:
+            del mod.frappe.get_all
+        else:
+            mod.frappe.get_all = saved_all
+    print("ok - bản in từ Quotation đã lưu dựng lại đủ Kính/Phụ kiện từ result/vars")
+
+
 def main():
     tests = [
         test_materials_report,
@@ -526,6 +961,14 @@ def main():
         test_quotation_empty_report_messages,
         test_enum_labels_install_terms_photos,
         test_saved_row_normalization,
+        test_customer_print_width_height_full_description,
+        test_materials_aggregate_by_code_and_length,
+        test_aluminum_cut_angle,
+        test_cost_report_detail_structure_and_color,
+        test_report_alignment_text_left_numbers_right,
+        test_full_description_glass_accessory_shared,
+        test_quotation_saved_report_full_description,
+        test_print_format_registration_and_upsert,
         test_templates_and_setup,
     ]
     for fn in tests:

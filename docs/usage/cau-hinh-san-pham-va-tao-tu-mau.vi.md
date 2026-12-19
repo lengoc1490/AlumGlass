@@ -12,16 +12,25 @@
 
 Mở **AL BOM** của sản phẩm → nút **"Cấu hình sản phẩm"** (mở trang `al-product-config`).
 
-Trang gom 6 khối, **chỉ đọc**:
+Trang gom các khối cấu hình, **chỉ đọc**. Từ đợt 2026-12-19, danh sách khối,
+nhãn trường, kiểu dữ liệu, tên bản ghi dễ đọc, dòng vật tư và biến của BOM đều
+được máy chủ sinh **động từ metadata** `AL BOM` và DocType đích (không viết cứng
+trong mã/JS):
 
-| Khối | Cho biết |
-|---|---|
-| Sản phẩm | mã, tên, số dòng vật tư, trạng thái version hiện tại (BOM đã gồm cả bộ dòng vật tư nên không có thẻ «Bộ BOM» riêng) |
-| Bộ phụ kiện | bộ phụ kiện đi kèm |
-| Bộ biến | bộ biến người dùng nhập |
-| Mẫu tính giá | mẫu tính giá đang gắn |
-| Hồ sơ biến | hồ sơ quyết định biến nào hiện trong gợi ý |
-| Quy tắc đang dùng | các `AL Rule` mà cấu hình này dùng |
+- **Sản phẩm**: các trường hiển thị của `AL BOM` (kèm tên cho trường Link) và
+  các bảng con như Dòng vật tư (nhãn cột từ meta), trạng thái version hiện tại
+  (BOM đã gồm cả bộ dòng vật tư nên không có thẻ «Bộ BOM» riêng).
+- **Các khối cấu hình**: mọi field Link trong khối cấu hình của `AL BOM` trỏ tới
+  DocType cấu hình có bảng con và `is_active` (hiện tại gồm **Bộ phụ kiện**,
+  **Bộ biến**, **Mẫu tính giá**, **Hồ sơ biến**); thêm/bớt field cấu hình trong
+  `AL BOM` thì trang tự có/không có khối tương ứng.
+- **Bộ biến**: liệt kê đầy đủ biến của bộ (nhãn, kiểu, giá trị mặc định/ghi đè
+  theo hệ nhôm, bắt buộc…), đọc từ `AL Variable Set` + `AL Variable Library`.
+- **Quy tắc đang dùng**: các `AL Rule` mà cấu hình này dùng (phát hiện từ field
+  Link tới quy tắc trong các bảng con của `AL BOM`).
+
+Trường Link hiện **tên người đọc được** (rê chuột thấy tên/mã, bấm mở đúng bản
+ghi); thiếu tên mới hiện mã.
 
 Mỗi khối có **ba trạng thái khác nhau**:
 

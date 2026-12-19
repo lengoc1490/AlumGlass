@@ -110,6 +110,227 @@ alumglass.FormulaContext = {
     },
 };
 
+// ── 1b. Resolver liên kết biến → bản ghi (dùng chung FormulaLinks) ──────
+// Tất cả cơ chế tokenizer/tooltip/link nằm ở formula_builder
+// (`formula_builder_links.js`). AlumGlass chỉ khai BẢNG DỮ LIỆU: `source_kind`
+// (do Variable Catalog / adapter trả) → doctype của bản ghi đích. KHÔNG liệt
+// kê tên biến nào ở đây.
+//
+// Biến không có bản ghi đích (vd vài loại binding / biến không khớp bảng)
+// ⇒ trả null ⇒ FormulaLinks không hiện link, tooltip vẫn giữ.
+alumglass.FormulaLinks = {
+    // Tên doctype theo `source_kind` của danh mục biến. Một số khóa là
+    // `source_type` của đường dự phòng (legacy) — chấp nhận cả hai.
+    _SOURCE_KIND_DOCTYPES: {
+        cost_bucket: "AL Cost Bucket",
+        variable_library_system: "AL Variable Library",
+        variable_library_user: "AL Variable Library",
+        variable_library: "AL Variable Library",
+        row_literal: "AL Variable Library",
+        common_var: "AL Variable Library",
+        formula_global: "Formula Global Variable",
+        formula_global_var: "Formula Global Variable",
+        global_variable: "Formula Global Variable",
+        variable_set: "AL Variable Set",
+    },
+
+    _stripDollar: function (name) {
+        var text = String(name || "").trim();
+        return text.charAt(0) === "$" ? text.slice(1) : text;
+    },
+
+    // Nhãn/mô tả dự phòng khi item không có tên người đọc — ⛔ không dùng
+    // tên DocType hay mã bản ghi thô làm chữ hiển thị trên giao diện.
+    _KIND_LABELS: {
+        cost_bucket: "Nhóm chi phí",
+        variable_library_system: "Biến thư viện",
+        variable_library_user: "Biến thư viện",
+        variable_library: "Biến thư viện",
+        row_literal: "Biến theo dòng",
+        common_var: "Thông số nhập",
+        formula_global: "Hằng số toàn cục",
+        formula_global_var: "Hằng số toàn cục",
+        global_variable: "Hằng số toàn cục",
+        variable_set: "Bộ biến",
+        cost_template_line: "Dòng trong mẫu tính giá",
+        doctype_field: "Trường dữ liệu",
+    },
+
+    /**
+     * Lấy tên người đọc từ `item.label`. Adapter sinh nhãn dạng
+     * "MÃ — Tên hiển thị" (vd "TONG_VL — Tổng vật liệu") ⇒ bỏ phần mã kỹ
+     * thuật ở đầu, giữ phần tên. Nhãn trùng mã hoặc rỗng ⇒ dùng fallback.
+     */
+    _readableLabel: function (item, ref, fallback) {
+        var raw = String((item && item.label) || "").trim();
+        var name = String((item && item.name) || "").trim();
+        var codes = [String(ref || "").trim(), name, this._stripDollar(name)];
+        if (raw) {
+            var match = raw.match(/^(.+?)\s+[—–-]\s+(.+)$/);
+            if (match) {
+                var head = match[1].trim();
+                var tail = match[2].trim();
+                if (tail && (!head || codes.indexOf(head) !== -1)) return tail;
+            }
+            if (codes.indexOf(raw) === -1) return raw;
+        }
+        return fallback || "bản ghi";
+    },
+
+    /** Mô tả người đọc theo loại nguồn — không phơi fieldname/DocType thô. */
+    _readableDescription: function (kind, item) {
+        var desc = String((item && item.description) || "").trim();
+        if (kind === "cost_bucket") {
+            return "Nhóm chi phí · giá trị tính tự động khi chạy";
+        }
+        if (kind === "variable_library_system"
+                || kind === "variable_library_user"
+                || kind === "variable_library") {
+            return desc || "Biến dùng trong công thức";
+        }
+        if (kind === "row_literal") {
+            return desc || "Giá trị riêng của từng dòng vật tư";
+        }
+        if (kind === "common_var") {
+            return (desc && desc.indexOf("BOM input variable") === -1)
+                ? desc : "Thông số người dùng nhập khi tính giá";
+        }
+        if (kind === "formula_global" || kind === "formula_global_var"
+                || kind === "global_variable") {
+            return (desc && desc !== "Formula Builder Global Variable")
+                ? desc : "Hằng số dùng chung";
+        }
+        if (kind === "variable_set") {
+            return "Biến trong bộ tham số";
+        }
+        return desc;
+    },
+
+    /** Tìm metadata field của doctype (cha hoặc bảng con của ctx). */
+    _findFieldMeta: function (ctx, fieldname) {
+        if (!fieldname || typeof frappe === "undefined"
+                || typeof frappe.get_meta !== "function") return null;
+        var dt = (ctx && (ctx.current_doctype || ctx.doctype)) || "";
+        var tryMeta = function (doctype) {
+            if (!doctype) return null;
+            try {
+                var meta = frappe.get_meta(doctype);
+                if (!meta || !Array.isArray(meta.fields)) return null;
+                return meta.fields.find(function (f) {
+                    return f && f.fieldname === fieldname;
+                }) || null;
+            } catch (e) {
+                return null;
+            }
+        };
+        var df = tryMeta(dt);
+        if (df) return df;
+        // Dòng bảng con: field nằm trong doctype của bảng con đang sửa.
+        if (ctx && ctx.child_table) {
+            try {
+                var parentMeta = frappe.get_meta(dt);
+                var tableField = parentMeta && parentMeta.fields
+                    ? parentMeta.fields.find(function (f) {
+                        return f && f.fieldname === ctx.child_table;
+                    })
+                    : null;
+                if (tableField && tableField.options) {
+                    return tryMeta(tableField.options);
+                }
+            } catch (e) { /* bỏ qua */ }
+        }
+        return null;
+    },
+
+    /**
+     * `fn(item, ctx) → {doctype, name} | null` cho FormulaLinks.registerResolver.
+     * HÀM THUẦN với dữ liệu (chỉ đọc `frappe.get_meta` cho ca field Link).
+     */
+    buildTarget: function (item, ctx) {
+        if (!item) return null;
+        // Server đã trả `link` thì để FormulaLinks xử lý (ưu tiên cao hơn).
+        if (item.link && item.link.doctype && item.link.name) return null;
+
+        var kind = String(item.source_kind || item.source_type || "").trim();
+        var ref = String(item.source_ref || "").trim();
+        if (!ref) ref = alumglass.FormulaLinks._stripDollar(item.name);
+        if (!ref) return null;
+
+        // Field của chứng từ: chỉ là link khi bản thân field kiểu Link và ĐÃ
+        // có giá trị trỏ bản ghi; ngược lại không hiện link.
+        if (kind === "doctype_field") {
+            var fieldname = String(item.source_ref || item.name || "").trim();
+            var df = alumglass.FormulaLinks._findFieldMeta(ctx, fieldname);
+            var value = item.value;
+            if (!df || df.fieldtype !== "Link" || !df.options) return null;
+            if (value === null || value === undefined || value === ""
+                    || value === "—") return null;
+            var fieldLabel = String(item.label || "").trim();
+            if (!fieldLabel || fieldLabel === fieldname) {
+                fieldLabel = String(df.label || "").trim();
+            }
+            return {
+                doctype: df.options,
+                name: String(value),
+                label: fieldLabel || "Trường dữ liệu",
+                description: "Trường dữ liệu của sản phẩm",
+            };
+        }
+
+        // Dòng Cost Template: liên kết về chứng từ AL Cost Template đang mở
+        // (dòng con không có form riêng). Chỉ khi biết đúng bản ghi đã lưu.
+        if (kind === "cost_template_line") {
+            var curDt = (ctx && (ctx.current_doctype || ctx.doctype)) || "";
+            var curName = (ctx && (ctx.current_docname || ctx.docname)) || "";
+            if (curDt === "AL Cost Template" && curName) {
+                return {
+                    doctype: "AL Cost Template",
+                    name: curName,
+                    label: alumglass.FormulaLinks._readableLabel(
+                        item, ref, "Dòng trong mẫu tính giá"),
+                    description: "Dòng trong mẫu tính giá",
+                };
+            }
+            return null;
+        }
+
+        var doctype = alumglass.FormulaLinks._SOURCE_KIND_DOCTYPES[kind];
+        if (!doctype) return null;
+        var fallbackLabel = alumglass.FormulaLinks._KIND_LABELS[kind] || "bản ghi";
+        return {
+            doctype: doctype,
+            name: ref,
+            label: alumglass.FormulaLinks._readableLabel(item, ref, fallbackLabel),
+            description: alumglass.FormulaLinks._readableDescription(kind, item),
+        };
+    },
+
+    /** Đăng ký resolver vào FormulaLinks của formula_builder (1 lần/khóa id). */
+    register: function () {
+        var FB = window.formula_builder;
+        var FL = FB && FB.formula && FB.formula.FormulaLinks;
+        if (!FL || typeof FL.registerResolver !== "function") return false;
+        FL.registerResolver(alumglass.FormulaLinks.buildTarget, { id: "alumglass" });
+        return true;
+    },
+};
+
+(function _registerFormulaLinkResolver() {
+    if (alumglass.FormulaLinks.register()) return;
+    var tries = 0, maxTries = 50;
+    var poll = setInterval(function () {
+        tries++;
+        if (alumglass.FormulaLinks.register() || tries >= maxTries) {
+            clearInterval(poll);
+            if (tries >= maxTries) {
+                console.warn("[AlumGlass] Không đăng ký được FormulaLinks resolver — "
+                    + "bấm biến trong công thức sẽ không mở bản ghi.");
+            }
+        }
+    }, 100);
+    if (poll && typeof poll.unref === "function") poll.unref();
+})();
+
 // ── 2. Monkey-patch _ContextBuilder.build ──────────────────────────────
 // Inject biến từ FormulaContext cache vào liveCtx (data-driven, 0 hardcode)
 // ────────────────────────────────────────────────────────────────────────
@@ -176,6 +397,15 @@ alumglass.FormulaContext = {
                             source: v.source || "local",
                             source_type: v.source_type || "alumglass",
                             doctype: tooltipInfo,
+                            // Metadata nguồn + liên kết — ContextBuilder giữ
+                            // tiếp để FormulaLinks (formula_builder) giải
+                            // được bản ghi đích khi bấm vào biến.
+                            source_kind: v.source_kind || "",
+                            source_ref: v.source_ref || "",
+                            link: v.link || v.link_target || null,
+                            provenance: v.provenance || "",
+                            value_source: v.value_source || "",
+                            description: v.description || "",
                         });
                     }
                 }

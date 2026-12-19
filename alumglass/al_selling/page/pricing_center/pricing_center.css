@@ -89,10 +89,10 @@
 /* ── Thẻ / khối ────────────────────────────────────────────────── */
 .al-pc-card {
 	background: var(--al-pc-surface);
-	border: 1px solid var(--al-pc-line-2);
-	border-radius: 10px;
-	box-shadow: 0 1px 2px rgba(20, 35, 50, .04);
-	margin: 0 0 14px;
+	border: 1px solid var(--al-pc-line);
+	border-radius: 12px;
+	box-shadow: 0 2px 8px rgba(20, 35, 50, .06);
+	margin: 0 0 16px;
 	overflow: visible;
 }
 .al-pc-card-head {
@@ -207,16 +207,17 @@
 }
 .al-pc-tile {
 	display: flex;
-	gap: 10px;
-	padding: 10px;
-	border: 1px solid var(--al-pc-line);
-	border-radius: 9px;
+	gap: 11px;
+	padding: 11px;
+	border: 1px solid #c3d0da;
+	border-radius: 11px;
 	background: #fff;
 	cursor: pointer;
 	transition: border-color .15s, box-shadow .15s;
 }
-.al-pc-tile:hover { border-color: #9fc3e5; box-shadow: 0 4px 14px rgba(20, 60, 100, .08); }
-.al-pc-tile.is-active { border-color: var(--al-pc-primary); box-shadow: 0 0 0 2px rgba(26, 109, 184, .15); }
+.al-pc-tile:hover { border-color: #7faed8; box-shadow: 0 4px 16px rgba(20, 60, 100, .12); }
+.al-pc-tile.is-active { border-color: var(--al-pc-primary); box-shadow: 0 0 0 2px rgba(26, 109, 184, .2); }
+.al-pc-tile:focus-visible { outline: 2px solid var(--al-pc-primary); outline-offset: 2px; }
 .al-pc-tile-media {
 	position: relative;
 	flex: 0 0 86px;
@@ -357,10 +358,11 @@
 }
 .al-pc-panel {
 	background: #fff;
-	border: 1px solid var(--al-pc-line-2);
-	border-radius: 9px;
+	border: 1px solid #c9d4dc;
+	border-radius: 10px;
 	padding: 12px;
 	min-width: 0;
+	box-shadow: 0 1px 3px rgba(20, 35, 50, .04);
 }
 .al-pc-panel-head {
 	display: flex;
@@ -393,7 +395,7 @@
 }
 .al-pc-tab:hover { color: var(--al-pc-primary-700); }
 .al-pc-tab.is-active { color: var(--al-pc-primary-700); border-bottom-color: var(--al-pc-primary); }
-.al-pc-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--al-pc-line-2); border-radius: 7px; }
+.al-pc-table-wrap { width: 100%; overflow-x: auto; border: 1px solid #c9d4dc; border-radius: 9px; background: #fff; }
 .al-pc-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .al-pc-table th, .al-pc-table td {
 	padding: 7px 8px;
@@ -402,11 +404,13 @@
 	vertical-align: top;
 }
 .al-pc-table th {
-	background: var(--al-pc-surface-2);
+	background: #eef3f7;
 	color: var(--al-pc-ink-2);
-	font-weight: 600;
+	font-weight: 700;
 	white-space: nowrap;
+	border-bottom: 1px solid #c9d4dc;
 }
+.al-pc-table td { border-bottom: 1px solid #e4eaee; }
 .al-pc-table th:first-child, .al-pc-table td:first-child { text-align: left; }
 .al-pc-table th.left, .al-pc-table td.left { text-align: left; }
 .al-pc-table th.num, .al-pc-table td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -603,4 +607,272 @@
 	.al-pc-bottom { align-items: flex-start; }
 	.al-pc-bottom-totals { gap: 10px; }
 	.al-pc-detail-media { flex-basis: 100px; width: 100px; }
+}
+
+/* ── Bổ sung 2026-12-19: thẻ sản phẩm, bảng vật tư, danh mục, chi phí ── */
+.al-pc-tile-top { align-items: flex-start; }
+.al-pc-tile-code { flex: 1 1 auto; min-width: 0; }
+.al-pc-tile-x {
+	flex: 0 0 auto;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	background: transparent;
+	color: #8a969f;
+	font-size: 17px;
+	line-height: 1;
+	cursor: pointer;
+}
+.al-pc-tile-x:hover {
+	background: var(--al-pc-red-bg);
+	border-color: #f3c7c3;
+	color: var(--al-pc-red-fg);
+}
+.al-pc-tile-fields {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 4px 8px;
+	margin-top: 7px;
+	padding-top: 7px;
+	border-top: 1px dashed var(--al-pc-line);
+}
+.al-pc-tile-field { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.al-pc-tile-field > span { font-size: 10px; color: var(--al-pc-muted); white-space: nowrap; }
+.al-pc-tile-field > b {
+	font-size: 11.5px;
+	font-weight: 600;
+	color: var(--al-pc-ink-2);
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.al-pc-rec-link {
+	color: var(--al-pc-primary-700);
+	text-decoration: none;
+	font-weight: 600;
+}
+.al-pc-rec-link:hover { text-decoration: underline; }
+.al-pc-tile-top .al-pc-badge { margin-left: auto; }
+.al-pc-tile-desc { margin-bottom: 2px; }
+
+.al-pc-tabbar { gap: 6px; }
+.al-pc-tab { border-radius: 7px 7px 0 0; }
+.al-pc-tab:hover { background: var(--al-pc-primary-50); }
+.al-pc-panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* Biến tham số theo nhóm */
+.al-pc-var-group-title {
+	grid-column: 1 / -1;
+	margin: 6px 0 1px;
+	padding: 4px 8px;
+	border-left: 3px solid var(--al-pc-primary);
+	background: var(--al-pc-primary-50);
+	color: var(--al-pc-primary-700);
+	font-size: 12px;
+	font-weight: 700;
+	border-radius: 0 5px 5px 0;
+}
+
+/* Bảng chi tiết vật tư */
+.al-pc-lines-table { min-width: 1420px; }
+.al-pc-lines-table th, .al-pc-lines-table td { vertical-align: middle; }
+.al-pc-lines-table td { border-right: 1px solid #edf1f4; }
+.al-pc-lines-table td:last-child { border-right: 0; }
+.al-pc-line-input {
+	width: 100%;
+	min-width: 72px;
+	padding: 3px 6px;
+	font-size: 11.5px;
+	border: 1px solid #c9d4dc;
+	border-radius: 5px;
+	background: #fff;
+}
+.al-pc-line-input.num { text-align: right; min-width: 62px; }
+.al-pc-line-input:focus { outline: 0; border-color: var(--al-pc-primary); box-shadow: 0 0 0 2px rgba(26, 109, 184, .14); }
+.al-pc-lines-table input[data-line-edit="supplier_location"],
+.al-pc-lines-table input[data-line-edit="install_position"] { min-width: 96px; }
+
+/* Bảng tổng hợp có ảnh */
+.al-pc-summary-table { min-width: 980px; }
+.al-pc-summary-table td { vertical-align: middle; padding: 8px 8px; }
+.al-pc-card-head { border-bottom-color: var(--al-pc-line); }
+.al-pc-sum-media { width: 56px; text-align: center !important; }
+.al-pc-sum-img {
+	display: block;
+	width: 48px;
+	height: 44px;
+	margin: 0 auto;
+	object-fit: contain;
+	border: 1px solid var(--al-pc-line);
+	border-radius: 6px;
+	background: #fff;
+}
+.al-pc-sum-noimg { display: inline-block; color: #9aa5ad; }
+.al-pc-sum-desc {
+	min-width: 220px;
+	max-width: 460px;
+	white-space: normal;
+	word-break: break-word;
+	line-height: 1.45;
+	font-size: 11.5px;
+}
+.al-pc-summary-table th { white-space: normal; line-height: 1.25; }
+
+/* Danh mục BOM / chọn báo giá */
+.al-pc-catalog-toolbar { display: grid; gap: 10px; margin-bottom: 12px; }
+.al-pc-catalog-search { margin-bottom: 0; }
+.al-pc-catalog-filters {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+	gap: 8px 10px;
+}
+.al-pc-catalog-filter { display: flex; flex-direction: column; gap: 3px; margin: 0; font-size: 11px; color: var(--al-pc-muted); font-weight: 600; }
+.al-pc-catalog-filter select { min-height: 30px; font-size: 12px; }
+.al-pc-catalog-card {
+	position: relative;
+	align-items: flex-start;
+	cursor: pointer;
+	border: 1px solid #c3d0da;
+	border-radius: 10px;
+	transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.al-pc-catalog-card:hover { border-color: #7faed8; box-shadow: 0 3px 10px rgba(20, 60, 100, .08); }
+.al-pc-catalog-card.is-selected { border-color: var(--al-pc-primary); background: var(--al-pc-primary-50); box-shadow: 0 0 0 2px rgba(26, 109, 184, .16); }
+.al-pc-catalog-check { flex: 0 0 auto; padding-top: 2px; cursor: pointer; }
+.al-pc-catalog-check input { width: 16px; height: 16px; cursor: pointer; }
+.al-pc-catalog-media { flex-basis: 70px; width: 70px; height: 70px; }
+.al-pc-catalog-info { flex: 1 1 auto; min-width: 0; }
+.al-pc-catalog-name { white-space: normal; line-height: 1.3; }
+.al-pc-catalog-code { white-space: normal; }
+.al-pc-catalog-desc {
+	font-size: 11px;
+	color: var(--al-pc-muted);
+	margin-top: 3px;
+	line-height: 1.35;
+	display: -webkit-box;
+	-webkit-line-clamp: 3;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	word-break: break-word;
+}
+.al-pc-catalog-meta-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 2px 8px;
+	margin-top: 6px;
+	font-size: 10.5px;
+	color: var(--al-pc-muted);
+}
+.al-pc-catalog-meta-grid > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-pc-catalog-meta-grid i { font-style: normal; color: #7b8790; }
+.al-pc-catalog-meta-grid b { color: var(--al-pc-ink-2); font-weight: 600; }
+.al-pc-catalog-actions { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.al-pc-catalog-addbtn {
+	width: 27px;
+	height: 27px;
+	padding: 0;
+	border: 1px solid #b8cbd9;
+	border-radius: 50%;
+	background: var(--al-pc-primary-50);
+	color: var(--al-pc-primary-700);
+	font-size: 18px;
+	font-weight: 700;
+	line-height: 1;
+	cursor: pointer;
+}
+.al-pc-catalog-addbtn:hover { background: var(--al-pc-primary); border-color: var(--al-pc-primary); color: #fff; }
+.al-pc-catalog-open { color: var(--al-pc-muted); font-size: 14px; text-decoration: none; }
+.al-pc-catalog-open:hover { color: var(--al-pc-primary); }
+.al-pc-catalog-pager {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-top: 12px;
+	padding-top: 10px;
+	border-top: 1px solid var(--al-pc-line);
+	font-size: 11.5px;
+	color: var(--al-pc-muted);
+}
+.al-pc-catalog-selected { margin-right: auto; font-size: 12px; color: var(--al-pc-ink-2); font-weight: 600; }
+
+/* Chọn báo giá đã lưu */
+.al-pc-quote-list { display: grid; gap: 8px; }
+.al-pc-quote-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 10px 12px;
+	border: 1px solid #c3d0da;
+	border-radius: 10px;
+	background: #fff;
+}
+.al-pc-quote-row:hover { border-color: #7faed8; background: #fafcfe; }
+.al-pc-quote-main { min-width: 0; flex: 1 1 360px; }
+.al-pc-quote-name { font-weight: 700; color: var(--al-pc-primary-700); font-size: 13px; }
+.al-pc-quote-sub { font-size: 12px; color: var(--al-pc-ink-2); margin-top: 1px; }
+.al-pc-quote-meta { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-top: 3px; font-size: 11px; color: var(--al-pc-muted); }
+.al-pc-quote-actions { display: flex; gap: 6px; align-items: center; }
+
+/* Định nghĩa BOM */
+.al-pc-bom-head { display: grid; gap: 4px; margin-bottom: 10px; }
+.al-pc-bom-links { font-size: 12px; }
+.al-pc-bom-table { min-width: 900px; }
+.al-pc-bom-table td { vertical-align: top; }
+.al-pc-bom-text { max-width: 340px; white-space: pre-wrap; word-break: break-word; font-size: 11px; line-height: 1.35; }
+.al-pc-draft-banner .al-pc-banner-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Phân tích chi phí đầy đủ */
+.al-pc-analysis-section { border: 1px solid #c9d4dc; border-radius: 10px; padding: 10px 12px; background: #fff; }
+.al-pc-analysis-section h5 { margin: 0 0 8px; font-size: 12.5px; font-weight: 700; color: var(--al-pc-ink); }
+.al-pc-cost-list { display: grid; gap: 4px; }
+.al-pc-cost-row {
+	display: grid;
+	grid-template-columns: 16px minmax(0, 1fr) 130px;
+	gap: 8px;
+	align-items: center;
+	padding: 6px 0;
+	border-bottom: 1px solid var(--al-pc-line-2);
+}
+.al-pc-cost-row:last-child { border-bottom: 0; }
+.al-pc-cost-row.is-strong .al-pc-cost-row-label,
+.al-pc-cost-row.is-strong .al-pc-bar-value { font-weight: 700; color: var(--al-pc-primary-700); }
+.al-pc-cost-sym { font-size: 12px; line-height: 1; }
+.al-pc-cost-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 14px;
+	margin: 0 0 8px;
+	padding: 6px 8px;
+	border: 1px dashed var(--al-pc-line);
+	border-radius: 6px;
+	background: #fafcfe;
+	font-size: 11px;
+	color: var(--al-pc-ink-2);
+}
+.al-pc-cost-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.al-pc-cost-row-main { min-width: 0; }
+.al-pc-cost-row-label { font-size: 12px; font-weight: 600; color: var(--al-pc-ink-2); margin-bottom: 3px; }
+.al-pc-cost-row-formula { font-size: 10.5px; color: var(--al-pc-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin-bottom: 3px; word-break: break-word; }
+.al-pc-cost-code { font-size: 10px; color: var(--al-pc-muted); background: #eef3f7; border-radius: 4px; padding: 1px 4px; }
+.al-pc-sym-0 { color: #1a6db8; } .al-pc-sym-bg-0 { background: #1a6db8; }
+.al-pc-sym-1 { color: #2f9e6e; } .al-pc-sym-bg-1 { background: #2f9e6e; }
+.al-pc-sym-2 { color: #d48a17; } .al-pc-sym-bg-2 { background: #d48a17; }
+.al-pc-sym-3 { color: #7a5bb5; } .al-pc-sym-bg-3 { background: #7a5bb5; }
+.al-pc-sym-4 { color: #16858d; } .al-pc-sym-bg-4 { background: #16858d; }
+.al-pc-sym-5 { color: #c0504d; } .al-pc-sym-bg-5 { background: #c0504d; }
+.al-pc-sym-6 { color: #5b7c99; } .al-pc-sym-bg-6 { background: #5b7c99; }
+.al-pc-sym-7 { color: #8a9a4b; } .al-pc-sym-bg-7 { background: #8a9a4b; }
+.al-pc-costlines { background: #fafcfe; }
+
+@media (max-width: 700px) {
+	.al-pc-tile { flex-direction: row; }
+	.al-pc-catalog-meta-grid { grid-template-columns: 1fr; }
+	.al-pc-cost-row { grid-template-columns: 16px minmax(0, 1fr) 96px; }
 }

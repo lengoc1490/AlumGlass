@@ -15,18 +15,27 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
 ## Luồng dùng chính
 
 1. **Khách hàng & thông tin báo giá**: khách hàng*, người liên hệ, điện thoại,
-   email, ngày báo giá*, thời hạn hiệu lực (tự tính ngày hiệu lực đến), công
-   trình, địa chỉ công trình, bảng giá/loại tiền (theo cấu hình bán hàng), VAT,
-   điều khoản thanh toán, ghi chú. Có thể **Lưu nháp** (trình duyệt) và khôi phục
-   khi mở lại trang.
-2. **Sản phẩm trong báo giá**: bấm **+ Thêm sản phẩm** để chọn BOM từ danh mục;
-   mỗi sản phẩm là một thẻ hiển thị ảnh, mã, mô tả (sửa nhanh), mã KH, kích
-   thước, số lượng, đơn giá, thành tiền, trạng thái và BOM/phiên bản.
+   email, **người lập phiếu** (Link `User`, mặc định người đang đăng nhập),
+   ngày báo giá*, **hiệu lực báo giá đến** (chọn ngày trực tiếp, mặc định lấy
+   theo cấu hình/ngày báo giá), công trình, địa chỉ công trình, **bảng giá**
+   (Link `Price List` bán hàng), **loại tiền** (Link `Currency`), **VAT** (Link
+   `Sales Taxes and Charges Template`, thuế suất đọc từ mẫu), **điều khoản
+   thanh toán** (Link `Payment Terms Template`), ghi chú. Có thể **Lưu nháp**
+   (trình duyệt) và khôi phục khi mở lại trang.
+2. **Sản phẩm trong báo giá**: bấm **+ Thêm sản phẩm** để mở danh mục BOM, tích
+   chọn **nhiều sản phẩm** rồi bấm **Thêm sản phẩm đã chọn** (hoặc nút `+` nhỏ
+   để thêm ngay một sản phẩm); danh mục có bộ lọc động **hãng nhôm**, **hãng
+   phụ kiện**, loại sản phẩm, hệ nhôm và link mở nhanh BOM/sản phẩm. Mỗi sản
+   phẩm là một thẻ tách dòng rõ: ảnh, mã, mô tả (một nhãn, sửa nhanh), mã KH,
+   kích thước, số lượng, đơn giá, thành tiền, BOM, phiên bản BOM, hãng nhôm
+   (đều là link mở bản ghi), trạng thái và nút `×` / **Xoá sản phẩm**.
 3. **Chi tiết sản phẩm**: chọn thẻ sản phẩm để xem/sửa:
    - **Chọn BOM & cấu hình**: BOM, phiên bản BOM, hãng nhôm, hệ nhôm, bộ phụ
-     kiện, mẫu tính giá, ĐVT, mã KH, diễn giải, số lượng.
+     kiện, mẫu tính giá, ĐVT, mã KH, diễn giải, số lượng; nút **Xem BOM** /
+     **Xem định nghĩa BOM** mở bảng đầy đủ cột và công thức của `AL Bom Item`.
    - **Tham số sản phẩm / Biến đầu vào** và **Biến hệ thống** (khôi phục mặc
-     định được).
+     định được). Biến tự nạp giá trị mặc định theo cấu hình BOM/hệ nhôm/lựa
+     chọn phụ kiện và tự tính lại khi đủ đầu vào.
    - **Kính theo vị trí**, **Màu sắc theo nhóm**, **Biến mở rộng**.
    - **Tính lại** (preview BOM, không ghi DB) hoặc **Chọn tham số & tính giá**
      (hộp thoại dùng chung `alumglass.quotation.ItemParamDialog` ở chế độ
@@ -37,12 +46,83 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
      cho tạo báo giá tới khi bấm **Tính lại**.
 4. **Tổng hợp báo giá** + thanh tổng cuối trang: chỉ cộng sản phẩm đã tính giá;
    VAT tính trên tổng tiền hàng; dòng chưa tính / cần kiểm tra / cần tính lại
-   được nêu riêng.
+   được nêu riêng. Bảng tổng hợp có đủ cột Ảnh, Mã SP KH, Mã SP, Diễn giải đầy
+   đủ (tên sản phẩm + kính/phụ kiện/thông số), Rộng, Cao, SL, ĐVT, Đơn giá chưa
+   VAT, Thành tiền chưa VAT, Trạng thái.
 5. **Tạo báo giá**: tạo **Quotation nháp** qua
    `alumglass.api.pricing_center.create_quotation_from_rows` (gửi kèm liên hệ,
-   công trình, địa chỉ, điều khoản, bảng giá, loại tiền, mô tả, mã SP khách,
-   ảnh từng dòng). Ứng dụng **không tự Submit/Gửi duyệt** — nháp để người dùng
-   kiểm tra rồi trình theo quy trình Quotation.
+   công trình, địa chỉ, người lập phiếu, điều khoản thanh toán, mẫu VAT, bảng
+   giá, loại tiền, mô tả, mã SP khách, ảnh từng dòng). Ứng dụng **không tự
+   Submit/Gửi duyệt** — nháp để người dùng kiểm tra rồi trình theo quy trình
+   Quotation.
+6. **Tải lại báo giá đã tạo**: nút **Tải báo giá** mở danh sách Quotation đã có
+   dòng sản phẩm AlumGlass; chọn **Tải vào trang** để nạp lại thông tin đầu báo
+   giá + từng dòng kèm kết quả tính giá đã lưu, hiển thị đúng chi tiết như lúc
+   tính giá (không bắt tính lại). Có thể sửa rồi **Tạo báo giá mới** hoặc mở
+   phiếu gốc.
+7. **Xuất Excel toàn bộ báo giá**: nút **Xuất Excel** tải tệp `.xlsx` nhiều
+   sheet (Tổng hợp báo giá, Chi tiết vật tư, Cấu trúc chi phí, Tổng hợp nhóm
+   chi phí).
+
+## Cập nhật đợt 2026-12-19 (trang Tính giá & báo cáo)
+
+- **Thông tin báo giá linh hoạt**: người lập phiếu mặc định là người đang đăng
+  nhập (lưu vào field Link `User` sẵn có trên Quotation; nếu Quotation chưa có
+  field này thì ghi chú + `owner` để tải lại vẫn biết người lập). Bảng giá mặc
+  định theo cấu hình bán hàng nhưng chọn được; chọn bảng giá tự gợi ý loại tiền
+  nếu người dùng chưa sửa tay. VAT lấy danh sách `Sales Taxes and Charges
+  Template` đang bật của công ty và đọc thuế suất từ mẫu (không còn danh sách
+  cứng). Điều khoản thanh toán chọn từ `Payment Terms Template`. Hiệu lực báo
+  giá chọn ngày trực tiếp, mặc định theo cấu hình/ngày báo giá.
+- **Danh mục thêm sản phẩm**: tích chọn nhiều sản phẩm rồi thêm một lần; nút
+  `+` nhỏ ở góc thẻ để thêm ngay; bộ lọc dựng động từ dữ liệu thật gồm **hãng
+  nhôm**, **hãng phụ kiện**, loại sản phẩm, hệ nhôm; thẻ hiện đầy đủ tên, mã,
+  mô tả, ảnh, hãng nhôm/phụ kiện, hệ nhôm, BOM, phiên bản, ĐVT và link mở nhanh
+  BOM/sản phẩm.
+- **Thẻ sản phẩm trong báo giá**: tách từng dòng thông tin (mô tả chỉ một nhãn,
+  mã KH, kích thước, số lượng, đơn giá, thành tiền, BOM, phiên bản BOM, hãng
+  nhôm); BOM/phiên bản/hãng nhôm là link mở bản ghi; có nút `×` và **Xoá sản
+  phẩm**; chữ không tràn khỏi thẻ.
+- **Xem chi tiết BOM**: nút **Xem BOM** / **Xem định nghĩa BOM** gọi
+  `get_bom_detail`, dựng cột động từ metadata `AL Bom Item` (mọi trường có dữ
+  liệu, kèm công thức và link bản ghi), đọc theo phiên bản/snapshot đã chọn.
+- **Biến tự nạp và tự tính**: giá trị mặc định của biến lấy theo cấu hình BOM /
+  hệ nhôm / lựa chọn phụ kiện; ô Select ghi đúng lựa chọn đang hiển thị; đủ
+  đầu vào thì tự tính lại (kể cả khi người dùng không nhập lại các tham số đã
+  có giá trị).
+- **Chi tiết vật tư**: cột Nhóm, Mã vật tư căn trái như Tên vật tư; tách kích
+  thước **Rộng / Cao / Dày** (kèm Dài cho nhôm); có SL, Tổng SL, ĐVT, Trọng
+  lượng, KL, Màu sắc, Nơi cấp, Vị trí lắp đặt, Ghi chú, Đơn giá, Thành tiền.
+  Sửa được SL, màu sắc, nơi cấp, vị trí lắp đặt, ghi chú; các cột tính từ BOM
+  (kích thước, KL, đơn giá, thành tiền) được khóa. KL nhôm = dài × tổng SL /
+  1000 × trọng lượng; KL kính = rộng × cao / 1.000.000 × tổng SL.
+- **Cấu trúc chi phí**: bảng gồm STT, Mã khoản mục, Khoản mục, Công thức, Giá
+  trị / bộ.
+- **Phân tích chi phí**: hiển thị đủ cấu trúc chi phí theo mẫu tính giá (mã,
+  nhãn, công thức, thanh tỷ lệ, ký hiệu từng chi phí) và chi tiết theo nhóm chi
+  phí.
+- **Mở rộng / thu gọn**: đầu dialog Tham số BOM và dialog Kết quả tính giá có
+  một nút chuyển **Mở rộng tất cả** / **Thu gọn tất cả** cho mọi mục
+  collapsible.
+- **Bản in & báo cáo**: bản in báo giá khách hàng tách cột **Rộng / Cao**, diễn
+  giải đầy đủ như Tổng hợp báo giá, chữ căn trái còn số–tiền–ngày căn phải; bản
+  in tổng hợp chi tiết vật tư gom theo mã vật tư toàn báo giá (không phân biệt
+  sản phẩm), nhôm có cột **Độ dài (m)**; bản in nhôm thêm **góc cắt**, **màu
+  sắc**, **nơi cấp**; phân tích nhóm chi phí theo sản phẩm đủ thành phần như mẫu
+  tính giá và thêm cột **Màu sắc** (xem bảng sáu báo cáo bên dưới và
+  `docs/usage/bao-gia-print-format.vi.md`).
+
+## Liên kết biến trong công thức (AL Bom Item, Cost Template, AL Rule)
+
+Trong các ô công thức động, rê chuột vào biến để xem tooltip; biến trỏ tới một
+bản ghi (cost bucket, thư viện biến, biến hệ Formula Builder, bộ biến, trường
+Link có giá trị…) thì hiển thị link và bấm/Ctrl+bấm (hoặc Enter) để mở bản ghi
+tương ứng. Biến không có bản ghi đích thì không hiện link, chỉ giữ tooltip. Biến
+"tra theo" của AL Rule cũng là link tới `AL Variable Library`. Cơ chế dùng chung
+`formula_builder_links.js` của app `formula_builder`; AlumGlass chỉ khai bảng
+`source_kind → doctype` trong `formula_setup.js`. Chi tiết ở
+[docs/formula-links.md](../../../formula_builder/docs/formula-links.md)
+(repo `formula_builder`).
 
 ## Sáu báo cáo (nút «Báo cáo» trên đầu trang)
 
@@ -52,10 +132,10 @@ theo số lượng; **không bịa** khoản mục nào không có dữ liệu.
 
 | Báo cáo | Nội dung |
 |---|---|
-| **Bản in báo giá khách hàng** | Đầu ALUMGLASS / BÁO GIÁ, kính gửi, công trình, địa chỉ; bảng STT/Ảnh/Mã SP KH/Mã SP/Diễn giải/Kích thước/SL/ĐVT/Đơn giá/Thành tiền; cộng tiền hàng, VAT, tổng thanh toán; điều khoản/ghi chú; chữ ký. |
-| **Tổng hợp chi tiết vật tư** | Gom theo nhóm nhôm / kính / phụ kiện / vật tư phụ; cộng nhóm, tổng cộng; danh sách sản phẩm dùng. |
-| **Phân tích nhóm chi phí** | Pivot ngang theo sản phẩm: vật liệu, nhân công, máy (chỉ khi dữ liệu có), chi phí chung, lợi nhuận, tổng tiền. |
-| **Tổng hợp nhôm (danh sách cắt)** | Mỗi dòng một thanh cắt cho một sản phẩm (không gom giữa các sản phẩm): dài mm, SL thanh, màu, kg/m, khối lượng, nơi cấp, vị trí lắp; thống kê dòng cắt / thanh / mét / kg. |
+| **Bản in báo giá khách hàng** | Đầu ALUMGLASS / BÁO GIÁ, kính gửi, công trình, địa chỉ; bảng STT/Ảnh/Mã SP KH/Mã SP/Diễn giải đầy đủ/**Rộng (mm)**/**Cao (mm)**/SL/ĐVT/Đơn giá/Thành tiền (chữ căn trái, số–tiền–ngày căn phải); cộng tiền hàng, VAT, tổng thanh toán; điều khoản/ghi chú; chữ ký. |
+| **Tổng hợp chi tiết vật tư** | Gom **theo mã vật tư** trên toàn báo giá (không phân biệt sản phẩm), nhóm nhôm / kính / phụ kiện / vật tư phụ; nhôm có cột **Độ dài (m)**; cộng nhóm, tổng cộng. |
+| **Phân tích nhóm chi phí** | Pivot ngang đầy đủ theo sản phẩm theo đúng cost template: vật liệu (nhôm, kính, phụ kiện, VTP), nhân công (SX, LĐ), chi phí khác/overhead, giá thành, lợi nhuận, VAT, giá bán; **cột Màu sắc**; nhãn từ AL Cost Bucket / cost template. |
+| **Tổng hợp nhôm (danh sách cắt)** | Mỗi dòng một thanh cắt cho một sản phẩm (không gom giữa các sản phẩm): dài mm, **góc cắt**, SL thanh, màu, kg/m, khối lượng, nơi cấp, vị trí lắp; thống kê dòng cắt / thanh / mét / kg. |
 | **Tổng hợp kính (danh sách cắt)** | Rộng/cao, số tấm, màu kính, diện tích, đơn giá, thành tiền; thống kê dòng / tấm / m² / tiền. |
 | **Tổng hợp phụ kiện & vật tư phụ** | Gom theo mã vật tư toàn báo giá: nhóm, ĐVT, tổng SL, đơn giá, thành tiền, nơi cấp, sản phẩm sử dụng. |
 

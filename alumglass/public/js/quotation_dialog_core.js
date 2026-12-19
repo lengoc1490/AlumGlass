@@ -16,7 +16,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-17b";
+alumglass.__build__ = "2026-12-19a";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -458,6 +458,222 @@ alumglass.esc = function (s) {
     return String(s == null ? "" : s)
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Nút «Mở rộng tất cả» / «Thu gọn tất cả» cho mọi mục collapsible của dialog
+// ═══════════════════════════════════════════════════════════════════════════
+// Áp dụng chung cho dialog Tham số BOM (ItemParamDialog — Section collapsible
+// của Frappe + các <details> trong kết quả) và BOMDialog (kết quả tính giá —
+// các <details class="al-bom-collapse">). Một nút duy nhất ở đầu dialog; nhãn
+// đổi theo trạng thái thực tế và tự cập nhật khi người dùng mở/đóng lẻ.
+// Hàm tách thuần để test Node không cần DOM.
+alumglass.collapse_all_targets = function (dialog, root) {
+    const sections = [];
+    const dialog_sections = dialog && Array.isArray(dialog.sections) ? dialog.sections : [];
+    dialog_sections.forEach(function (section) {
+        if (section && section.df && section.df.collapsible
+            && typeof section.collapse === "function") {
+            sections.push(section);
+        }
+    });
+    let details = [];
+    let $root = root;
+    if (!$root && dialog && dialog.$wrapper && typeof $ === "function") {
+        try { $root = $(dialog.$wrapper); } catch (e) { $root = null; }
+    }
+    try {
+        if ($root && typeof $root.find === "function") {
+            const found = $root.find("details");
+            if (found) {
+                if (typeof found.toArray === "function") {
+                    details = found.toArray();
+                } else if (typeof found.length === "number" && found.length > 0) {
+                    details = Array.prototype.slice.call(found);
+                }
+            }
+        }
+    } catch (e) { details = []; }
+    return { sections: sections, details: details };
+};
+
+alumglass.collapsible_flags = function (dialog, root) {
+    const targets = alumglass.collapse_all_targets(dialog, root);
+    const flags = [];
+    targets.sections.forEach(function (section) {
+        let collapsed = false;
+        try {
+            if (typeof section.is_collapsed === "function") {
+                collapsed = !!section.is_collapsed();
+            } else if (section.body && typeof section.body.hasClass === "function") {
+                collapsed = section.body.hasClass("hide");
+            }
+        } catch (e) { collapsed = false; }
+        flags.push(!collapsed);
+    });
+    targets.details.forEach(function (detail) {
+        flags.push(!!(detail && detail.open));
+    });
+    return flags;
+};
+
+alumglass.collapse_toggle_state = function (flags) {
+    const list = Array.isArray(flags) ? flags.map(function (f) { return !!f; }) : [];
+    const has_items = list.length > 0;
+    const all_expanded = has_items && list.every(function (f) { return f; });
+    return {
+        has_items: has_items,
+        all_expanded: all_expanded,
+        any_expanded: list.some(function (f) { return f; }),
+        label: has_items
+            ? (all_expanded ? __("Thu gọn tất cả") : __("Mở rộng tất cả"))
+            : __("Mở rộng tất cả"),
+        expand_on_click: has_items ? !all_expanded : true,
+    };
+};
+
+alumglass.apply_collapse_all = function (dialog, root, expand) {
+    const targets = alumglass.collapse_all_targets(dialog, root);
+    targets.sections.forEach(function (section) {
+        try { section.collapse(!expand); } catch (e) { /* bỏ qua lỗi 1 mục */ }
+    });
+    targets.details.forEach(function (detail) {
+        try {
+            if (!detail) return;
+            detail.open = !!expand;
+            // Môi trường không tự phát `toggle` (DOM giả trong test) ⇒ phát
+            // thủ công để trạng thái nút đồng bộ.
+            if (typeof detail.dispatchEvent === "function" && typeof Event === "function") {
+                detail.dispatchEvent(new Event("toggle"));
+            }
+        } catch (e) { /* bỏ qua lỗi 1 mục */ }
+    });
+    return targets;
+};
+
+alumglass.attach_collapse_all_toggle = function (dialog) {
+    if (!dialog || !dialog.$wrapper || typeof $ !== "function") return null;
+    if (dialog.__al_collapse_toggle) {
+        try { dialog.__al_collapse_toggle.update(); } catch (e) { /* bỏ qua */ }
+        return dialog.__al_collapse_toggle;
+    }
+    let $wrap = null;
+    try { $wrap = $(dialog.$wrapper); } catch (e) { return null; }
+    if (!$wrap || !$wrap.length || typeof $wrap.find !== "function") return null;
+
+    let $host = null;
+    try {
+        $host = $wrap.find(".modal-body");
+        if (!$host || !$host.length) $host = $wrap;
+    } catch (e) { return null; }
+    if (!$host || !$host.length) return null;
+
+    const bar_html = `<div class="al-collapse-all-bar" style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin:0 0 8px;padding:2px 0;">
+        <button type="button" class="btn btn-xs btn-default al-toggle-collapse-all"></button>
+    </div>`;
+    try {
+        $host.prepend(bar_html);
+    } catch (e) { return null; }
+    let $bar = null;
+    let $button = null;
+    try {
+        $bar = $wrap.find(".al-collapse-all-bar");
+        $button = $wrap.find(".al-toggle-collapse-all");
+    } catch (e) { return null; }
+    if (!$button || !$button.length) return null;
+
+    let pending = null;
+    let observer = null;
+
+    const update = function () {
+        if (!dialog || !dialog.$wrapper) return null;
+        const flags = alumglass.collapsible_flags(dialog, dialog.$wrapper);
+        const state = alumglass.collapse_toggle_state(flags);
+        try {
+            if ($bar && $bar.length && typeof $bar.css === "function") {
+                $bar.css("display", state.has_items ? "flex" : "none");
+            }
+            if ($button && $button.length) {
+                if (typeof $button.text === "function") $button.text(state.label);
+                if (typeof $button.attr === "function") {
+                    $button.attr("aria-label", state.label);
+                    $button.attr("title", state.label);
+                }
+                $button.prop && $button.prop("disabled", !state.has_items);
+            }
+        } catch (e) { /* chỉ là nhãn — ⛔ làm hỏng dialog */ }
+        return state;
+    };
+
+    const schedule_update = function () {
+        if (pending) return;
+        pending = setTimeout(function () {
+            pending = null;
+            update();
+        }, 30);
+    };
+
+    const toggle = function () {
+        const flags = alumglass.collapsible_flags(dialog, dialog.$wrapper);
+        const state = alumglass.collapse_toggle_state(flags);
+        if (!state.has_items) return state;
+        alumglass.apply_collapse_all(dialog, dialog.$wrapper, state.expand_on_click);
+        return update();
+    };
+
+    try {
+        $wrap.on("click", ".al-toggle-collapse-all", function (e) {
+            if (e && typeof e.preventDefault === "function") e.preventDefault();
+            if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+            toggle();
+        });
+        // Mở/đóng lẻ từng mục (section hoặc <details>) ⇒ đồng bộ nhãn nút.
+        $wrap.on("click", ".section-head.collapsible, summary", function () {
+            setTimeout(function () { update(); }, 0);
+        });
+    } catch (e) { /* jQuery tối thiểu trong test — bỏ qua */ }
+
+    let root_el = null;
+    try {
+        root_el = ($wrap.get && $wrap.get(0)) || $wrap[0] || null;
+    } catch (e) { root_el = null; }
+    if (root_el && typeof MutationObserver === "function") {
+        try {
+            observer = new MutationObserver(schedule_update);
+            observer.observe(root_el, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ["open", "class"],
+            });
+        } catch (e) { observer = null; }
+    }
+    if (root_el && typeof root_el.addEventListener === "function") {
+        try { root_el.addEventListener("toggle", schedule_update, true); } catch (e) { /* bỏ qua */ }
+    }
+    if (observer || root_el) {
+        try {
+            $wrap.on("hidden.bs.modal", function () {
+                if (observer) {
+                    try { observer.disconnect(); } catch (e) { /* bỏ qua */ }
+                    observer = null;
+                }
+                if (pending) {
+                    clearTimeout(pending);
+                    pending = null;
+                }
+            });
+        } catch (e) { /* bỏ qua */ }
+    }
+
+    const controller = {
+        update: update,
+        toggle: toggle,
+        schedule_update: schedule_update,
+    };
+    dialog.__al_collapse_toggle = controller;
+    update();
+    return controller;
 };
 
 // Formatter diễn giải (trace) — nâng cấp readability phần "Diễn giải":
@@ -2466,6 +2682,9 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         this._dialog_open = true;
         this.dialog.$wrapper.find(".modal-dialog").css("max-width", "min(1100px, 96vw)");
         this._inject_dialog_styles();
+        if (typeof alumglass.attach_collapse_all_toggle === "function") {
+            alumglass.attach_collapse_all_toggle(this.dialog);
+        }
         if (typeof this.dialog.add_custom_action === "function") {
             // "Tải mẫu Excel biến" chỉ còn MỘT nút — nằm trong thanh nhập/xuất Excel
             // của mục Biến mở rộng (xem `excel_io.attach` bên dưới), tránh trùng nút.

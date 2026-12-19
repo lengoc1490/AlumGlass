@@ -19,10 +19,10 @@ recalculate prices.
 
 | Print Format | Purpose |
 |---|---|
-| **Báo giá AlumGlass** | Customer-facing quotation: ALUMGLASS header, recipient/project/address, item table (photo, customer code, product code, description, size, qty, UoM, unit price, amount), subtotal, VAT, grand total, terms, signature. |
-| **Tổng hợp chi tiết vật tư AlumGlass** | Material summary grouped by aluminium, glass, hardware and auxiliary materials, with group subtotals and grand total. |
-| **Phân tích nhóm chi phí AlumGlass** | Horizontal cost pivot per product (material, labour, machine if present, overhead, profit, total). Columns with no real data are hidden. |
-| **Tổng hợp nhôm AlumGlass** | 1D aluminium cut list — one row per cut bar per product (not merged across products), with colour, kg/m, weight, supplier, install position. |
+| **Báo giá AlumGlass** | Customer-facing quotation: ALUMGLASS header, recipient/project/address, item table (photo, customer code, product code, full description incl. glass/hardware parameters, **Width (mm)**, **Height (mm)**, qty, UoM, unit price, amount); text columns left-aligned, numbers/money/dates right-aligned; subtotal, VAT, grand total, terms, signature. |
+| **Tổng hợp chi tiết vật tư AlumGlass** | Materials across the whole quotation **aggregated by item code** (not per product), grouped by aluminium / glass / hardware / auxiliary materials; aluminium adds **Length (m)**; group subtotals and grand total. |
+| **Phân tích nhóm chi phí AlumGlass** | Full per-product cost matrix following the real cost template: materials (aluminium, glass, hardware, auxiliary), labour (manufacturing, installation), other costs/overhead (VC, QL…), cost, profit, VAT, selling price; adds a **Colour** column; labels come from AL Cost Bucket / cost template (no raw codes). |
+| **Tổng hợp nhôm AlumGlass** | 1D aluminium cut list — one row per cut bar per product (not merged across products), with colour, **cut angle**, kg/m, weight, supplier, install position. |
 | **Tổng hợp kính AlumGlass** | Glass cut list: width/height, pieces, colour, area, unit price, amount. |
 | **Tổng hợp phụ kiện AlumGlass** | Hardware and auxiliary materials aggregated by material code across the whole quotation, with the products that use them. |
 
