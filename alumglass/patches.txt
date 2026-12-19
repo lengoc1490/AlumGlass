@@ -43,3 +43,4 @@ alumglass.patches.v1_0.merge_bom_set_into_bom
 alumglass.patches.v1_0.clean_master_data_for_reseed
 alumglass.patches.v1_0.import_sample_master_data
 alumglass.patches.v1_0.seed_sample_bom_example
+alumglass.patches.v1_0.sync_sample_master_data_20261219

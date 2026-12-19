@@ -26,6 +26,18 @@ Hai patch tự chạy trong `migrate` (mục `[post_model_sync]` của
 3. `alumglass.patches.v1_0.seed_sample_bom_example` — tạo ví dụ
    `BOM-CDMQ-2C-XF55` và đồng bộ `VS-CDMQ` theo `AL Variable Library` hiện
    tại (xem `docs/usage/vi-du-bom-mau-moi.vi.md`).
+4. `alumglass.patches.v1_0.sync_sample_master_data_20261219` — đợt bổ sung
+   2026-12-19 (idempotent): cài custom field `Item.al_is_glass_representative`
+   (nếu còn thiếu), gán `AL Accessory Set.brand` ("Hãng phụ kiện") cho các bộ
+   mẫu đang trống, tạo 10 Item kính đại diện `KINH_01`…`KINH_10` (`KINH`,
+   `al_is_glass_representative = 1`) kèm 10 `AL Glass Master` cùng mã (độ dày
+   + loại kính có trong `AL Glass Type`), gán `Item.al_glass_master` và tạo 10
+   `Item Price` mẫu (`Standard Selling`, VND) để engine có thông số/giá thật;
+   đánh cờ ẩn `AL Bom Item.is_glass_category` cho dòng BOM đã lưu; tạo 18 Item
+   sản phẩm (`SAN_PHAM`, `is_stock_item = 0`) và sửa `SAN_PHAM.is_group = 0`;
+   trỏ `representative_item` các BOM mẫu về mã sản phẩm
+   (`BOM-CDMQ-2C` / `BOM-CDMQ-2C-XF55` → `CDMQ-2C + FIX`,
+   `BOM-CDMQ-4C` → `CDMQ-4C + FIX`).
 
 Chạy lại tay khi cần:
 
@@ -65,6 +77,10 @@ python3 standalone_tests/test_sample_data_parser.py
 | Vật tư suy từ bộ phụ kiện (chưa có ở `mau_data`) | 123 |
 | AL Variable Set | 25 |
 | Biến lựa chọn | `loai_khoa` (6 lựa chọn), `loai_ban_le` (3 lựa chọn) |
+| Item kính đại diện (bổ sung 2026-12-19) | 10 (`KINH_01`…`KINH_10`, nhóm `KINH`) |
+| AL Glass Master kính đại diện (bổ sung 2026-12-19) | 10 (cùng mã `KINH_01`…`KINH_10`, có độ dày + loại kính) |
+| Item Price kính đại diện (bổ sung 2026-12-19) | 10 (`Standard Selling`, VND; `KINH_01` = 300.000, `KINH_02` = 250.000) |
+| Item sản phẩm (bổ sung 2026-12-19) | 18 (nhóm `SAN_PHAM`, `is_stock_item = 0`) |
 
 ## Mapping cột mẫu → field DocType
 
@@ -78,7 +94,7 @@ python3 standalone_tests/test_sample_data_parser.py
 | `mau_data.md` mục 7.3.1–7.3.3 | `slug, item_code, qty, selection_group, selection_value, unit_price` | `AL Accessory Item` | `#`, `Tên`, `Thành tiền` (Đơn giá đã vào `unit_price`) |
 | `mau_data.md` mục 7.3 (slug) | `slug, label, category` | `AL Slug Library` | — |
 | `mau_bo_phu_kien.md` bảng dòng | `slug, item_code, qty, selection_group, selection_value` | `AL Accessory Item` | `#`, `Tên vật tư` (tên dùng tạo Item, dòng phụ kiện không có field item_name) |
-| `mau_bo_phu_kien.md` bảng bộ | `set_code, set_name, product_type, variable_set` | `AL Accessory Set` | Cột Hãng (suy tiền tố set_code/brand Item) |
+| `mau_bo_phu_kien.md` bảng bộ | `set_code, set_name, product_type, variable_set, brand` | `AL Accessory Set` (`brand` = Hãng phụ kiện: Draho→`DRAHO`, Cmech→`CMECH`, Kinlong→`KINLONG`) | — |
 | `mau_bo_phu_kien.md` mục 1.3 | `var_name, var_label, var_type, select_options` | `AL Variable Library` + `AL Variable Option` | — |
 
 Biến lựa chọn không có field mới nào được thêm: `AL Accessory Item` đã có

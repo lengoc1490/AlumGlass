@@ -66,6 +66,9 @@ CUSTOM_FIELDS = {
          "options": "AL Glass Master", "insert_after": "al_weight_per_m"},
         {"fieldname": "al_is_color_variable", "label": "Is Color Variable?", "fieldtype": "Check",
          "insert_after": "al_glass_master"},
+        {"fieldname": "al_is_glass_representative", "label": "Kính đại diện",
+         "fieldtype": "Check", "insert_after": "al_is_color_variable",
+         "description": "Tích nếu mã hàng này là kính đại diện — dùng để chọn nhanh kính theo vị trí khi lập báo giá."},
     ],
     # ── Item Price ─────────────────────────────────────
     "Item Price": [

@@ -37,17 +37,50 @@ def glass_group_rep(item):
     fallback dùng CHÍNH slug của dòng làm rep. Đảm bảo MỖI vị trí luôn có
     đúng 1 selector độc lập, KHÔNG cần tạo Glass Master placeholder nào.
 
+    Dòng «Kính đại diện» (`is_representative_glass = 1`) vẫn dùng rep theo
+    slug khi không có `default_glass_master` — nhờ vậy mỗi vị trí có lựa chọn
+    riêng dù nhiều dòng cùng trỏ mã đại diện mặc định `KINH_01`.
+
     Returns:
         (rep: str, is_real_master: bool)
         is_real_master=True  → rep chính là 1 mã AL Glass Master thật, có
             thể dùng làm fallback hiển thị/tra cứu mặc định.
         is_real_master=False → rep chỉ là khoá tổng hợp theo slug, KHÔNG có
             ý nghĩa tra cứu Glass Master. Nếu user chưa chọn kính cho vị trí
-            này (`glass_master_map` chưa có key này) → PHẢI trả về None ở
-            nơi gọi, không được coi rep là item_code.
+            này (`glass_master_map` chưa có key này) → nơi gọi phải tự quyết
+            theo cờ kính đại diện (xem `glass_default_code`).
     """
     rep = (item.get("default_glass_master") or "").strip()
     if rep:
         return rep, True
     slug = item.get("slug") or ""
     return "__slug__%s" % slug, False
+
+
+def is_representative_glass(item):
+    """Dòng BOM có tích «Kính đại diện» hay không (chấp nhận bool/0-1/chuỗi)."""
+    if not isinstance(item, dict):
+        try:
+            item = item or {}
+            value = item.get("is_representative_glass")
+        except Exception:
+            value = getattr(item, "is_representative_glass", 0)
+    else:
+        value = item.get("is_representative_glass")
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def glass_default_code(item):
+    """Mã kính mặc định của dòng BOM khi chưa chọn theo vị trí.
+
+    - Dòng thường: rỗng (fallback do nơi gọi quyết như cũ).
+    - Dòng «Kính đại diện»: CHÍNH `item_code` của dòng (VD `KINH_01`) — mã
+      kính đại diện mặc định để engine tra giá theo đúng mã đó.
+    """
+    if is_representative_glass(item):
+        return str((item or {}).get("item_code") or "").strip()
+    return ""

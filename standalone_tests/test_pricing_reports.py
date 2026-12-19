@@ -529,11 +529,12 @@ def test_materials_aggregate_by_code_and_length():
     assert abs(merged["amount"] - 1200000) < 1e-6
     assert merged["used_in"] == ["SP-01", "SP-02"]   # giữ dữ liệu cũ, ⛔ in lên báo cáo
     html = mod.render_report_html("materials", rows, {}, options)
-    assert "Độ dài (m)" in html
+    assert "Tổng Dài" in html
+    assert "Độ dài (m)" not in html, "đổi cột Dài cũ thành Tổng Dài"
     assert "Dùng cho SP" not in html, "bỏ liệt kê theo sản phẩm"
     assert html.count("NHOM-01") == 1
-    assert "12,000" in html, "độ dài gộp đúng mét cho nhôm"
-    print("ok - vật tư: gom theo mã, nhôm có Độ dài (m), bỏ cột Dùng cho SP")
+    assert "12.000" in html, "tổng dài nhôm = rộng × tổng SL (12.000 mm)"
+    print("ok - vật tư: gom theo mã, nhôm có Tổng Dài, bỏ cột Dùng cho SP")
 
 
 def test_aluminum_cut_angle():
@@ -948,6 +949,252 @@ def test_quotation_saved_report_full_description():
     print("ok - bản in từ Quotation đã lưu dựng lại đủ Kính/Phụ kiện từ result/vars")
 
 
+def test_customer_code_fallback_to_product_code():
+    """Đợt 2026-12-19: không có Mã KH thì Mã KH = Mã SP trên mọi báo cáo/bản in."""
+    mod = _load_reports_module()
+    rows = _sample_rows()
+    for row in rows:
+        row.pop("customer_item_code", None)
+        row.pop("customer_product_code", None)
+    norm = mod.normalize_row(rows[0], 0)
+    assert norm["customer_code"] == "SP-01", norm
+    # Có Mã KH riêng thì giữ nguyên.
+    rows_with_code = _sample_rows()
+    assert mod.normalize_row(rows_with_code[0], 0)["customer_code"] == "KH-CUA-01"
+    options = {"bucket_labels": BUCKET_LABELS, "color_names": COLOR_NAMES}
+    for rtype in ("print", "cost", "aluminum", "glass"):
+        html = mod.render_report_html(rtype, rows, {"currency": "VND"}, options)
+        assert "SP-01" in html, rtype
+        if rtype != "glass":
+            assert "SP-02" in html, rtype
+    glass_html = mod.render_report_html("glass", rows, {"currency": "VND"}, options)
+    assert '<td class="left">SP-01</td>' in glass_html
+    pr = mod.build_customer_print(rows, {"currency": "VND"}, options)
+    assert pr["rows"][0]["customer_code"] == "SP-01"
+    assert pr["rows"][0]["product_code"] == "SP-01"
+    cost = mod.build_cost_report(rows, {}, options)
+    assert cost["rows"][0]["customer_code"] == "SP-01"
+    alu = mod.build_aluminum_report(rows, {}, options)
+    assert all(r["customer_code"] == r["product_code"] for r in alu["rows"])
+    glass = mod.build_glass_report(rows, {}, options)
+    assert all(r["customer_code"] == r["product_code"] for r in glass["rows"])
+    print("ok - Mã KH trống ⇒ hiển thị đúng Mã SP ở mọi báo cáo/bản in")
+
+
+def test_materials_new_columns_dims_length_kl_and_order():
+    """Chi tiết vật tư: Rộng/Cao/Dày, Tổng Dài sau Tổng SL, KL không đơn vị, ĐVT sau KL."""
+    mod = _load_reports_module()
+    result = {
+        "lines": [
+            {
+                "item_code": "NHOM-01", "item_name": "Thanh nhôm", "cost_bucket": "VL_NHOM",
+                "width": 2400, "height": 0, "thickness": 1.4,
+                "qty": 2, "total_qty": 4.8, "unit": "m",
+                "unit_price": 100000, "line_total": 480000,
+                "weight_per_unit": 1.2, "color": "WHITE",
+                "supplier_location": "CT", "install_position": "Cánh mở", "cut_angle": "45°",
+            },
+            {
+                "item_code": "KINH-01", "item_name": "Kính cường lực", "cost_bucket": "VL_KINH",
+                "width": 1200, "height": 1800, "total_thick_mm": 10,
+                "qty": 1, "total_qty": 2.16, "unit": "m²",
+                "unit_price": 500000, "line_total": 1080000,
+                "color": "CLEAR", "supplier_location": "NM",
+            },
+            {
+                "item_code": "VTP-01", "item_name": "Gioăng dài", "cost_bucket": "VL_VTP",
+                "width": 1000, "height": 0, "qty": 2, "total_qty": 2,
+                "unit": "m", "unit_price": 30000, "line_total": 60000,
+            },
+            {
+                "item_code": "PK-01", "item_name": "Bản lề", "cost_bucket": "VL_PK",
+                "qty": 4, "total_qty": 4, "unit": "bộ",
+                "unit_price": 50000, "line_total": 200000,
+            },
+        ],
+        "cost_template": {"GIA_BAN": 2000000},
+    }
+    row = {
+        "item_code": "SP-01", "product_code": "SP-01", "item_name": "Cửa đi 2 cánh",
+        "description": "Cửa đi 2 cánh", "qty": 2, "uom": "Bộ",
+        "price_before_vat": 2000000, "unit_price": 2000000, "amount": 4000000,
+        "calc_status": "priced", "al_bom_vars": '{"aluminum_color":"WHITE"}',
+        "result": result,
+    }
+    options = {"bucket_labels": BUCKET_LABELS, "color_names": COLOR_NAMES}
+    data = mod.build_materials_report([row], {}, options)
+    by_code = {}
+    for grp in data["groups"]:
+        for item in grp["rows"]:
+            by_code[item["code"]] = item
+    alu = by_code["NHOM-01"]
+    assert alu["width_mm"] == 2400 and alu["height_mm"] is None
+    assert alu["thickness_mm"] == 1.4
+    assert abs(alu["total_length_mm"] - 2400 * 4) < 1e-6
+    assert abs(alu["kl"] - (2400 * 4 / 1000 * 1.2)) < 1e-6
+    assert alu["color"] == "Trắng sứ"
+    assert alu["supplier"] == "Công ty" and alu["install_position"] == "Cánh mở"
+    assert alu["cut_angle"] == "45°"
+    glass = by_code["KINH-01"]
+    assert glass["width_mm"] == 1200 and glass["height_mm"] == 1800
+    # Kính chỉ Rộng × Cao, không điền Dày; Tổng Dài của tấm 2D = diện tích Rộng × Cao.
+    assert glass["thickness_mm"] is None
+    assert abs(glass["total_length_mm"] - (1200 * 1800 / 1_000_000 * 2)) < 1e-6
+    assert abs(glass["kl"] - (1200 * 1800 / 1_000_000 * 2)) < 1e-6
+    vtp = by_code["VTP-01"]
+    assert vtp["width_mm"] == 1000 and vtp["height_mm"] is None
+    assert abs(vtp["total_length_mm"] - 1000 * 4) < 1e-6
+    assert vtp["install_position"] == ""
+    pk = by_code["PK-01"]
+    assert pk["width_mm"] is None and pk["height_mm"] is None and pk["kl"] is None
+
+    html = mod.render_report_html("materials", [row], {"currency": "VND"}, options)
+    labels = re.findall(r"<th[^>]*>(.*?)</th>", html)
+    order = [
+        "Rộng (mm)", "Cao (mm)", "Dày (mm)", "Tổng SL", "Tổng Dài",
+        "KL", "ĐVT", "Màu sắc", "Nơi cấp", "Vị trí lắp đặt", "Góc cắt",
+    ]
+    positions = [labels.index(label) for label in order]
+    assert positions == sorted(positions), labels
+    assert labels.index("Tổng Dài") == labels.index("Tổng SL") + 1
+    assert labels.index("ĐVT") == labels.index("KL") + 1
+    assert "Trắng sứ" in html and "WHITE" not in html
+    assert "45°" in html
+    assert "Công ty" in html and "Nhà máy" in html
+    assert ">CT<" not in html and ">NM<" not in html, "⛔ phơi mã trần CT/NM"
+    assert "11,52" in html and "11,52 kg" not in html, "KL bỏ đơn vị đi kèm"
+    assert "9.600" in html, "nhôm: Tổng Dài = Rộng × Tổng SL"
+    assert "Tổng Dài của nhôm tính bằng mm" in html
+    assert "kính/tấm 2D tính bằng m²" in html
+    assert "«—» = không có số liệu" in html
+    # Căn lề: chữ trái, số phải; cột mới có class.
+    for label in ("Rộng (mm)", "Cao (mm)", "Dày (mm)", "Tổng SL", "Tổng Dài", "KL"):
+        assert '<th class="num">%s</th>' % label in html, label
+    for label in ("Màu sắc", "Nơi cấp", "Vị trí lắp đặt", "Góc cắt", "ĐVT"):
+        assert '<th class="left">%s</th>' % label in html, label
+    print("ok - chi tiết vật tư: Rộng/Cao/Dày, Tổng Dài, KL không đơn vị, ĐVT sau KL")
+
+
+def test_supplier_location_labels_shared_all_reports():
+    """Nơi cấp: CT → Công ty, NM → Nhà máy; giá trị khác giữ nguyên; không phơi mã trần."""
+    mod = _load_reports_module()
+    assert mod.supplier_location_label("CT") == "Công ty"
+    assert mod.supplier_location_label("NM") == "Nhà máy"
+    assert mod.supplier_location_label("ct") == "Công ty"
+    assert mod.supplier_location_label("Kho A") == "Kho A"
+    assert mod.supplier_location_label("") == ""
+    assert mod.supplier_location_label(None) == ""
+
+    result = {
+        "lines": [
+            {
+                "item_code": "NHOM-01", "item_name": "Thanh nhôm", "cost_bucket": "VL_NHOM",
+                "width": 2400, "qty": 1, "total_qty": 2.4, "unit": "m",
+                "unit_price": 100000, "line_total": 240000,
+                "supplier_location": "CT", "install_position": "Khung",
+            },
+            {
+                "item_code": "KINH-01", "item_name": "Kính", "cost_bucket": "VL_KINH",
+                "width": 1000, "height": 2000, "qty": 1, "total_qty": 2, "unit": "m²",
+                "unit_price": 500000, "line_total": 1000000,
+                "supplier_location": "NM", "install_position": "Cánh",
+            },
+            {
+                "item_code": "PK-01", "item_name": "Bản lề", "cost_bucket": "VL_PK",
+                "qty": 2, "total_qty": 2, "unit": "bộ",
+                "unit_price": 50000, "line_total": 100000,
+                "supplier_location": "Kho A",
+            },
+        ],
+        "cost_template": {"GIA_BAN": 2000000},
+    }
+    row = {
+        "item_code": "SP-01", "item_name": "Cửa", "description": "Cửa",
+        "qty": 1, "uom": "Bộ", "price_before_vat": 2000000,
+        "unit_price": 2000000, "amount": 2000000, "calc_status": "priced",
+        "result": result,
+    }
+    options = {"bucket_labels": BUCKET_LABELS, "color_names": COLOR_NAMES}
+    mats = mod.build_materials_report([row], {}, options)
+    mats_by = {r["code"]: r for g in mats["groups"] for r in g["rows"]}
+    assert mats_by["NHOM-01"]["supplier"] == "Công ty"
+    assert mats_by["KINH-01"]["supplier"] == "Nhà máy"
+    assert mats_by["PK-01"]["supplier"] == "Kho A"
+    assert mod.build_aluminum_report([row], {}, options)["rows"][0]["supplier"] == "Công ty"
+    assert mod.build_glass_report([row], {}, options)["rows"][0]["supplier"] == "Nhà máy"
+    hw = mod.build_hardware_report([row], {}, options)["rows"][0]
+    assert hw["supplier"] == "Kho A"
+    for rtype, expected in (
+        ("materials", ("Công ty", "Nhà máy")),
+        ("aluminum", ("Công ty",)),
+        ("glass", ("Nhà máy",)),
+        ("hardware", ("Kho A",)),
+    ):
+        html = mod.render_report_html(rtype, [row], {"currency": "VND"}, options)
+        for label in expected:
+            assert label in html, (rtype, label)
+        assert ">CT<" not in html and ">NM<" not in html, rtype
+    print("ok - Nơi cấp CT/NM dùng nhãn dùng chung ở mọi báo cáo/bản in, giá trị khác giữ nguyên")
+
+
+def test_materials_zero_shows_dash_and_unit_note():
+    """Tổng Dài/KL bằng 0 hoặc trống hiển thị «—»; có ghi chú đơn vị rõ."""
+    mod = _load_reports_module()
+    result = {
+        "lines": [
+            {
+                "item_code": "PK-01", "item_name": "Bản lề", "cost_bucket": "VL_PK",
+                "qty": 2, "total_qty": 2, "unit": "bộ",
+                "unit_price": 50000, "line_total": 100000,
+            },
+            {
+                "item_code": "NHOM-00", "item_name": "Thanh 0", "cost_bucket": "VL_NHOM",
+                "width": 0, "height": 0, "qty": 0, "total_qty": 0, "unit": "m",
+                "unit_price": 0, "line_total": 0, "weight_per_unit": 0,
+            },
+        ],
+        "cost_template": {},
+    }
+    row = {
+        "item_code": "SP-01", "item_name": "Cửa", "description": "Cửa",
+        "qty": 1, "uom": "Bộ", "price_before_vat": 0, "unit_price": 0,
+        "amount": 0, "calc_status": "priced", "result": result,
+    }
+    html = mod.render_report_html("materials", [row], {"currency": "VND"}, {"bucket_labels": BUCKET_LABELS})
+    # Không hiện 0,00 cho KL/Tổng Dài; dùng «—».
+    assert "0,00" not in html
+    assert '<span class="badge-muted">—</span>' in html
+    assert "«—» = không có số liệu" in html
+    print("ok - Tổng Dài/KL 0/trống hiển thị «—» và có ghi chú đơn vị")
+
+
+def test_cost_report_sections_order():
+    """«Chi tiết theo nhóm chi phí» đặt TRÊN «Cấu trúc chi phí đầy đủ (theo mẫu tính giá)»."""
+    mod = _load_reports_module()
+    rows = _sample_rows()
+    template_items = [
+        {"line_code": "TONG_VL", "line_label": "Tổng vật liệu", "cost_bucket": "TONG_VL", "is_subtotal": 1},
+        {"line_code": "NC_SX", "line_label": "Nhân công sản xuất", "cost_bucket": "NC_SX"},
+        {"line_code": "GIA_BAN", "line_label": "Giá bán chưa VAT", "cost_bucket": "GIA_BAN"},
+    ]
+    for row in rows:
+        row["al_bom_version"] = "VER-1"
+        row["result"]["cost_template"].update({"NC_SX": 400000})
+    options = {
+        "bucket_labels": BUCKET_LABELS,
+        "color_names": COLOR_NAMES,
+        "cost_templates": {"VER-1": template_items},
+    }
+    html = mod.render_report_html("cost", rows, {"currency": "VND"}, options)
+    first = html.index("Chi tiết theo nhóm chi phí")
+    second = html.index("Cấu trúc chi phí đầy đủ (theo mẫu tính giá)")
+    assert first < second, "Chi tiết theo nhóm chi phí phải nằm trên Cấu trúc chi phí"
+    assert html.index("Vật liệu") < second, "bảng nhóm chi phí ở trên"
+    assert html.index("Nhân công sản xuất") > second, "bảng cấu trúc đầy đủ ở dưới"
+    assert "VL_NHOM" not in html and "NC_SX" not in html and "GIA_BAN" not in html
+    print("ok - thứ tự nhóm phân tích chi phí: Chi tiết theo nhóm trên, Cấu trúc đầy đủ dưới")
+
+
 def main():
     tests = [
         test_materials_report,
@@ -968,6 +1215,11 @@ def main():
         test_report_alignment_text_left_numbers_right,
         test_full_description_glass_accessory_shared,
         test_quotation_saved_report_full_description,
+        test_customer_code_fallback_to_product_code,
+        test_materials_new_columns_dims_length_kl_and_order,
+        test_supplier_location_labels_shared_all_reports,
+        test_materials_zero_shows_dash_and_unit_note,
+        test_cost_report_sections_order,
         test_print_format_registration_and_upsert,
         test_templates_and_setup,
     ]

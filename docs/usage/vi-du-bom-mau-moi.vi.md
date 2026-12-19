@@ -7,7 +7,8 @@ Ví dụ BOM đầy đủ dựng trên master data mới nạp từ `mau_data.md
 - **Mã BOM:** `BOM-CDMQ-2C-XF55`
 - **Tên:** Cửa đi 2 cánh mở quay — Xingfa 55 (dữ liệu mẫu mới)
 - **Sản phẩm / hãng:** `DOOR` / `XINGFA`
-- **Item đại diện:** `XF-C3328` (khung cửa đi mở quay 2.0mm)
+- **Mã sản phẩm (Item đại diện):** `CDMQ-2C + FIX` (Cửa đi mở quay 2 cánh +
+  Vách kính cố định) — cập nhật 2026-12-19; trước đây là `XF-C3328`.
 - **Hệ nhôm:** `XF55` (Xingfa hệ 55)
 - **Bộ biến:** `VS-CDMQ`
 - **Bộ phụ kiện mặc định:** `ACC-CDMQ-2C-DRAHO`

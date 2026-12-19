@@ -412,6 +412,7 @@ def _parse_quote_accessory_sets(text):
             "set_name": name_match.group(1).strip(),
             "product_type": type_match.group(1).strip(),
             "variable_set": variable_set,
+            "brand": "DRAHO",
             "source": "mau_data",
             "rows": rows,
         })

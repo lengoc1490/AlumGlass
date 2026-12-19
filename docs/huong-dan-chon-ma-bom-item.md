@@ -42,10 +42,18 @@ tiền tố ngữ cảnh cũ. Cờ **Yêu cầu tiền tố ngữ cảnh? (cờ 
 nhưng không còn tác dụng với dòng BOM.
 
 Các ô được giữ và có mô tả tiếng Việt đầy đủ trên form: Mã dòng, Nhóm vật tư, Tên dòng, Đang dùng,
-Điều kiện hiện dòng, Nhóm chi phí, Cách chọn mã, Mã hàng, Quy tắc chọn mã, Lấy dữ liệu từ dòng,
-khối hướng dẫn quy tắc, Công thức rộng, Công thức cao, Công thức số lượng, vùng nút Chọn công
-thức, Phương pháp tính số lượng, Biến phụ, Mã hàng đại diện tra giá, Mã kính mặc định, Màu đại
-diện mặc định, Nơi cấp vật tư, Vị trí lắp đặt, Góc cắt, Ghi chú.
+Điều kiện hiện dòng, Nhóm chi phí, Cách chọn mã, Mã hàng, Kính đại diện, Quy tắc chọn mã, Lấy
+dữ liệu từ dòng, khối hướng dẫn quy tắc, Công thức rộng, Công thức cao, Công thức số lượng, vùng
+nút Chọn công thức, Phương pháp tính số lượng, Biến phụ, Mã hàng đại diện tra giá, Mã kính mặc
+định, Màu đại diện mặc định, Nơi cấp vật tư, Vị trí lắp đặt, Góc cắt, Ghi chú.
+
+**Kính đại diện** (từ 2026-12-19): ô này **chỉ hiện trên dòng thuộc nhóm vật tư kính** (nhóm có
+tích **Là nhóm kính?** trong AL Material Category); dòng nhôm/phụ kiện không hiện và nếu cố tích
+qua dữ liệu/API thì khi lưu hệ thống chặn kèm câu nói rõ dòng cần bỏ tích. Dòng kính mới mặc định
+tích ô này và điền `KINH_01`; khi tích, ô **Mã hàng** chỉ cho chọn các Item kính đại diện
+(`KINH_01`…`KINH_10`, Item có tích `Kính đại diện`). Bỏ tích để nhập mã kính chính xác như trước.
+Mỗi mã `KINH_xx` trong dữ liệu mẫu đã có sẵn `AL Glass Master` (độ dày/loại kính) và `Item Price`
+ở bảng giá `Standard Selling` để tính giá được ngay.
 
 Lưu ý: **Phương pháp tính số lượng** và **Biến phụ** vẫn được giữ vì bước tính số lượng của hệ
 thống đọc chúng.

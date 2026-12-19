@@ -181,10 +181,9 @@ def aluminum_price_composite(binding, doc, resolved_so_far):
             # không làm chết luồng tính.
             add_engine_warning(
                 "thieu_gia_item:%s" % item_code,
-                "Không có dòng Item Price còn hiệu lực khớp composite key cho "
-                "item '%s' (bảng giá '%s') — tạm tính 0. Kiểm tra giá / khai "
-                "báo pricing dimension cho item này."
-                % (item_code, price_list),
+                "Cảnh báo: chưa có giá cho vật tư/kính này trong bảng giá «%s» "
+                "— tạm tính 0. Nhập giá hoặc chọn kính/vật tư khác cho vị trí "
+                "này rồi tính lại." % price_list,
             )
             return 0
         return price
@@ -207,18 +206,17 @@ def aluminum_price_composite(binding, doc, resolved_so_far):
             # F5-7: thiếu giá gốc phải BÁO, không trả 0 im lặng.
             add_engine_warning(
                 "thieu_gia_goc:%s" % item_code,
-                "Không có dòng Item Price còn hiệu lực cho item '%s' (bảng giá "
-                "'%s') — không có giá gốc, tạm tính 0."
-                % (item_code, price_list),
+                "Cảnh báo: chưa có giá cho vật tư/kính này trong bảng giá «%s» "
+                "— tạm tính 0. Nhập giá hoặc chọn kính/vật tư khác cho vị trí "
+                "này rồi tính lại." % price_list,
             )
             return 0
         if not is_base_row:
             add_engine_warning(
                 "gia_goc_thieu_dong_tran:%s" % item_code,
-                "Item '%s' không có dòng giá GỐC (dòng không gắn pricing "
-                "dimension) trong bảng giá '%s' — tạm lấy dòng '%s' làm giá gốc, "
-                "có thể đã gồm phụ phí dimension."
-                % (item_code, price_list, rows[0].get("name", "?")),
+                "Cảnh báo: vật tư/kính này chưa có dòng giá gốc trong bảng giá "
+                "«%s» — đang lấy một dòng giá khác làm giá gốc, giá có thể chưa "
+                "đúng. Nhờ quản trị kiểm tra lại bảng giá." % price_list,
             )
 
         # Đã gỡ price_multiplier khỏi Mapping/Color Standard: không nhân ngầm.

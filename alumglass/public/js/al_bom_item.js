@@ -40,7 +40,113 @@ frappe.ui.form.on("AL Bom Item", {
     rule_input_row: function (frm, cdt, cdn) {
         _al_bom_item_render(frm, cdt, cdn, 0);
     },
+    slug: function (frm, cdt, cdn) {
+        _al_bom_item_handle_slug(frm, cdt, cdn);
+    },
+    is_representative_glass: function (frm, cdt, cdn) {
+        _al_bom_item_handle_representative_glass(frm, cdt, cdn);
+    },
 });
+
+//: Mã kính đại diện mặc định khi tạo dòng BOM kính (đồng bộ với
+//: `al_bom_item.GLASS_REPRESENTATIVE_DEFAULT`).
+var AL_BOM_ITEM_GLASS_DEFAULT = "KINH_01";
+
+/** Dòng con chưa lưu (name trống hoặc `new-…`). */
+function _al_bom_item_is_new_row(row) {
+    var name = String((row && row.name) || "");
+    return !name || name.indexOf("new-") === 0;
+}
+
+/**
+ * Ô «Mã hàng» của dòng BOM:
+ *   · tích «Kính đại diện» ⇒ chỉ mời Item kính đại diện (`KINH_01`…);
+ *   · không tích ⇒ hành vi cũ (chọn mã vật tư chính xác).
+ * Đặt 1 lần cho bảng con của form cha (lặp lại vô hại).
+ */
+function _al_bom_item_setup_item_query(frm, table) {
+    if (!frm || typeof frm.set_query !== "function") return;
+    var field = frm.fields_dict && frm.fields_dict[table];
+    if (!field || !field.grid) return;
+    try {
+        frm.set_query("item_code", table, function (doc, cdt, cdn) {
+            var row = null;
+            if (cdt && cdn && typeof locals !== "undefined"
+                    && locals[cdt] && locals[cdt][cdn]) {
+                row = locals[cdt][cdn];
+            }
+            if (row && Number(row.is_representative_glass || 0)) {
+                return {
+                    query: "alumglass.al_bom_engine.doctype.al_bom_item."
+                        + "al_bom_item.glass_representative_item_query",
+                };
+            }
+            return {};
+        });
+    } catch (e) {
+        console.warn("[AlumGlass] không đặt được bộ lọc mã hàng:", e);
+    }
+}
+
+/** Mặc định KINH_01 + tích «Kính đại diện» cho dòng kính mới. */
+function _al_bom_item_apply_glass_default(cdt, cdn, info) {
+    var row = (typeof locals !== "undefined" && locals[cdt])
+        ? locals[cdt][cdn] : null;
+    if (!row || !info || !Number(info.is_glass || 0)) return false;
+    if (String(row.item_selection_mode || "Fixed") !== "Fixed") return false;
+    if (!_al_bom_item_is_new_row(row)) return false;
+    if (String(row.item_code || "").trim()) return false;
+    frappe.model.set_value(cdt, cdn, "is_representative_glass", 1);
+    frappe.model.set_value(cdt, cdn, "item_code", AL_BOM_ITEM_GLASS_DEFAULT);
+    return true;
+}
+
+/** Chọn slug ⇒ hỏi nhóm vật tư (biết có phải dòng kính) rồi áp mặc định. */
+function _al_bom_item_handle_slug(frm, cdt, cdn) {
+    var row = (typeof locals !== "undefined" && locals[cdt])
+        ? locals[cdt][cdn] : null;
+    if (!row || !row.slug) return;
+    if (typeof frappe.call !== "function") return;
+    var slug = row.slug;
+    frappe.call({
+        method: "alumglass.al_bom_engine.doctype.al_bom_item."
+            + "al_bom_item.get_slug_info",
+        args: { slug: slug },
+        callback: function (r) {
+            var current = (typeof locals !== "undefined" && locals[cdt])
+                ? locals[cdt][cdn] : null;
+            if (!current || current.slug !== slug) return;
+            var info = (r && r.message) || {};
+            var isGlass = Number(info.is_glass || 0) ? 1 : 0;
+            frappe.model.set_value(cdt, cdn, "is_glass_category", isGlass);
+            if (info.category && !String(current.category || "").trim()) {
+                frappe.model.set_value(cdt, cdn, "category", info.category);
+            }
+            if (info.line_name && !String(current.line_name || "").trim()) {
+                frappe.model.set_value(cdt, cdn, "line_name", info.line_name);
+            }
+            // Đổi sang dòng không phải kính mà vẫn còn tích ẩn ⇒ bỏ tích để
+            // người dùng không bị kẹt với ô «Kính đại diện» đã ẩn.
+            if (!isGlass && Number(current.is_representative_glass || 0)) {
+                frappe.model.set_value(
+                    cdt, cdn, "is_representative_glass", 0);
+            }
+            _al_bom_item_apply_glass_default(cdt, cdn, info);
+        },
+    });
+}
+
+/** Tích «Kính đại diện» khi ô mã hàng còn trống ⇒ điền KINH_01. */
+function _al_bom_item_handle_representative_glass(frm, cdt, cdn) {
+    var row = (typeof locals !== "undefined" && locals[cdt])
+        ? locals[cdt][cdn] : null;
+    if (!row) return;
+    if (Number(row.is_representative_glass || 0)
+            && !String(row.item_code || "").trim()) {
+        frappe.model.set_value(cdt, cdn, "item_code",
+            AL_BOM_ITEM_GLASS_DEFAULT);
+    }
+}
 
 /**
  * Nhãn tiếng Việt cho ô "Cách chọn mã" — giá trị lưu DB giữ nguyên enum
@@ -170,6 +276,7 @@ function _al_bom_item_render(frm, cdt, cdn, attempt) {
     var helper = window.AlumGlassRuleHelper;
 
     _al_bom_item_setup_rule_query(frm, table);
+    _al_bom_item_setup_item_query(frm, table);
     _al_bom_item_apply_select_options(frm, table, cdn, row);
     if (!helper) return;
 

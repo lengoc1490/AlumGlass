@@ -25,7 +25,11 @@ import re
 import math
 from collections import defaultdict
 
-from alumglass.al_bom_engine.glass_group_resolver import glass_group_rep
+from alumglass.al_bom_engine.glass_group_resolver import (
+    glass_default_code,
+    glass_group_rep,
+    is_representative_glass,
+)
 from alumglass.al_bom_engine.color_group_resolver import color_group_rep
 from alumglass.al_formula_rules import rule_engine
 from alumglass.al_formula_rules import rule_input as rule_input_lib
@@ -1575,6 +1579,28 @@ class BomOrchestrator:
         if self.glass_master_override:
             item_codes.append(self.glass_master_override)
 
+        # ── Kính đại diện (2026-12-19): mỗi dòng kính tích
+        # `is_representative_glass` dùng mã kính đại diện (mặc định item_code
+        # KINH_01… hoặc mã user chọn theo vị trí trong glass_master_map).
+        # Engine tra giá Item Price theo ĐÚNG mã kính thực tế này; thông số
+        # kính lấy từ AL Glass Master khớp name / item_code, hoặc từ Item
+        # `al_glass_master` nếu có — không có thì dùng bản tối thiểu để không
+        # chặn tra giá.
+        representative_glass_codes = set()
+        for item in self.bom_items:
+            if item.get("category") not in self._glass_categories:
+                continue
+            if not is_representative_glass(item):
+                continue
+            _r, _real, _resolved = self._resolve_glass_for_item(item)
+            for code in (_resolved, item.get("item_code")):
+                if code and str(code).strip():
+                    representative_glass_codes.add(str(code).strip())
+        if representative_glass_codes:
+            for code in representative_glass_codes:
+                if code not in item_codes:
+                    item_codes.append(code)
+
         # ── Pha 3 (Owner chốt "cách B"): mã kính khai MẶC ĐỊNH trên dòng KÍNH
         # (`default_glass_master`) cũng phải tra được TRỌNG LƯỢNG + ĐƠN GIÁ.
         # Trước đây các mã này chỉ vào `gm_fetch` (lấy thông số kính) — không
@@ -1597,14 +1623,25 @@ class BomOrchestrator:
         # vẫn đúng 1 query, ⛔ không N+1. Mã kính (AL Glass Master) lấy tên ở
         # batch #3 bên dưới nếu Item chưa có.
         weights = {}
+        rep_item_meta = {}
         name_codes = list(set(item_codes + price_base_items + default_glass_codes))
         if name_codes:
+            item_fields = ["name", "weight_per_unit", "item_name"]
+            if representative_glass_codes:
+                try:
+                    _imeta = frappe.get_meta("Item")
+                    for _f in ("al_is_glass_representative", "al_glass_master"):
+                        if hasattr(_imeta, "has_field") and _imeta.has_field(_f):
+                            item_fields.append(_f)
+                except Exception:
+                    pass
             for it in frappe.get_all("Item",
                                       filters={"name": ("in", name_codes)},
-                                      fields=["name", "weight_per_unit",
-                                              "item_name"]):
+                                      fields=item_fields):
                 weights[it["name"]] = it.get("weight_per_unit", 0)
                 self._item_names[it["name"]] = it.get("item_name") or ""
+                if it["name"] in representative_glass_codes:
+                    rep_item_meta[it["name"]] = it
 
         # ── Batch query #2: Item Prices (composite-key aware) ────────
         # Lưu ý: 1 item_code có thể có NHIỀU dòng Item Price (khác màu/
@@ -1616,7 +1653,21 @@ class BomOrchestrator:
         #    binding nào cấu hình → None → fallback resolver cũ.
         prices = self._fetch_composite_prices_via_fb(all_price_items)
         if prices is None:
-            prices = self._fetch_composite_prices(all_price_items)
+            # Kính đại diện: mã mặc định của dòng (KINH_01…) có thể không có
+            # dòng giá khi user đã chọn mã khác, hoặc mã đại diện chưa khai
+            # giá. Tra riêng nhóm này bằng đường `allow_missing=True` để cả
+            # BOM không chết vì một mã kính chưa có giá (cảnh báo thật của mã
+            # đang dùng vẫn nổi lên; mã giữ chỗ bỏ qua ở `_unused_placeholder_codes`).
+            if representative_glass_codes:
+                _repo_codes = sorted(set(representative_glass_codes) & set(all_price_items))
+                _strict_codes = [c for c in all_price_items if c not in representative_glass_codes]
+                prices = self._fetch_composite_prices(_strict_codes) if _strict_codes else {}
+                if _repo_codes:
+                    prices.update(self._fetch_composite_prices(
+                        _repo_codes, price_list=self._active_price_list(),
+                        allow_missing=True))
+            else:
+                prices = self._fetch_composite_prices(all_price_items)
 
         # ── Batch query #3: Glass Masters (B3 fix: 1 query thay vì N+1) ──
         # V6 P10: thêm TẤT CẢ mã kính override (per vị trí + global) vào
@@ -1625,8 +1676,30 @@ class BomOrchestrator:
         gm_fetch |= set(self.glass_master_map.values())
         if self.glass_master_override:
             gm_fetch.add(self.glass_master_override)
+        # Kính đại diện: nếu Item có khai `al_glass_master` thì nạp luôn
+        # Glass Master đó (1 truy vấn gộp — không N+1).
+        rep_master_by_code = {}
+        for _code in representative_glass_codes:
+            _master = str((rep_item_meta.get(_code) or {}).get("al_glass_master") or "").strip()
+            if _master:
+                rep_master_by_code[_code] = _master
+                gm_fetch.add(_master)
         gm_fetch = list(gm_fetch)
         glass_masters = {}
+
+        def _glass_master_spec(gm):
+            return {
+                # `total_thick_mm` = tên CHUẨN (trùng tên field nguồn trên
+                # AL Glass Master); `glass_thick` = alias cũ, giữ nguyên để
+                # quy tắc/công thức đã viết không vỡ.
+                "total_thick_mm": gm.get("total_thick_mm", 0),
+                "glass_thick": gm.get("total_thick_mm", 0),
+                "glass_type": gm.get("glass_type", ""),
+                "max_area_m2": gm.get("max_area_m2", 0) or 0,
+                # Nhãn người đọc — câu giải thích không phơi mã nội bộ.
+                "glass_name": gm.get("glass_name", "") or "",
+            }
+
         if gm_fetch:
             for gm in frappe.get_all("AL Glass Master",
                                       filters={"name": ("in", gm_fetch)},
@@ -1637,22 +1710,51 @@ class BomOrchestrator:
                                       # xem validate ở cuối b4_calculate_bom_items.
                                       fields=["name", "total_thick_mm", "glass_type",
                                               "max_area_m2", "glass_name"]):
-                glass_masters[gm["name"]] = {
-                    # `total_thick_mm` = tên CHUẨN (trùng tên field nguồn trên
-                    # AL Glass Master); `glass_thick` = alias cũ, giữ nguyên để
-                    # quy tắc/công thức đã viết không vỡ.
-                    "total_thick_mm": gm.get("total_thick_mm", 0),
-                    "glass_thick": gm.get("total_thick_mm", 0),
-                    "glass_type": gm.get("glass_type", ""),
-                    "max_area_m2": gm.get("max_area_m2", 0) or 0,
-                    # Nhãn người đọc — câu giải thích không phơi mã nội bộ.
-                    "glass_name": gm.get("glass_name", "") or "",
-                }
+                glass_masters[gm["name"]] = _glass_master_spec(gm)
                 # Mã kính cũng là "mã dòng" hiển thị ở bước 1 / câu tra giá
                 # theo mã đại diện ⇒ nạp tên từ batch ĐÃ CÓ (không N+1).
                 # KHÔNG đè tên Item thật nếu trùng mã (Item đã nạp ở batch #1).
                 if gm.get("glass_name") and gm["name"] not in self._item_names:
                     self._item_names[gm["name"]] = gm["glass_name"]
+
+        # Kính đại diện: AL Glass Master mẫu giữ item_code chính xác
+        # (KINH-LOWE-24/KINH-DON-8), KHÔNG trỏ KINH_xx ⇒ tra thêm theo
+        # `item_code` để nối mã đại diện với thông số kính nếu dữ liệu có khai.
+        if representative_glass_codes:
+            try:
+                for gm in frappe.get_all(
+                        "AL Glass Master",
+                        filters={"item_code": ("in", list(representative_glass_codes))},
+                        fields=["name", "item_code", "total_thick_mm", "glass_type",
+                                "max_area_m2", "glass_name"]):
+                    _code = str(gm.get("item_code") or "").strip()
+                    if not _code:
+                        continue
+                    _spec = _glass_master_spec(gm)
+                    # Gắn thông số cho ĐÚNG mã Item kính đại diện đã chọn
+                    # (tra giá vẫn theo mã Item; tên ưu tiên tên Glass Master).
+                    glass_masters.setdefault(_code, _spec)
+                    if _spec.get("glass_name") and _code not in self._item_names:
+                        self._item_names[_code] = _spec["glass_name"]
+            except Exception:
+                pass
+        for _code, _master in rep_master_by_code.items():
+            if _code in glass_masters:
+                continue
+            if _master in glass_masters:
+                glass_masters[_code] = dict(glass_masters[_master])
+        for _code in representative_glass_codes:
+            if _code in glass_masters:
+                continue
+            # Không có Glass Master khớp: vẫn cho phép tra giá theo đúng mã
+            # kính đại diện đã chọn; thông số kính để mặc định 0.
+            glass_masters[_code] = {
+                "total_thick_mm": 0,
+                "glass_thick": 0,
+                "glass_type": "",
+                "max_area_m2": 0,
+                "glass_name": self._item_names.get(_code, "") or "",
+            }
         # Nhãn loại kính (glass_type là Link) — 1 query cho các mã đang dùng.
         type_codes = {v.get("glass_type") for v in glass_masters.values()
                       if v.get("glass_type")}
@@ -1717,8 +1819,7 @@ class BomOrchestrator:
         for item in self.bom_items:
             slug = item.get("slug", "")
             if item.get("category") in self._glass_categories:
-                rep, is_real = glass_group_rep(item)
-                resolved_gm = self._resolve_glass_override(rep, is_real)
+                _rep, _is_real, resolved_gm = self._resolve_glass_for_item(item)
             else:
                 resolved_gm = None
             if resolved_gm and resolved_gm in glass_masters:
@@ -1753,8 +1854,7 @@ class BomOrchestrator:
             ic = item.get("item_code", "")
             pbi = item.get("price_base_item", "")
             if item.get("category") in self._glass_categories:
-                rep, is_real = glass_group_rep(item)
-                resolved_gm = self._resolve_glass_override(rep, is_real)
+                _rep, _is_real, resolved_gm = self._resolve_glass_for_item(item)
                 if resolved_gm and resolved_gm in glass_masters:
                     ic = resolved_gm
             gd = glass_data.get(slug, {})
@@ -1904,8 +2004,7 @@ class BomOrchestrator:
             # global) — giá tra theo Item Price của mã này (có composite key
             # nếu đã cấu hình Pricing Dimension cho category kính).
             if item.get("category") in self._glass_categories:
-                rep, is_real = glass_group_rep(item)
-                resolved_gm = self._resolve_glass_override(rep, is_real)
+                _rep, _is_real, resolved_gm = self._resolve_glass_for_item(item)
                 if resolved_gm and resolved_gm in glass_masters:
                     ic = resolved_gm
 
@@ -2514,8 +2613,7 @@ class BomOrchestrator:
             if key not in self.bom_engine_errors:
                 continue
             try:
-                rep, is_real = glass_group_rep(item)
-                chosen = self._resolve_glass_override(rep, is_real)
+                _rep, _is_real, chosen = self._resolve_glass_for_item(item)
             except Exception:
                 continue
             if chosen:
@@ -2555,8 +2653,7 @@ class BomOrchestrator:
                 # row_literals ưu tiên tra giá theo price_base_item → mã này CÒN dùng
                 used.add(pbi)
             if ic and item.get("category") in self._glass_categories:
-                rep, is_real = glass_group_rep(item)
-                resolved_gm = self._resolve_glass_override(rep, is_real)
+                _rep, _is_real, resolved_gm = self._resolve_glass_for_item(item)
                 # CÙNG điều kiện với `row_literals` — mã kính phải có trong
                 # glass_masters thì việc thay thế mới thật sự xảy ra.
                 if resolved_gm and resolved_gm in glass_masters:
@@ -2728,10 +2825,10 @@ class BomOrchestrator:
                 # phải báo: giá gốc đang lẫn phụ phí composite.
                 _record_engine_warning(
                     "gia_goc_thieu_dong_tran:%s" % item_code,
-                    "Item '%s' không có dòng Item Price nào KHÔNG gắn pricing "
-                    "dimension trong bảng giá '%s' — multiplier_chain tạm lấy "
-                    "dòng '%s' làm giá gốc, giá có thể đã gồm phụ phí dimension."
-                    % (item_code, price_list, rows[0].get("name", "?"))
+                    "Cảnh báo: «%s» chưa có dòng giá gốc trong bảng giá «%s» — "
+                    "đang lấy một dòng giá khác làm giá gốc, giá có thể chưa "
+                    "đúng. Nhờ quản trị kiểm tra lại bảng giá."
+                    % (self._readable_price_label(item_code), price_list)
                 )
             base_price_by_item[item_code] = base_price
 
@@ -2750,9 +2847,7 @@ class BomOrchestrator:
                     price_match="none")
                 _record_engine_warning(
                     "thieu_gia_goc:%s" % item_code,
-                    "Không tìm được dòng Item Price còn hiệu lực làm giá GỐC cho "
-                    "'%s' trong bảng giá '%s' — tạm tính giá 0."
-                    % (item_code, price_list)
+                    self._missing_price_warning(item_code, price_list),
                 )
                 continue
             # Đã gỡ price_multiplier khỏi Mapping/Color Standard: không nhân ngầm.
@@ -2818,7 +2913,7 @@ class BomOrchestrator:
                     row_inputs[color_var] = override_val
             price, matched_row = self._match_composite_price(
                 item_code, rows, dim_fieldnames, row_inputs,
-                allow_missing=allow_missing, return_row=True)
+                allow_missing=allow_missing, return_row=True, price_list=price_list)
             prices[item_code] = price
             # Vết tra cứu: `name` của dòng Item Price đã dùng (additive).
             # `price_match` phân loại ĐÚNG nhánh vừa chạy: khớp đủ tiêu chí
@@ -2865,9 +2960,33 @@ class BomOrchestrator:
             "match_inputs": dict(match_inputs or {}),
         }
 
+    def _readable_price_label(self, item_code):
+        """Tên người-đọc-được cho câu cảnh báo thiếu giá (⛔ phơi mã thô)."""
+        try:
+            name = str((getattr(self, "_item_names", {}) or {}).get(item_code) or "").strip()
+        except Exception:
+            name = ""
+        return name or "vật tư này"
+
+    def _missing_price_warning(self, item_code, price_list=None):
+        """Câu cảnh báo thiếu giá đơn giản, có tên và lối xử lý cho người dùng."""
+        label = self._readable_price_label(item_code)
+        pl = price_list or ""
+        if pl:
+            return (
+                "Cảnh báo: chưa có giá cho «%s» trong bảng giá «%s» — tạm tính 0. "
+                "Nhập giá cho «%s» trong bảng giá, hoặc chọn kính/vật tư khác "
+                "cho vị trí này rồi tính lại." % (label, pl, label)
+            )
+        return (
+            "Cảnh báo: chưa có giá cho «%s» trong bảng giá đang dùng — tạm tính 0. "
+            "Nhập giá cho «%s», hoặc chọn kính/vật tư khác cho vị trí này rồi "
+            "tính lại." % (label, label)
+        )
+
     def _match_composite_price(self, item_code, rows, dim_fieldnames,
                                inputs=None, allow_missing=False,
-                               return_row=False):
+                               return_row=False, price_list=None):
         """Chọn dòng Item Price khớp nhất — thuật toán thật ở engine/composite_
         pricing.best_partial_match (dùng chung với fb_handlers.aluminum_price_composite).
         allow_missing=True: trả 0 thay vì throw khi không khớp. Mặc định False =
@@ -2890,9 +3009,7 @@ class BomOrchestrator:
                 # không chết.
                 _record_engine_warning(
                     "thieu_gia_item:%s" % item_code,
-                    "Không tìm được dòng Item Price còn hiệu lực khớp composite "
-                    "key cho '%s' — tạm tính giá 0. Kiểm tra bảng giá hoặc thêm "
-                    "dòng giá mặc định không gắn dimension." % item_code,
+                    self._missing_price_warning(item_code, price_list or self._active_price_list()),
                 )
                 return 0, None
             self._throw_missing_price(item_code)
@@ -2905,9 +3022,7 @@ class BomOrchestrator:
             # `al_bom_result["errors"]`), vẫn trả 0 để cả BOM không chết.
             _record_engine_warning(
                 "thieu_gia_item:%s" % item_code,
-                "Không tìm được dòng Item Price còn hiệu lực khớp composite key "
-                "cho '%s' — tạm tính giá 0. Kiểm tra bảng giá hoặc thêm dòng giá "
-                "mặc định không gắn dimension." % item_code,
+                self._missing_price_warning(item_code, price_list or self._active_price_list()),
             )
             return 0
         self._throw_missing_price(item_code)
@@ -2985,14 +3100,23 @@ class BomOrchestrator:
         }
 
     def _throw_missing_price(self, item_code):
-        """Lỗi thiếu giá ở đường KHÔNG allow_missing (giữ nguyên câu cũ)."""
+        """Lỗi thiếu giá ở đường KHÔNG allow_missing — câu người đọc, có lối xử lý."""
+        label = self._readable_price_label(item_code)
         frappe.throw(
-            f"Không tìm được Item Price khớp cho '{item_code}' với composite "
-            f"key hiện tại. Kiểm tra lại bảng giá (Item Price) hoặc thêm 1 "
-            f"dòng giá mặc định không gắn dimension nào."
+            "Chưa có giá cho «%s» trong bảng giá đang dùng. Nhập giá cho «%s» "
+            "trong bảng giá, hoặc chọn kính/vật tư khác cho vị trí này rồi "
+            "tính lại." % (label, label)
         )
 
-    def _resolve_glass_override(self, rep, is_real_master=True):
+    def _resolve_glass_for_item(self, item):
+        """(rep, is_real_master, mã kính thực tế) cho 1 dòng AL Bom Item."""
+        rep, is_real = glass_group_rep(item)
+        resolved = self._resolve_glass_override(rep, is_real, item=item)
+        if not resolved:
+            resolved = glass_default_code(item) or None
+        return rep, is_real, resolved
+
+    def _resolve_glass_override(self, rep, is_real_master=True, item=None):
         """Trả về mã kính THỰC TẾ dùng để tra giá/thông số cho 1 dòng KINH.
 
         `rep`/`is_real_master` PHẢI tính từ `glass_group_rep(item)` (dùng
@@ -3007,19 +3131,34 @@ class BomOrchestrator:
              backward-compat khi dialog/BOM chưa có glass_groups).
           3. rep — CHỈ dùng làm fallback khi rep là mã Glass Master THẬT
              (is_real_master=True, tức default_glass_master đã cấu hình
-             sẵn trên AL BOM). Khi rep chỉ là khoá tổng hợp theo slug
-             (is_real_master=False) mà user CHƯA chọn kính cho vị trí này
-             → trả None (an toàn) thay vì coi khoá đó là 1 item_code.
+             sẵn trên AL BOM).
+          4. Dòng «Kính đại diện»: `item_code` của dòng (VD `KINH_01`) — mã
+             kính đại diện mặc định; engine tra giá theo đúng mã này (rồi
+             theo mã user chọn ở vị trí nếu có).
+
+        Khi rep chỉ là khoá tổng hợp theo slug (is_real_master=False) của
+        dòng KHÔNG tích kính đại diện mà user CHƯA chọn kính → trả None (an
+        toàn) thay vì coi khoá đó là 1 item_code.
         """
-        if not rep:
+        if not rep and not glass_default_code(item):
             return None
-        if self.glass_master_map:
+        if rep and self.glass_master_map:
             mapped = self.glass_master_map.get(rep)
             if mapped:
                 return mapped
+        # Phòng nguồn khác lưu map theo mã Item thay vì rep — vẫn nhận đúng
+        # lựa chọn của chính dòng này.
+        if item and self.glass_master_map:
+            item_code_key = str((item or {}).get("item_code") or "").strip()
+            if item_code_key:
+                mapped = self.glass_master_map.get(item_code_key)
+                if mapped:
+                    return mapped
         if self.glass_master_override:
             return self.glass_master_override
-        return rep if is_real_master else None
+        if is_real_master and rep:
+            return rep
+        return glass_default_code(item) or None
 
     # ══════════════════════════════════════════════════════════════════
     # Q2: Màu sắc theo vị trí — cùng mô hình với glass_group_rep/

@@ -58,7 +58,9 @@ PROFILE_SYSTEM = "XF55"
 VARIABLE_SET = "VS-CDMQ"
 ACCESSORY_SET = "ACC-CDMQ-2C-DRAHO"
 COST_TEMPLATE = "CT-01-STANDARD"
-REPRESENTATIVE_ITEM = "XF-C3328"
+#: Owner 2026-12-19: BOM mẫu 2 cánh (+ ô kính cố định) gắn sản phẩm
+#: `CDMQ-2C + FIX` thay cho Item nhôm đại diện cũ `XF-C3328`.
+REPRESENTATIVE_ITEM = "CDMQ-2C + FIX"
 GLASS_MASTER_CODE = "KINH-LOWE-24"
 
 RULE_NEP_TOP = "RULE-NEP-XF55-N1"
@@ -1290,11 +1292,14 @@ def _ensure_cost_template(stats):
 # ═══════════════════════════════════════════════════════════════════
 # 5. AL BOM + AL BOM Version
 # ═══════════════════════════════════════════════════════════════════
-def _bom_item_row(spec):
+def _bom_item_row(spec, glass_categories=None):
     row = {
         "slug": spec["slug"],
         "category": spec["category"],
         "line_name": spec.get("line_name") or spec["slug"],
+        "is_glass_category": 1 if (
+            glass_categories and spec.get("category") in glass_categories
+        ) else 0,
         "is_active": 1,
         "show_condition": "",
         "item_selection_mode": spec["mode"],
@@ -1331,8 +1336,13 @@ def _ensure_bom(stats):
         "default_cost_template": COST_TEMPLATE,
         "is_active": 1,
     })
+    glass_categories = set(frappe.get_all(
+        "AL Material Category",
+        filters={"requires_glass_master": 1},
+        pluck="name",
+    ) or [])
     for spec in BOM_ROWS:
-        doc.append("items", _bom_item_row(spec))
+        doc.append("items", _bom_item_row(spec, glass_categories))
     doc.flags.ignore_permissions = True
     doc.insert(ignore_permissions=True)
     _clear_doc_cache("AL BOM", doc.name)

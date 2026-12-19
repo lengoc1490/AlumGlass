@@ -334,6 +334,87 @@ check("tích hợp: OH_QLY_PCT * (TONG_VL + TONG_NC) — link cost bucket, khôn
     eq(FL.hoverLinkContents(ctx.allItems[2], ctx), []);
 });
 
+// ── Tương tác mới: con trỏ link + Ctrl/Cmd+click mở tab mới ────────────
+check("tích hợp: rê chuột/con trỏ trên token cost bucket là link, token fvb_scope thì không", () => {
+    const ctx = {
+        current_doctype: "AL Cost Template",
+        current_docname: "CT-1",
+        allItems: [
+            {
+                name: "TONG_VL", insert: "TONG_VL",
+                label: "TONG_VL — Tổng vật liệu",
+                source_kind: "cost_bucket", source_ref: "TONG_VL",
+            },
+            {
+                name: "TONG_NC", insert: "TONG_NC",
+                label: "TONG_NC — Tổng nhân công",
+                source_kind: "fvb_scope", source_ref: "TONG_NC",
+            },
+        ],
+    };
+    const line = "TONG_VL + TONG_NC";
+    const model = { getLineContent: () => line };
+    const hitLink = FL.resolveAtPosition(model, { lineNumber: 1, column: 3 }, ctx);
+    eq(hitLink.token, "TONG_VL");
+    eq(hitLink.target.doctype, "AL Cost Bucket");
+    eq(hitLink.target.name, "TONG_VL");
+    const hitNo = FL.resolveAtPosition(model,
+        { lineNumber: 1, column: line.indexOf("TONG_NC") + 2 }, ctx);
+    eq(hitNo.token, "TONG_NC");
+    eq(hitNo.target, null);
+});
+
+check("tích hợp: Ctrl/Cmd+click token cost bucket mở tab mới, không đổi route", () => {
+    const routes = [];
+    const opened = [];
+    const oldSetRoute = global.frappe.set_route;
+    const oldOpen = global.open;
+    global.frappe.set_route = function () { routes.push(Array.prototype.slice.call(arguments)); };
+    global.open = function () { opened.push(Array.prototype.slice.call(arguments)); return {}; };
+    const ctx = {
+        current_doctype: "AL Cost Template",
+        current_docname: "CT-1",
+        allItems: [{
+            name: "TONG_VL", insert: "TONG_VL",
+            label: "TONG_VL — Tổng vật liệu",
+            source_kind: "cost_bucket", source_ref: "TONG_VL",
+        }],
+    };
+    let downHandler = null;
+    const editor = {
+        getModel: () => ({ getLineContent: () => "TONG_VL + 1" }),
+        onMouseDown: (fn) => { downHandler = fn; return { dispose() {} }; },
+        onMouseMove: () => ({ dispose() {} }),
+        onMouseLeave: () => ({ dispose() {} }),
+        getDomNode: () => null,
+    };
+    const handle = FL.attachEditor(editor, () => ctx);
+    downHandler({
+        event: { ctrlKey: true, metaKey: false, preventDefault() {}, stopPropagation() {} },
+        target: { position: { lineNumber: 1, column: 3 } },
+    });
+    eq(routes, [], "không được điều hướng trang hiện tại");
+    eq(opened, [["/app/al-cost-bucket/TONG_VL", "_blank", "noopener"]]);
+    handle.dispose();
+    global.frappe.set_route = oldSetRoute;
+    global.open = oldOpen;
+});
+
+check("menu chuột phải trong editor có thêm Cắt/Sao chép/Dán/Chọn tất cả", () => {
+    const target = { doctype: "AL Cost Bucket", name: "TONG_VL", label: "Tổng vật liệu" };
+    const editor = {
+        getSelection: () => ({ isEmpty: () => false }),
+        getValue: () => "TONG_VL + 1",
+        getAction: () => ({ run: () => true }),
+    };
+    const items = FL.buildContextMenuItems(target, { editor, inEditor: true });
+    eq(items.map(i => i.id), [
+        "open-new-tab", "copy-link", "cut", "copy", "paste", "select-all",
+    ]);
+    // Ngoài editor (tooltip/chip) giữ menu cũ 2 mục.
+    eq(FL.buildContextMenuItems(target).map(i => i.id), ["open-new-tab", "copy-link"]);
+});
+
 if (failed.length) {
     console.log("\n" + failed.length + " FAIL / " + (passed + failed.length) + " test");
     process.exit(1);

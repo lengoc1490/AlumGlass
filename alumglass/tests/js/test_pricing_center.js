@@ -1246,6 +1246,184 @@ test("G: build_create_payload + quote_info + nháp giữ người lập phiếu,
 	assert.strictEqual(draft.currency_touched, true);
 });
 
+test("A: Mã KH trống ⇒ dùng Mã SP; nhập Mã KH thì giữ mã khách", function () {
+	assert.strictEqual(logic.effective_customer_code({ item_code: "SP-01", customer_product_code: "" }), "SP-01");
+	assert.strictEqual(logic.effective_customer_code({ product_code: "SP-02" }), "SP-02");
+	assert.strictEqual(logic.effective_customer_code({ item_code: "SP-01", customer_product_code: " KH-9 " }), "KH-9");
+	const state = {
+		customer: "KH-1", customer_display: "Công ty A", quote_date: "2026-12-19",
+		valid_till: "2027-01-18", prepared_by: "u@example.com", prepared_by_name: "Nguyễn A",
+		rows: [
+			{ id: "r1", item_code: "SP-01", product_code: "SP-01", product_name: "Cửa 1", qty: 1, accessory_brand: "DRAHO" },
+			{ id: "r2", item_code: "SP-02", product_code: "SP-02", product_name: "Cửa 2", qty: 1, customer_product_code: "KH-02" },
+		],
+	};
+	const payload = logic.build_create_payload(state);
+	assert.strictEqual(payload.rows[0].customer_product_code, "SP-01");
+	assert.strictEqual(payload.rows[0].accessory_brand, "DRAHO");
+	assert.strictEqual(payload.rows[1].customer_product_code, "KH-02");
+});
+
+test("E: catalog_link_rows tách dòng Link cho mã SP, tên SP, hãng, hệ, phụ kiện, BOM, phiên bản", function () {
+	const rows = logic.catalog_link_rows({
+		item_code: "CDMQ-2C + FIX", item_name: "Cửa đi 2 cánh + vách kính",
+		brand: "XINGFA", profile_system: "P55", profile_system_name: "Hệ Xingfa 55",
+		accessory_brands: ["DRAHO"], accessory_set: "ACC-1", accessory_set_name: "Bộ Draho",
+		bom: "BOM-1", bom_code: "BOM-CDMQ-2C", current_version: "V-1", version_name: "v1.0",
+	});
+	const byLabel = {};
+	rows.forEach((r) => { byLabel[r.label] = r; });
+	assert.strictEqual(byLabel["Mã SP"].doctype, "Item");
+	assert.strictEqual(byLabel["Mã SP"].name, "CDMQ-2C + FIX");
+	assert.strictEqual(byLabel["Tên SP"].text, "Cửa đi 2 cánh + vách kính");
+	assert.strictEqual(byLabel["Hãng nhôm"].doctype, "Brand");
+	assert.strictEqual(byLabel["Hệ nhôm"].doctype, "AL Profile System");
+	assert.strictEqual(byLabel["Hãng phụ kiện"].name, "DRAHO");
+	assert.strictEqual(byLabel["Bộ phụ kiện"].doctype, "AL Accessory Set");
+	assert.strictEqual(byLabel["BOM"].doctype, "AL BOM");
+	assert.strictEqual(byLabel["Phiên bản"].doctype, "AL BOM Version");
+	assert.strictEqual(byLabel["Phiên bản"].text, "v1.0");
+});
+
+test("C: line_metrics quy ước cột mới — nhôm Rộng/Dày/Tổng Dài, kính Rộng×Cao không Dày", function () {
+	const alu = logic.line_metrics({ width: 6000, qty: 2, total_qty: 2, unit: "kg", weight_per_unit: 1.2 }, 3, {
+		is_aluminum: true, aluminum_thickness: 1.4,
+	});
+	assert.strictEqual(alu.kind, "length");
+	assert.strictEqual(alu.display_width, 6000);
+	assert.strictEqual(alu.display_height, null);
+	assert.strictEqual(alu.display_thickness, 1.4);
+	assert.strictEqual(alu.total_length, 6000 * 6);
+	const glass = logic.line_metrics({ width: 1200, height: 2200, total_thick_mm: 10, qty: 2, unit: "m²", weight_per_unit: 0 }, 2, {
+		is_glass: true,
+	});
+	assert.strictEqual(glass.kind, "area");
+	assert.strictEqual(glass.display_width, 1200);
+	assert.strictEqual(glass.display_height, 2200);
+	assert.strictEqual(glass.display_thickness, null);
+	assert.strictEqual(glass.total_length, 1.2 * 2.2 * 4);
+	const acc = logic.line_metrics({ qty: 4, total_qty: 4, unit: "Cái" }, 2);
+	assert.strictEqual(acc.display_width, null);
+	assert.strictEqual(acc.display_height, null);
+	assert.strictEqual(acc.total_length, null);
+	const vtp = logic.line_metrics({ width: 2500, qty: 1, unit: "m" }, 2);
+	assert.strictEqual(vtp.kind, "length");
+	assert.strictEqual(vtp.display_width, 2500);
+	assert.strictEqual(vtp.total_length, 5000);
+});
+
+test("C: apply_line_edit sửa thêm góc cắt, giữ khoá cột BOM", function () {
+	const row = { id: "r1", qty: 1, al_bom_result: "", result: { lines: [{ qty: 1, unit_price: 10, cut_angle: "" }] } };
+	const next = logic.apply_line_edit(row, 0, "cut_angle", " 45° ");
+	assert.strictEqual(next.result.lines[0].cut_angle, "45°");
+	const ignored = logic.apply_line_edit(next, 0, "width", 999);
+	assert.strictEqual(ignored.result.lines[0].width, undefined);
+});
+
+test("B/D: toggle_collapsed đảo trạng thái theo từng khoá", function () {
+	const map = {};
+	assert.strictEqual(logic.toggle_collapsed(map, "cfg"), true);
+	assert.strictEqual(map.cfg, true);
+	assert.strictEqual(logic.toggle_collapsed(map, "cfg"), false);
+	assert.strictEqual(map.cfg, false);
+	assert.strictEqual(logic.toggle_collapsed(map, "lines:VL_NHOM"), true);
+	assert.strictEqual(map["lines:VL_NHOM"], true);
+});
+
+test("B/E/F: Pricing Center dùng ô Link lọc hãng, thu gọn khối, kính đại diện", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	assert(src.indexOf("data-detail-toggle") !== -1, "thiếu nút thu gọn khối");
+	assert(src.indexOf("data-group-toggle") !== -1, "thiếu thu gọn nhóm biến đầu vào");
+	assert(src.indexOf("data-lines-group-toggle") !== -1, "thiếu thu gọn nhóm vật tư");
+	assert(src.indexOf("data-analysis-toggle") !== -1, "thiếu thu gọn nhóm phân tích");
+	assert(src.indexOf("glass_representative_item_query") !== -1, "thiếu query kính đại diện");
+	assert(src.indexOf("accessory_set_query") !== -1, "thiếu query bộ phụ kiện theo hãng");
+	assert(src.indexOf("<select class=\"form-control input-sm\" data-catalog-filter") === -1,
+		"bộ lọc danh mục còn dùng Select thay vì Link");
+	assert(src.indexOf("is_representative_glass") !== -1, "thiếu xử lý kính đại diện");
+	assert(src.indexOf("logic.catalog_link_rows(item)") !== -1, "danh mục chưa tách dòng Link");
+});
+
+test("A/UX1: phân biệt Mã KH hệ thống điền hộ với Mã KH người dùng nhập", function () {
+	assert.strictEqual(logic.customer_code_is_manual({ item_code: "SP-01", customer_product_code: "SP-01" }), false,
+		"Mã KH trùng Mã SP cũ không phải mã người dùng nhập");
+	assert.strictEqual(logic.customer_code_is_manual({
+		item_code: "SP-01", customer_product_code: "SP-01", customer_product_code_auto: true,
+	}), false, "cờ hệ thống điền hộ phải thắng");
+	assert.strictEqual(logic.customer_code_is_manual({ item_code: "SP-01", customer_product_code: "KH-9" }), true,
+		"Mã KH khác Mã SP phải được giữ");
+	assert.strictEqual(logic.customer_code_is_manual({ item_code: "SP-01", customer_product_code: "" }), false);
+});
+
+test("C/UX1: Nơi cấp giữ giá trị lạ ngoài CT/NM, có nhãn CT/NM", function () {
+	assert.deepStrictEqual(logic.supplier_location_values(""), ["", "CT", "NM"]);
+	assert.deepStrictEqual(logic.supplier_location_values("CT"), ["", "CT", "NM"]);
+	assert.deepStrictEqual(logic.supplier_location_values("KHO-NGOAI"), ["", "CT", "NM", "KHO-NGOAI"]);
+	assert.deepStrictEqual(logic.supplier_location_values(" NM "), ["", "CT", "NM"]);
+});
+
+test("E/UX1: Phiên bản chưa đặt tên không tạo link thô", function () {
+	const rows = logic.catalog_link_rows({
+		item_code: "SP-01", item_name: "Cửa", current_version: "V-1", version_name: "",
+	});
+	const ver = rows.find((r) => r.label === "Phiên bản");
+	assert(ver, "phải có dòng Phiên bản");
+	assert.strictEqual(ver.name, "", "thiếu tên thì không link");
+	assert.strictEqual(ver.text, "Phiên bản chưa đặt tên");
+	const named = logic.catalog_link_rows({
+		item_code: "SP-01", item_name: "Cửa", current_version: "V-1", version_name: "Bản 2026",
+	}).find((r) => r.label === "Phiên bản");
+	assert.strictEqual(named.name, "V-1");
+	assert.strictEqual(named.text, "Bản 2026");
+});
+
+test("🔴2/UX1: cảnh báo kính đại diện dùng tên đọc được, không phơi mã/kỹ thuật", function () {
+	const group = {
+		effective_code: "KINH_01", effective_name: "Kính đại diện 01",
+		glass_options: [
+			{ value: "KINH_01", label: "Kính đại diện 01" },
+			{ value: "KINH_02", label: "Kính đại diện 02" },
+		],
+	};
+	assert.strictEqual(logic.glass_display_name(group, "KINH_02"), "Kính đại diện 02");
+	assert.strictEqual(logic.glass_display_name(group, "KINH_01"), "Kính đại diện 01");
+	assert.strictEqual(logic.glass_display_name(group, "KINH_KHAC"), "");
+	const msg = logic.glass_missing_price_message("Kính đại diện 01", "Bảng giá 2026");
+	assert(msg.indexOf("Kính đại diện 01") !== -1, msg);
+	assert(msg.indexOf("Bảng giá 2026") !== -1, msg);
+	assert(msg.indexOf("chọn kính khác") !== -1 || msg.indexOf("Chọn kính khác") !== -1, msg);
+	assert(!/KINH_|Item Price|composite|dimension/i.test(msg), msg);
+});
+
+test("🟢4/UX1: nhãn màu chờ tải tên thay vì hiện 'Màu chưa đặt tên'", function () {
+	assert.strictEqual(logic.color_display_while_loading("WHITE", {}, { WHITE: true }), "Đang tải tên màu…");
+	assert.strictEqual(logic.color_display_while_loading("WHITE", { WHITE: "Trắng sứ" }, {}), "Trắng sứ");
+	assert.strictEqual(logic.color_display_while_loading("WHITE", { WHITE: "" }, {}), "Màu chưa đặt tên");
+	assert.strictEqual(logic.color_display_while_loading("", {}, {}), "");
+});
+
+test("UX1 vòng 3: link bản ghi mở cùng thẻ, không mũi tên thêm tay, thu gọn cả hàng", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	assert(src.indexOf("attach_link_open") === -1, "còn mũi tên mở bản ghi thêm tay");
+	assert(src.indexOf("al-pc-link-open") === -1, "còn anchor al-pc-link-open");
+	assert(src.indexOf('target="_blank"') === -1, "link bản ghi còn ép mở thẻ mới khi bấm trái");
+	assert(src.indexOf("data-detail-toggle-head") !== -1, "thiếu bấm hàng tiêu đề khối");
+	assert(src.indexOf("data-group-toggle-head") !== -1, "thiếu bấm hàng tiêu đề nhóm biến");
+	assert(src.indexOf("data-lines-group-toggle-head") !== -1, "thiếu bấm hàng tiêu đề nhóm vật tư");
+	assert(src.indexOf("data-analysis-toggle-head") !== -1, "thiếu bấm hàng tiêu đề phân tích");
+	assert(src.indexOf("keydown.alpc") !== -1, "thiếu Enter/Space cho hàng tiêu đề");
+	assert(src.indexOf("logic.customer_code_is_manual(row)") !== -1, "chưa phân biệt Mã KH tự nhập");
+	assert(src.indexOf("glass_missing_price_message") !== -1, "chưa dùng câu cảnh báo kính dễ hiểu");
+	assert(src.indexOf("is-warning") !== -1, "thiếu đánh dấu cảnh báo kính");
+	assert(src.indexOf("supplier_location_values") !== -1, "chưa giữ Nơi cấp lạ");
+	assert(src.indexOf("al-pc-col-unit") !== -1, "thiếu chú thích đơn vị dưới tiêu đề cột");
+	assert(src.indexOf("totalLenText += \" m²\"") === -1, "còn gắn m² vào ô Tổng Dài");
+	assert(src.indexOf('"Mã kính {0} chưa có giá') === -1, "còn câu cảnh báo kính phơi mã");
+	assert(src.indexOf("[data-catalog-filter]") === -1, "còn handler chết bộ lọc danh mục");
+	assert(src.indexOf("chưa gắn BOM — chọn sản phẩm khác hoặc tạo BOM") !== -1,
+		"thiếu thông báo sản phẩm mới chưa gắn BOM");
+});
+
 console.log("");
 console.log("TOTAL: " + (passed + failed.length) + "  PASS: " + passed + "  FAIL: " + failed.length);
 if (failed.length) {

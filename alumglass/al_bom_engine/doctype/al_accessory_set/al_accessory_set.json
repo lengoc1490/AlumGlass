@@ -11,6 +11,7 @@
   "set_name",
   "item_code",
   "category",
+  "brand",
   "cost_bucket",
   "column_0",
   "product_type",
@@ -48,6 +49,15 @@
    "in_list_view": 1,
    "label": "Nhóm vật tư",
    "options": "AL Material Category"
+  },
+  {
+   "description": "Hãng phụ kiện của bộ (lấy từ cột Hãng trong dữ liệu mẫu bộ phụ kiện).",
+   "fieldname": "brand",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Hãng phụ kiện",
+   "options": "Brand"
   },
   {
    "fetch_from": "category.default_cost_bucket",
@@ -111,7 +121,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-26 10:01:52.207882",
+ "modified": "2026-12-19 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "AL Bom Engine",
  "name": "AL Accessory Set",

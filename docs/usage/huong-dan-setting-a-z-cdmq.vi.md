@@ -533,7 +533,7 @@ Hồ sơ **chỉ lọc gợi ý** — ⛔ không đổi giá trị tính, ⛔ kh
 | **BOM Name** | Cửa đi 2 cánh mở quay + ô kính | Cửa đi 4 cánh mở quay + 2 ô kính + vách kính |
 | **Product Type** | DOOR | DOOR |
 | **Brand** | XINGFA | XINGFA |
-| **Mã sản phẩm** (Representative Item — Link tới **Item** bán ra, ⛔ không phải mã BOM) | `NHOM-XINGFA` | `NHOM-XINGFA` |
+| **Mã sản phẩm** (Representative Item — Link tới **Item** bán ra, ⛔ không phải mã BOM) | `CDMQ-2C + FIX` | `CDMQ-4C + FIX` |
 | **BOM Set** | `BOM-CDMQ-2C` | `BOM-CDMQ-4C` |
 | **Default Cost Template** | `CT-01-STANDARD` | `CT-01-STANDARD` |
 

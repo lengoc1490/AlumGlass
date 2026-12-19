@@ -50,7 +50,9 @@ app_include_js = [
     # thiếu giá trị / quy tắc đã tắt-xoá, khối nâng cao bị khoá.
     # v1.1.2 (2026-11-25d): khối điều kiện trên dòng BOM dùng tiêu đề GỌN
     # (⛔ lặp câu quy tắc phía trên), câu nhắc đổi sang ô "Quy tắc chọn mã".
-    "/assets/alumglass/js/al_bom_item.js?v=1.1.2",
+    # v1.2.0 (2026-12-19): ô «Mã hàng» lọc kính đại diện khi tích «Kính đại
+    # diện» + mặc định KINH_01 cho dòng kính mới.
+    "/assets/alumglass/js/al_bom_item.js?v=1.2.0",
     # v1.0.3 (2026-12-15): ô «Lựa chọn» lấy danh sách theo biến ở ô «Nhóm
     # lựa chọn» (§12.2) + lọc dropdown chỉ biến Select, xử lý lỗi mạng/biến
     # rỗng — bump để trình duyệt nạp asset mới.
@@ -93,7 +95,10 @@ app_include_js = [
     # Pricing Center (không còn chèn thêm dòng trùng).
     # v1.0.9 (2026-12-19a): nút «Mở rộng tất cả» / «Thu gọn tất cả» cho mọi
     # mục collapsible của dialog Tham số BOM + BOMDialog.
-    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.9",
+    # v1.0.10 (2026-12-19b): ô kính đại diện dùng Link Item + query kính đại
+    # diện, nhãn tên kính từ glass_options; thêm ô «Hãng phụ kiện» lọc bộ
+    # phụ kiện theo hãng (accessory_set_query).
+    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.10",
     # Đèn báo mã cũ: so dấu build của quotation.js với bản mong đợi — trình
     # duyệt còn cache doctype_js cũ thì báo người dùng (xem tệp + docs/ops).
     # v0.0.7 (2026-11-25c): dấu build mong đợi đổi theo quotation.js.
@@ -109,7 +114,8 @@ app_include_js = [
     # v0.0.15 (2026-12-17): dấu build mới theo quotation_dialog_core v1.0.7.
     # v0.0.16 (2026-12-17b): dấu build mới theo quotation_dialog_core v1.0.8.
     # v0.0.17 (2026-12-19a): dấu build mới theo quotation_dialog_core v1.0.9.
-    "/assets/alumglass/js/build_beacon.js?v=0.0.17",
+    # v0.0.18 (2026-12-19b): dấu build mới theo quotation_dialog_core v1.0.10.
+    "/assets/alumglass/js/build_beacon.js?v=0.0.18",
 ]
 app_include_css = [
     "/assets/alumglass/css/formula_fix.css?v=1.0.0",

@@ -112,6 +112,66 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
   tính giá và thêm cột **Màu sắc** (xem bảng sáu báo cáo bên dưới và
   `docs/usage/bao-gia-print-format.vi.md`).
 
+### Cập nhật Pricing Center (đợt 2026-12-19, bổ sung)
+
+- **Thẻ sản phẩm**: bỏ đoạn mô tả dài; tách dòng **Mã SP** (chọn từ danh mục
+  sản phẩm) và **Diễn giải** (sửa được). Mã KH sửa nhanh ngay trên thẻ; để
+  trống thì dùng Mã SP ở màn hình, dữ liệu gửi đi, báo cáo và Excel. Đổi Mã SP
+  ở khối chi tiết thì tên/ảnh/đơn vị tính/BOM liên quan được cập nhật theo;
+  Mã KH và diễn giải người dùng tự nhập được giữ, cấu hình riêng của sản phẩm
+  cũ được đặt lại theo sản phẩm mới. Nếu sản phẩm mới chưa gắn BOM, hệ thống
+  báo rõ để chọn sản phẩm khác hoặc tạo BOM, không giữ BOM cũ.
+- **Thu gọn**: bấm cả hàng tiêu đề hoặc nút trạng thái để thu gọn/mở rộng các
+  khối Chọn BOM & cấu hình, Tham số sản phẩm, Biến hệ thống, Kính theo vị trí,
+  Màu sắc theo nhóm, Chi tiết vật tư & chi phí; từng nhóm tham số đầu vào;
+  từng nhóm vật tư; và hai nhóm Phân tích chi phí. **Chi tiết theo nhóm chi
+  phí** đặt trên **Cấu trúc chi phí đầy đủ**.
+- **Hãng phụ kiện**: chọn hãng từ danh mục thương hiệu; mặc định lấy theo bộ
+  phụ kiện của BOM; danh sách bộ phụ kiện và lựa chọn phụ kiện được lọc theo
+  hãng đang chọn. Hộp thoại Tham số BOM cũng có ô **Hãng phụ kiện** (Link
+  Brand) và lọc ô **Bộ phụ kiện** theo hãng đang chọn.
+- **Chi tiết vật tư**:
+  - Cột **Rộng / Cao / Dày**: nhôm và vật tư dạng dài điền chiều dài ở
+    **Rộng**, độ dày ở **Dày**, để trống **Cao**; kính điền **Rộng** và
+    **Cao**, không điền **Dày**; phụ kiện điền số lượng ở **SL** và
+    **Tổng SL**.
+  - **Tổng Dài** nằm ngay sau **Tổng SL**: với nhôm/vật tư dạng dài bằng
+    Rộng × Tổng SL (mm); với kính/tấm 2D là diện tích (m²).
+  - **KL**: với nhôm/vật tư dạng dài là khối lượng (kg); với kính là diện tích
+    (m²). Cột **Tổng Dài** và **KL** không kèm đơn vị trong ô; đơn vị được ghi
+    ngay dưới tiêu đề cột và ở dòng chú thích. Giá trị 0 hoặc trống hiển thị
+    «—» (báo cáo và Excel dùng cùng quy ước này).
+  - **ĐVT** nằm sau cột **KL**. **Màu sắc** là ô chọn màu hiển thị tên màu đọc
+    được; **Nơi cấp** chọn Công ty / Nhà máy và giữ nguyên giá trị khác nếu có;
+    **Vị trí lắp đặt** lấy từ dòng BOM (trống nếu chưa khai); thêm cột **Góc
+    cắt** lấy từ dòng BOM. Sửa được số lượng, màu sắc, nơi cấp, vị trí lắp
+    đặt, góc cắt, ghi chú; các cột kích thước, KL, đơn giá, thành tiền tính từ
+    BOM nên khóa.
+- **Danh mục thêm sản phẩm**: bộ lọc là ô chọn chuẩn (Hãng nhôm, Hãng phụ
+  kiện, Loại sản phẩm, Hệ nhôm); mỗi sản phẩm tách từng dòng liên kết Mã SP,
+  Tên SP, Hãng nhôm, Hệ nhôm, Hãng phụ kiện, Bộ phụ kiện, BOM, Phiên bản.
+  Bấm trái mở cùng thẻ như liên kết bản ghi thông thường; bấm chuột phải hoặc
+  Ctrl+bấm để mở thẻ mới. Phiên bản chưa đặt tên chỉ hiện «Phiên bản chưa đặt
+  tên», không tạo liên kết.
+- **Kính đại diện**: trong danh mục vật tư có ô tích «Kính đại diện» cho các
+  mã Kính đại diện 01–10. Khi khai BOM, dòng kính tích «Kính đại diện» mặc
+  định dùng Kính đại diện 01 và người dùng có thể chọn kính đại diện khác cho
+  từng vị trí trên Pricing Center. Giá luôn tra theo đúng kính thực tế đã chọn
+  (nhôm vẫn tra theo mã nhôm đại diện; vật tư phụ và phụ kiện theo mã chính
+  xác), có áp dụng bảng giá theo kích thước như trước. Nếu kính đại diện chưa
+  có giá, hệ thống cảnh báo rõ tên kính và cách xử lý (chọn kính khác cho vị
+  trí hoặc nhập giá cho kính đó trong bảng giá) thay vì phơi mã kỹ thuật.
+  Hộp thoại Tham số BOM cũng chọn kính đại diện từ danh mục Item (có query
+  kính đại diện), hiển thị tên kính đọc được và coi mã KINH_xx là hợp lệ —
+  không cảnh báo «không phải kính trong danh mục».
+- **Biến liên kết trên Pricing Center**: ô liên kết hiển thị tên người-đọc-được,
+  có gợi ý và nút mở bản ghi chuẩn của hệ thống; biến chọn danh sách giữ nguyên.
+- **Hãng phụ kiện và thương hiệu** trong Chi tiết sản phẩm dùng ô chọn chuẩn,
+  có tên hiển thị và nút mở bản ghi; không hiện thêm mũi tên trùng lặp.
+- **Cột Tổng Dài / KL trong báo cáo, Excel**: giữ tiêu đề cột **Tổng Dài** và
+  **KL**, không ghi đơn vị trong ô; đơn vị theo loại vật tư được chú thích
+  tương ứng, giá trị 0/trống hiển thị «—» (thống nhất với màn hình).
+
 ## Liên kết biến trong công thức (AL Bom Item, Cost Template, AL Rule)
 
 Trong các ô công thức động, rê chuột vào biến để xem tooltip; biến trỏ tới một

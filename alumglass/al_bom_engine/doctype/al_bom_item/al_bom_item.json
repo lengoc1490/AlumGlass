@@ -9,6 +9,7 @@
   "section_0",
   "slug",
   "category",
+  "is_glass_category",
   "line_name",
   "column_0",
   "is_active",
@@ -17,6 +18,7 @@
   "section_1",
   "item_selection_mode",
   "item_code",
+  "is_representative_glass",
   "item_rule",
   "rule_input_row",
   "rule_help_html",
@@ -64,6 +66,15 @@
    "options": "AL Material Category",
    "read_only": 1,
    "reqd": 1
+  },
+  {
+   "default": "0",
+   "description": "Hệ thống tự đánh dấu dòng thuộc nhóm vật tư kính (dùng để chỉ hiện ô Kính đại diện cho dòng kính).",
+   "fieldname": "is_glass_category",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Dòng kính",
+   "read_only": 1
   },
   {
    "description": "Tên dòng người đọc được, tự lấy từ Danh mục mã dòng (ví dụ: Kính trên, Nẹp trên).",
@@ -120,6 +131,14 @@
    "fieldtype": "Link",
    "label": "Mã hàng",
    "options": "Item"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.item_selection_mode=='Fixed' && doc.is_glass_category==1",
+   "description": "Tích để chọn kính theo danh sách kính đại diện (mã kính đại diện trong danh mục hàng). Bỏ tích để nhập mã kính chính xác như trước.",
+   "fieldname": "is_representative_glass",
+   "fieldtype": "Check",
+   "label": "Kính đại diện"
   },
   {
    "depends_on": "eval:doc.item_selection_mode=='Rule'",
@@ -257,7 +276,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-15 00:00:00.000000",
+ "modified": "2026-12-19 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "AL Bom Engine",
  "name": "AL Bom Item",

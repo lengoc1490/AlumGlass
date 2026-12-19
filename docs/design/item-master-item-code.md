@@ -19,10 +19,14 @@ doc_type: design
 1. **AL BOM:** TÁI DÙNG `representative_item` (Link → Item có sẵn) — đổi label
    thành **"Mã sản phẩm"**, get_query lọc Item Group `SAN_PHAM` + group con
    (**PA B**). KHÔNG tạo field mới.
-2. **Item Group `SAN_PHAM`** (group cha, tên tiếng Việt "Sản phẩm hoàn chỉnh"):
-   tạo trong `setup/seed_demo_data.py` `_item_groups()`. Chỉ tạo group, KHÔNG seed
-   Item sản phẩm mới (job khác). **Giữ tên code `SAN_PHAM`** (Owner chốt) — nhất
-   quán với NHOM_PROFILE/NHOM_XINGFA/KINH, tên tiếng Việt trong description.
+2. **Item Group `SAN_PHAM`** (tên tiếng Việt "Sản phẩm hoàn chỉnh"):
+   tạo trong `setup/seed_demo_data.py` `_item_groups()` và
+   `setup/sample_data_import.py` `BASE_ITEM_GROUPS`. **Giữ tên code `SAN_PHAM`**
+   (Owner chốt) — nhất quán với NHOM_PROFILE/NHOM_XINGFA/KINH, tên tiếng Việt
+   trong description. **Cập nhật 2026-12-19:** `SAN_PHAM` là nhóm **LÁ**
+   (`is_group = 0`) vì 18 Item sản phẩm thuộc trực tiếp nhóm này (ERPNext lọc
+   Item Group theo `is_group = 0`); trước đây `is_group = 1` chỉ dùng làm group
+   cha. `mau_data.md` không có `SAN_PHAM` — group này do seed/import tạo.
 3. **Bom identity:** `item_code + brand + profile_system`. AL BOM vốn đã có
    `brand` + `profile_system` → chỉ thêm `item_code` cho đủ bộ.
 4. **AL BOM + AL Accessory Set:** thêm field `item_code` (Link → Item, label
@@ -38,7 +42,9 @@ doc_type: design
 | AL BOM | `representative_item` | Label "Representative Item" → **"Mã sản phẩm"** (giữ fieldname, giữ reqd). Description cập nhật. |
 | AL BOM | `item_code` | **Mới** — Link → Item, label "Mã sản phẩm", in_list_view, sau `set_name`. |
 | AL Accessory Set | `item_code` | **Mới** — Link → Item, label "Mã sản phẩm", in_list_view, sau `set_name`. |
-| Item Group | `SAN_PHAM` | **Mới** — parent "All Item Groups", is_group=1, description "Sản phẩm hoàn chỉnh…". |
+| Item Group | `SAN_PHAM` | **Mới** — parent "All Item Groups", is_group=0 (nhóm lá, từ 2026-12-19), description "Sản phẩm hoàn chỉnh…". |
+| Item | 18 mã sản phẩm (`CDMQ-1C` … `CST-4C`, kể cả mã `+ FIX`) | `Item Group = SAN_PHAM`, `is_stock_item = 0`; nạp idempotent qua `setup/sample_products.py` + patch `v1_0.sync_sample_master_data_20261219`. |
+| Item / AL Glass Master / Item Price | 10 kính đại diện (`KINH_01`…`KINH_10`) | `Item.item_group = KINH`, `al_is_glass_representative = 1`, `al_glass_master = KINH_xx`; mỗi mã có 1 `AL Glass Master` (độ dày + `AL Glass Type`) và 1 `Item Price` mẫu ở `Standard Selling` (VND) để engine tính được ngay, không rơi về thông số 0 / cảnh báo thiếu giá. |
 
 `get_query` cho cả 3 field trỏ tới server-side method **`alumglass.api.product_item_query`**
 (qua `frm.set_query` trong doctype JS — xem bên dưới).
@@ -72,11 +78,13 @@ doc_type: design
 `BOM-CDMQ-2C.representative_item = NHOM-XINGFA` thuộc group `NHOM_XINGFA` (Item
 đại diện VẬT LIỆU nhôm), KHÔNG phải sản phẩm hoàn chỉnh.
 
-- **Trên form:** giá trị cũ vẫn hiển thị (Link field lưu docname, Frappe hiện
-  value đã lưu). Người dùng chỉ **không search lại** được `NHOM-XINGFA` trong
-  dropdown khi muốn đổi.
-- **Quyết định Owner (PA B):** chấp nhận giới hạn này — không mở rộng method cho
-  item ngoài SAN_PHAM. Không cần đổi lại.
+- **Cập nhật 2026-12-19 (Owner):** BOM mẫu được trỏ lại đúng mã sản phẩm —
+  `BOM-CDMQ-2C` và `BOM-CDMQ-2C-XF55` → `CDMQ-2C + FIX`, `BOM-CDMQ-4C` →
+  `CDMQ-4C + FIX` (cả trong `representative_item` lẫn snapshot phiên bản BOM).
+  Patch chỉ đổi khi giá trị đang là giá trị cũ/trống; giá trị người dùng đã tự
+  sửa giữ nguyên.
+- **Quyết định Owner (PA B):** method `product_item_query` vẫn chỉ trả Item
+  thuộc `SAN_PHAM` + group con — không mở rộng cho item ngoài dây.
 
 ## Item Group name = code
 

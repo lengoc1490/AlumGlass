@@ -72,6 +72,21 @@ ENUM_LABELS = {
     "WOOD_GRAIN": _("Vân gỗ"),
 }
 
+#: Nhãn đọc được cho giá trị «Nơi cấp» (CT/NM); giá trị khác giữ nguyên nguyên văn.
+SUPPLIER_LOCATION_LABELS = {
+    "CT": _("Công ty"),
+    "NM": _("Nhà máy"),
+}
+
+
+def supplier_location_label(value):
+    """Nhãn Nơi cấp dùng chung cho màn/báo cáo/in/Excel (CT → Công ty, NM → Nhà máy)."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    return SUPPLIER_LOCATION_LABELS.get(text.upper(), text)
+
+
 #: Biến kỹ thuật nội bộ — ⛔ đưa vào mô tả/ bản in khách.
 TECHNICAL_PARAM_KEYS = {
     "glass_master", "glass_master_map", "color_master_map", "aluminum_color",
@@ -912,6 +927,9 @@ def normalize_row(row, index=0):
     customer_code = str(
         data.get("customer_product_code") or data.get("customer_item_code") or ""
     ).strip()
+    # Quy ước 2026-12-19: báo giá chưa nhập Mã KH thì Mã KH hiển thị đúng Mã SP.
+    if not customer_code:
+        customer_code = product_code or item_code
     qty = _num(data.get("qty"))
     price_pre = _num_or_none(data.get("price_before_vat"))
     if price_pre is None:
@@ -1056,6 +1074,113 @@ def _fmt_height(value):
     return ("{0:.3f}".format(n)).rstrip("0").rstrip(".").replace(".", ",")
 
 
+def _line_thickness_mm(line, vars_dict=None, group=None):
+    """Độ dày (mm) đọc từ dòng vật tư; thiếu/0 ⇒ None.
+
+    Dòng nhôm chưa có độ dày riêng thì lấy biến `aluminum_thickness` của dòng
+    (đồng bộ quy tắc màn Pricing Center).
+    """
+    for key in ("total_thick_mm", "glass_thick", "thickness", "thick", "depth"):
+        val = _num_or_none(line.get(key))
+        if val is not None and val > 0:
+            return val
+    if group == "VL_NHOM" and isinstance(vars_dict, dict):
+        val = _num_or_none(vars_dict.get("aluminum_thickness"))
+        if val is not None and val > 0:
+            return val
+    return None
+
+
+def _line_screen_metrics(line, row_qty, group=None, vars_dict=None):
+    """Số liệu hiển thị 1 dòng vật tư theo đúng quy ước màn Pricing Center.
+
+    - Nhôm: toàn bộ chiều dài điền cột Rộng, độ dày điền cột Dày.
+    - Kính (2D): Rộng × Cao, không điền Dày.
+    - Vật tư phụ/phụ kiện: chỉ số lượng ⇒ SL/Tổng SL; có chiều dài ⇒ điền Rộng.
+    - Tổng Dài = Rộng × Tổng SL (1D); với tấm 2D là tổng diện tích Rộng × Cao.
+    """
+    data = line if isinstance(line, dict) else {}
+    rq = _num(row_qty)
+    if rq <= 0:
+        rq = 1.0
+    width_raw = _num_or_none(data.get("width"))
+    height_raw = _num_or_none(data.get("height"))
+    width = width_raw if width_raw is not None and width_raw > 0 else None
+    height = height_raw if height_raw is not None and height_raw > 0 else None
+    grp = _bucket_group(group if group is not None else data.get("cost_bucket"))
+    thickness = _line_thickness_mm(data, vars_dict=vars_dict, group=grp)
+    sl_raw = _num_or_none(data.get("qty"))
+    if sl_raw is None:
+        sl = 1.0 if _num_or_none(data.get("unit_qty")) == 1 else 0.0
+    else:
+        sl = sl_raw
+    total_sl = sl * rq
+    unit = str(data.get("unit") or "").strip().lower()
+
+    if grp == "VL_NHOM":
+        is_area = False
+        is_length = bool(width or height or unit in ("m", "kg"))
+        width_out = width if width is not None else height
+        height_out = None
+        thickness_out = thickness
+    elif grp == "VL_KINH":
+        is_area = bool(width and height)
+        is_length = (not is_area) and bool(width or height or unit in ("m", "kg"))
+        width_out = width if width is not None else height
+        height_out = height if is_area else None
+        thickness_out = None  # Kính chỉ Rộng × Cao, không điền Dày.
+    else:
+        is_area = bool(width and height)
+        is_length = (not is_area) and bool(width or height or unit in ("m", "kg"))
+        if is_area:
+            width_out, height_out = width, height
+        elif is_length:
+            width_out, height_out = (width if width is not None else height), None
+        else:
+            width_out, height_out = None, None
+        thickness_out = thickness
+
+    length_mm = width_out if is_length else None
+    weight = _num(data.get("weight_per_unit"))
+    kl = None
+    total_length_mm = None
+    if is_area and width and height:
+        area = width * height / 1_000_000.0 * total_sl
+        kl = area
+        # Tấm 2D: «Tổng Dài» = tổng diện tích Rộng × Cao (đồng bộ màn hình).
+        total_length_mm = area
+    elif is_length and length_mm:
+        total_length_mm = length_mm * total_sl
+        if weight > 0:
+            kl = length_mm * total_sl / 1000.0 * weight
+    return {
+        "kind": "area" if is_area else ("length" if is_length else "count"),
+        "sl": sl,
+        "total_sl": total_sl,
+        "width": width_out,
+        "height": height_out,
+        "thickness": thickness_out,
+        "length_mm": length_mm,
+        "total_length_mm": total_length_mm,
+        "weight_per_unit": weight if weight > 0 else None,
+        "kl": kl,
+    }
+
+
+def _line_install_text(line, row):
+    """Vị trí lắp đặt đọc được; không có dữ liệu ⇒ chuỗi rỗng (theo yêu cầu)."""
+    text = _install_position(line, row)
+    return "" if text == "—" else text
+
+
+def _fmt_qty_compact(value):
+    """Số lượng: số nguyên hiển thị không lẻ, số lẻ tối đa 3 chữ số."""
+    n = _num(value)
+    if abs(n - round(n)) < 1e-9:
+        return _fmt_num(n, 0)
+    return _fmt_dimension_value(n)
+
+
 def _install_position(line, row):
     text = str(line.get("install_position") or "").strip()
     if text and text != "—":
@@ -1092,9 +1217,19 @@ def build_materials_report(rows, quote_info=None, options=None):
     opts = options or {}
     bucket_labels = opts.get("bucket_labels") or {}
     item_images = opts.get("item_images") or {}
+    color_names = opts.get("color_names") or {}
     all_products, products, excluded, warnings = _split_products(rows)
     merged = {}
+
+    def _single(values):
+        if len(values) == 1:
+            return next(iter(values))
+        return None
+
     for row in products:
+        vars_dict = row.get("vars") or {}
+        if not isinstance(vars_dict, dict):
+            vars_dict = {}
         for line in row["lines"]:
             group = _bucket_group(line.get("cost_bucket"))
             code = str(line.get("item_code") or "").strip()
@@ -1114,6 +1249,19 @@ def build_materials_report(rows, quote_info=None, options=None):
                 if length_mm:
                     qty_total = pieces_total * _num(length_mm) / 1000.0
             amount = _line_amount(line, row["qty"])
+            metrics = _line_screen_metrics(line, row["qty"], group=group, vars_dict=vars_dict)
+            color_code = str(line.get("color") or "").strip()
+            if not color_code and group == "VL_NHOM":
+                color_code = str(vars_dict.get("aluminum_color") or "").strip()
+            elif not color_code and group == "VL_KINH":
+                color_code = str(vars_dict.get("color_glass") or "").strip()
+            color_label = _color_label(color_code, color_names) if color_code else ""
+            supplier_text = supplier_location_label(line.get("supplier_location"))
+            install_text = _line_install_text(line, row)
+            cut_angle_raw = str(
+                line.get("cut_angle") or vars_dict.get("cut_angle") or ""
+            ).strip()
+            cut_angle_text = _sanitize_enum_text(cut_angle_raw)
             existing = merged.get(key)
             if not existing:
                 existing = {
@@ -1128,6 +1276,15 @@ def build_materials_report(rows, quote_info=None, options=None):
                     "amount": 0.0,
                     "used_in": [],
                     "image": _safe_image_url(line.get("image") or item_images.get(code) or ""),
+                    "_widths": set(),
+                    "_heights": set(),
+                    "_thicknesses": set(),
+                    "total_length_mm": None,
+                    "kl": None,
+                    "_colors": [],
+                    "_suppliers": [],
+                    "_installs": [],
+                    "_cut_angles": [],
                 }
                 merged[key] = existing
             elif not existing.get("image"):
@@ -1139,11 +1296,43 @@ def build_materials_report(rows, quote_info=None, options=None):
             existing["amount"] += amount
             if not existing["uom"] and line.get("unit"):
                 existing["uom"] = str(line.get("unit")).strip()
+            if metrics["width"] is not None:
+                existing["_widths"].add(round(_num(metrics["width"]), 4))
+            if metrics["height"] is not None:
+                existing["_heights"].add(round(_num(metrics["height"]), 4))
+            if metrics["thickness"] is not None:
+                existing["_thicknesses"].add(round(_num(metrics["thickness"]), 4))
+            if metrics["total_length_mm"] is not None:
+                existing["total_length_mm"] = _num(existing["total_length_mm"]) + _num(
+                    metrics["total_length_mm"]
+                )
+            if metrics["kl"] is not None:
+                existing["kl"] = _num(existing["kl"]) + _num(metrics["kl"])
+            if color_label and color_label != "—" and color_label not in existing["_colors"]:
+                existing["_colors"].append(color_label)
+            if supplier_text and supplier_text not in existing["_suppliers"]:
+                existing["_suppliers"].append(supplier_text)
+            if install_text and install_text not in existing["_installs"]:
+                existing["_installs"].append(install_text)
+            if cut_angle_text and cut_angle_text not in existing["_cut_angles"]:
+                existing["_cut_angles"].append(cut_angle_text)
             used = row["product_code"] or row["item_name"]
             if used and used not in existing["used_in"]:
                 existing["used_in"].append(used)
 
     all_rows = list(merged.values())
+    for row in all_rows:
+        row["width_mm"] = _single(row.pop("_widths", set()))
+        row["height_mm"] = _single(row.pop("_heights", set()))
+        row["thickness_mm"] = _single(row.pop("_thicknesses", set()))
+        colors = row.pop("_colors", [])
+        suppliers = row.pop("_suppliers", [])
+        installs = row.pop("_installs", [])
+        angles = row.pop("_cut_angles", [])
+        row["color"] = ", ".join(colors) if colors else "—"
+        row["supplier"] = ", ".join(suppliers) if suppliers else "—"
+        row["install_position"] = ", ".join(installs)
+        row["cut_angle"] = ", ".join(angles) if angles else "—"
     groups = []
     group_stats = {}
     grand_total = 0.0
@@ -1582,7 +1771,7 @@ def build_aluminum_report(rows, quote_info=None, options=None):
                 "cut_angle": _sanitize_enum_text(str(cut_angle_raw).strip()) or "—",
                 "kg_per_m": kg_per_m,
                 "weight_kg": total_weight,
-                "supplier": str(line.get("supplier_location") or "").strip() or "—",
+                "supplier": supplier_location_label(line.get("supplier_location")) or "—",
                 "install_position": _install_position(line, row),
                 "total_length_m": total_length_m,
                 "image": _safe_image_url(
@@ -1645,7 +1834,7 @@ def build_glass_report(rows, quote_info=None, options=None):
                 "area": area,
                 "unit_price": unit_price,
                 "amount": amount,
-                "supplier": str(line.get("supplier_location") or "").strip() or "—",
+                "supplier": supplier_location_label(line.get("supplier_location")) or "—",
                 "install_position": _install_position(line, row),
                 "image": _safe_image_url(
                     line.get("image") or item_images.get(str(line.get("item_code") or "").strip()) or ""
@@ -1696,7 +1885,7 @@ def build_hardware_report(rows, quote_info=None, options=None):
                     "qty": 0.0,
                     "unit_price": _num(line.get("unit_price")),
                     "amount": 0.0,
-                    "supplier": str(line.get("supplier_location") or "").strip() or "—",
+                    "supplier": supplier_location_label(line.get("supplier_location")) or "—",
                     "used_in": [],
                     "image": _safe_image_url(line.get("image") or item_images.get(code) or ""),
                 }
@@ -1706,7 +1895,7 @@ def build_hardware_report(rows, quote_info=None, options=None):
             existing["qty"] += qty_total
             existing["amount"] += amount
             if not existing["supplier"] or existing["supplier"] == "—":
-                existing["supplier"] = str(line.get("supplier_location") or "").strip() or "—"
+                existing["supplier"] = supplier_location_label(line.get("supplier_location")) or "—"
             used = row["product_code"] or row["item_name"]
             if used and used not in existing["used_in"]:
                 existing["used_in"].append(used)
@@ -1887,6 +2076,7 @@ _REPORT_CSS = """
 .al-rpt .terms{margin-top:14px;font-size:11px;color:#3c4850;white-space:pre-line}
 .al-rpt .right{text-align:right}
 .al-rpt .meta-line{font-size:12px;color:#687178;margin:0 0 10px}
+.al-rpt .rpt-section-title{font-size:14px;color:#1a6db8;margin:14px 0 6px}
 .al-rpt .pill{display:inline-block;padding:2px 7px;border-radius:10px;background:#eef6fe;color:#1a6db8;font-size:11px;font-weight:700}
 .al-rpt .badge-muted{color:#8a949b}
 .al-rpt .rpt-warning{border:1px solid #f0b4b4;background:#fff5f5;color:#9b1c1c;padding:8px 10px;border-radius:6px;margin:0 0 10px;font-size:12px;line-height:1.5}
@@ -1990,23 +2180,32 @@ def _render_materials(data, quote_info):
     )
     all_rows = [r for grp in data["groups"] for r in grp["rows"]]
     show_image = any(r.get("image") for r in all_rows)
-    has_aluminum = any(r.get("group") == "VL_NHOM" for r in all_rows)
     headers = [{"label": _("STT"), "cls": "center"}]
     if show_image:
         headers.append({"label": _("Ảnh"), "cls": "center"})
     headers += [
         {"label": _("Mã vật tư"), "cls": "left"},
         {"label": _("Tên vật tư"), "cls": "left"},
-        {"label": _("ĐVT"), "cls": "left"},
+        {"label": _("Rộng (mm)"), "cls": "num"},
+        {"label": _("Cao (mm)"), "cls": "num"},
+        {"label": _("Dày (mm)"), "cls": "num"},
         {"label": _("Tổng SL"), "cls": "num"},
-    ]
-    if has_aluminum:
-        headers.append({"label": _("Độ dài (m)"), "cls": "num"})
-    headers += [
+        {"label": _("Tổng Dài"), "cls": "num"},
+        {"label": _("KL"), "cls": "num"},
+        {"label": _("ĐVT"), "cls": "left"},
+        {"label": _("Màu sắc"), "cls": "left"},
+        {"label": _("Nơi cấp"), "cls": "left"},
+        {"label": _("Vị trí lắp đặt"), "cls": "left"},
+        {"label": _("Góc cắt"), "cls": "left"},
         {"label": _("Đơn giá"), "cls": "num"},
         {"label": _("Thành tiền"), "cls": "num"},
     ]
     ncols = len(headers)
+
+    def _dim_cell(value):
+        text = _fmt_dimension_value(value)
+        return '<td class="num">{0}</td>'.format(_esc(text) if text else '<span class="badge-muted">—</span>')
+
     body = []
     for group in data["groups"]:
         group_uom = group.get("uom") or ""
@@ -2016,47 +2215,61 @@ def _render_materials(data, quote_info):
             )
         )
         for idx, row in enumerate(group["rows"], 1):
-            if group["code"] == "VL_NHOM":
-                qty_dec = 0
-                qty_val = row.get("pieces") if _num(row.get("pieces")) > 0 else row["qty"]
-            else:
-                qty_dec = 0 if group["code"] in ("VL_PK", "VL_VTP") else 3
-                qty_val = row["qty"]
+            qty_val = row.get("pieces") if _num(row.get("pieces")) > 0 else row["qty"]
             uom = row.get("uom") or group_uom or "—"
+            total_length = row.get("total_length_mm")
+            if total_length is not None and _num(total_length) <= 0:
+                total_length = None
+            kl = row.get("kl")
+            if kl is not None and _num(kl) <= 0:
+                kl = None
             cells = ['<td class="center">{0}</td>'.format(idx)]
             if show_image:
                 cells.append(_image_thumb_cell(row.get("image")))
             cells += [
                 '<td class="left">{0}</td>'.format(_esc(row["code"] or "—")),
                 '<td class="left">{0}</td>'.format(_esc(row["name"])),
+                _dim_cell(row.get("width_mm")),
+                _dim_cell(row.get("height_mm")),
+                _dim_cell(row.get("thickness_mm")),
+                '<td class="num">{0}</td>'.format(_esc(_fmt_qty_compact(qty_val))),
+                '<td class="num">{0}</td>'.format(
+                    _fmt_qty_compact(total_length) if total_length is not None else "—"
+                ),
+                '<td class="num">{0}</td>'.format(
+                    _fmt_num(kl, 2) if kl is not None else "—"
+                ),
                 '<td class="left">{0}</td>'.format(_esc(uom)),
-                '<td class="num">{0}</td>'.format(_fmt_num(qty_val, qty_dec)),
-            ]
-            if has_aluminum:
-                if group["code"] == "VL_NHOM":
-                    cells.append('<td class="num">{0}</td>'.format(_fmt_num(row.get("length_m"), 3)))
-                else:
-                    cells.append('<td class="badge-muted num">—</td>')
-            cells += [
+                '<td class="left">{0}</td>'.format(_esc(row.get("color") or "—")),
+                '<td class="left">{0}</td>'.format(_esc(row.get("supplier") or "—")),
+                '<td class="left">{0}</td>'.format(_esc(row.get("install_position") or "")),
+                '<td class="left">{0}</td>'.format(_esc(row.get("cut_angle") or "—")),
                 '<td class="num">{0}</td>'.format(_fmt_num(row["unit_price"], 0)),
                 '<td class="num"><b>{0}</b></td>'.format(_fmt_money(row["amount"], currency)),
             ]
             body.append("<tr>{0}</tr>".format("".join(cells)))
         body.append(
             '<tr class="sub-row"><td colspan="{0}" class="left">{1}</td>'
-            '<td class="num"></td><td class="num">{2}</td></tr>'.format(
-                ncols - 2,
+            '<td class="num">{2}</td></tr>'.format(
+                ncols - 1,
                 _esc(_("Cộng {0}").format(group["label"])),
                 _fmt_money(group["subtotal"], currency),
             )
         )
-    footer = '<tr><th colspan="{0}">{1}</th><th></th><th class="num">{2}</th></tr>'.format(
-        ncols - 2,
+    footer = '<tr><th colspan="{0}">{1}</th><th class="num">{2}</th></tr>'.format(
+        ncols - 1,
         _esc(_("TỔNG CỘNG")),
         _fmt_money(data["grand_total"], currency),
     )
-    return _stat_row(stats) + '<p class="meta-line">{0}</p>'.format(_esc(meta)) + _table(
-        headers, "".join(body), footer, min_width=120 * ncols
+    unit_note = _(
+        "Đơn vị: Tổng Dài của nhôm tính bằng mm; kính/tấm 2D tính bằng m²; "
+        "KL kính = diện tích (m²). «—» = không có số liệu."
+    )
+    return (
+        _stat_row(stats)
+        + '<p class="meta-line">{0}</p>'.format(_esc(meta))
+        + _table(headers, "".join(body), footer, min_width=130 * ncols)
+        + '<p class="rpt-note">{0}</p>'.format(_esc(unit_note))
     )
 
 
@@ -2069,73 +2282,90 @@ def _render_cost(data, quote_info):
     currency = (quote_info or {}).get("currency")
     show_image = any(r.get("image") for r in data.get("rows") or [])
     detail_columns = data.get("detail_columns") or []
-    use_detail = bool(detail_columns)
-    columns = detail_columns if use_detail else (data.get("columns") or [])
-    totals_src = data.get("detail_totals") if use_detail else data.get("totals")
-    has_src = data.get("detail_has") if use_detail else None
-    headers = [
-        {"label": _("Mã SP KH"), "cls": "left"},
-        {"label": _("Mã SP"), "cls": "left"},
-    ]
-    if show_image:
-        headers.append({"label": _("Ảnh"), "cls": "center"})
-    headers += [
-        {"label": _("Diễn giải / kích thước"), "cls": "left"},
-        {"label": _("Màu sắc"), "cls": "left"},
-        {"label": _("SL"), "cls": "num"},
-    ]
-    for col in columns:
-        cls = "right"
-        if col.get("is_final"):
-            cls += " final"
-        elif col.get("is_subtotal"):
-            cls += " sub"
-        headers.append({"label": col["label"], "cls": cls.strip()})
-    base_count = len(headers) - len(columns)
-    body = []
+
+    def _section_table(columns, values_key, totals_src, has_src):
+        headers = [
+            {"label": _("Mã SP KH"), "cls": "left"},
+            {"label": _("Mã SP"), "cls": "left"},
+        ]
+        if show_image:
+            headers.append({"label": _("Ảnh"), "cls": "center"})
+        headers += [
+            {"label": _("Diễn giải / kích thước"), "cls": "left"},
+            {"label": _("Màu sắc"), "cls": "left"},
+            {"label": _("SL"), "cls": "num"},
+        ]
+        for col in columns:
+            cls = "right"
+            if col.get("is_final"):
+                cls += " final"
+            elif col.get("is_subtotal"):
+                cls += " sub"
+            headers.append({"label": col["label"], "cls": cls.strip()})
+        base_count = len(headers) - len(columns)
+        body = []
+        for row in data["rows"]:
+            cells = [
+                '<td class="left">{0}</td>'.format(_esc(row["customer_code"] or "—")),
+                '<td class="left">{0}</td>'.format(_esc(row["product_code"] or "—")),
+            ]
+            if show_image:
+                cells.append(_image_thumb_cell(row.get("image")))
+            cells += [
+                '<td class="left">{0}<br><span class="muted small">{1}</span></td>'.format(
+                    _nl2br(row["description"] or row["item_name"]),
+                    _esc(row["dimensions"] or "—"),
+                ),
+                '<td class="left">{0}</td>'.format(_esc(row.get("color") or "—")),
+                '<td class="num">{0}</td>'.format(_fmt_num(row["qty"], 0)),
+            ]
+            row_values = row.get(values_key)
+            for col in columns:
+                val = (row_values or {}).get(col["key"])
+                if val is None:
+                    cells.append('<td class="badge-muted num">—</td>')
+                elif col["key"] == "sell" or col.get("is_final") or col.get("is_subtotal"):
+                    cells.append('<td class="num"><b>{0}</b></td>'.format(_fmt_money(val, currency)))
+                else:
+                    cells.append('<td class="num">{0}</td>'.format(_fmt_money(val, currency)))
+            body.append("<tr>{0}</tr>".format("".join(cells)))
+        total_cells = ['<th colspan="{0}">{1}</th>'.format(base_count, _esc(_("TỔNG CỘNG")))]
+        for col in columns:
+            if has_src is not None and not has_src.get(col["key"]):
+                total_cells.append('<th class="num">—</th>')
+            else:
+                total_cells.append(
+                    '<th class="num">{0}</th>'.format(
+                        _fmt_money((totals_src or {}).get(col["key"]), currency)
+                    )
+                )
+        return _table(
+            headers, "".join(body), "<tr>{0}</tr>".format("".join(total_cells)),
+            min_width=max(900, base_count * 130 + len(columns) * 120),
+        )
+
     note = _(
         "Ma trận chi phí ĐẦY ĐỦ theo từng sản phẩm: vật liệu (nhôm, kính, phụ "
         "kiện, VTP), nhân công (SX, LĐ), chi phí khác/overhead, lợi nhuận, "
         "VAT và giá bán theo đúng các dòng cost template thực tế. Số liệu lấy "
         "từ kết quả tính giá thật của từng dòng, nhân theo số lượng."
     )
-    for row in data["rows"]:
-        cells = [
-            '<td class="left">{0}</td>'.format(_esc(row["customer_code"] or "—")),
-            '<td class="left">{0}</td>'.format(_esc(row["product_code"] or "—")),
-        ]
-        if show_image:
-            cells.append(_image_thumb_cell(row.get("image")))
-        cells += [
-            '<td class="left">{0}<br><span class="muted small">{1}</span></td>'.format(
-                _nl2br(row["description"] or row["item_name"]),
-                _esc(row["dimensions"] or "—"),
+    # Thứ tự đợt 2026-12-19: «Chi tiết theo nhóm chi phí» ở TRÊN, «Cấu trúc
+    # chi phí đầy đủ (theo mẫu tính giá)» ở DƯỚI (đồng bộ màn Pricing Center).
+    sections = [
+        '<h4 class="rpt-section-title">{0}</h4>'.format(_esc(_("Chi tiết theo nhóm chi phí"))),
+        _section_table(data.get("columns") or [], "values", data.get("totals"), None),
+    ]
+    if detail_columns:
+        sections += [
+            '<h4 class="rpt-section-title">{0}</h4>'.format(
+                _esc(_("Cấu trúc chi phí đầy đủ (theo mẫu tính giá)"))
             ),
-            '<td class="left">{0}</td>'.format(_esc(row.get("color") or "—")),
-            '<td class="num">{0}</td>'.format(_fmt_num(row["qty"], 0)),
+            _section_table(
+                detail_columns, "detail_values", data.get("detail_totals"), data.get("detail_has")
+            ),
         ]
-        row_values = row.get("detail_values") if use_detail else row.get("values")
-        for col in columns:
-            val = (row_values or {}).get(col["key"])
-            if val is None:
-                cells.append('<td class="badge-muted num">—</td>')
-            elif col["key"] == "sell" or col.get("is_final") or col.get("is_subtotal"):
-                cells.append('<td class="num"><b>{0}</b></td>'.format(_fmt_money(val, currency)))
-            else:
-                cells.append('<td class="num">{0}</td>'.format(_fmt_money(val, currency)))
-        body.append("<tr>{0}</tr>".format("".join(cells)))
-    total_cells = ['<th colspan="{0}">{1}</th>'.format(base_count, _esc(_("TỔNG CỘNG")))]
-    for col in columns:
-        if has_src is not None and not has_src.get(col["key"]):
-            total_cells.append('<th class="num">—</th>')
-        else:
-            total_cells.append(
-                '<th class="num">{0}</th>'.format(_fmt_money((totals_src or {}).get(col["key"]), currency))
-            )
-    return '<p class="meta-line">{0}</p>'.format(_esc(note)) + _table(
-        headers, "".join(body), "<tr>{0}</tr>".format("".join(total_cells)),
-        min_width=max(900, base_count * 130 + len(columns) * 120),
-    )
+    return '<p class="meta-line">{0}</p>'.format(_esc(note)) + "".join(sections)
 
 
 def _render_aluminum(data, quote_info):

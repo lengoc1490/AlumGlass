@@ -1547,10 +1547,12 @@ _GLASS_PRICE_APPROX_NOTE = (
 
 
 def _glass_price_note_missing(price_list):
-    """Câu "chưa có giá" — nêu TÊN bảng giá để người dùng biết chỗ kiểm."""
+    """Câu "chưa có giá" — nêu TÊN bảng giá và việc cần làm, ⛔ mã kỹ thuật."""
     if price_list:
-        return 'Mã kính này chưa có giá trong bảng giá "%s".' % price_list
-    return "Mã kính này chưa có giá trong bảng giá đang dùng."
+        return ('Kính này chưa có giá trong bảng giá "%s". Chọn kính khác cho '
+                'vị trí này hoặc nhập giá cho kính này trong bảng giá rồi thử lại.' % price_list)
+    return ("Kính này chưa có giá trong bảng giá đang dùng. Chọn kính khác cho "
+            "vị trí này hoặc nhập giá cho kính này trong bảng giá rồi thử lại.")
 
 
 def _prepare_glass_price_context(quotation_item_name, params=None):
@@ -1736,6 +1738,55 @@ def get_glass_master_price(quotation_item_name, glass_code, params=None):
         gm_rows = frappe.get_all(
             "AL Glass Master", filters={"name": glass_code},
             fields=["name", "glass_name"])
+        if not gm_rows:
+            # Mã kính đại diện là Item (KINH_01…): AL Glass Master mẫu giữ
+            # item_code chính xác (KINH-LOWE-24) nên không luôn có record
+            # trùng mã. Tra Glass Master theo item_code, rồi tới Item có cờ
+            # «Kính đại diện» — vẫn tra giá theo ĐÚNG mã Item này.
+            try:
+                gm_rows = frappe.get_all(
+                    "AL Glass Master", filters={"item_code": glass_code},
+                    fields=["name", "glass_name"])
+            except Exception:
+                gm_rows = []
+            if gm_rows:
+                glass_name = gm_rows[0].get("glass_name") or ""
+                resolved = _resolve_glass_price(
+                    quotation_item_name, glass_code, params=params)
+                return {
+                    "success": True,
+                    "code": glass_code,
+                    "name": glass_name,
+                    "price": resolved["price"],
+                    "price_list": resolved["price_list"],
+                    "has_price": resolved["has_price"],
+                    "approx": resolved["approx"],
+                    "note": resolved["note"],
+                }
+            item_rows = []
+            try:
+                item_rows = frappe.get_all(
+                    "Item", filters={"name": glass_code},
+                    fields=["name", "item_name", "al_is_glass_representative"],
+                    limit_page_length=1) or []
+            except Exception:
+                item_rows = []
+            if not item_rows or not item_rows[0].get("al_is_glass_representative"):
+                # Câu người đọc, ⛔ không phơi tên API/field kỹ thuật.
+                return {"success": False, "message": "Không tìm thấy mã kính này."}
+            glass_name = item_rows[0].get("item_name") or glass_code
+            resolved = _resolve_glass_price(
+                quotation_item_name, glass_code, params=params)
+            return {
+                "success": True,
+                "code": glass_code,
+                "name": glass_name,
+                "price": resolved["price"],
+                "price_list": resolved["price_list"],
+                "has_price": resolved["has_price"],
+                "approx": resolved["approx"],
+                "note": resolved["note"],
+            }
     if not gm_rows:
         # Câu người đọc, ⛔ không phơi tên API/field kỹ thuật.
         return {"success": False, "message": "Không tìm thấy mã kính này."}
@@ -1831,6 +1882,7 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
 
     accessory_set_code = ""
     accessory_set_name = ""
+    accessory_brand = ""
     accessory_source = (bom_set.get("default_accessory_set")
                         or bom_set.get("pk_set"))
     if accessory_source:
@@ -1838,6 +1890,7 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
             acc = frappe.get_cached_doc("AL Accessory Set", accessory_source)
             accessory_set_code = acc.set_code or accessory_source
             accessory_set_name = acc.set_name or ""
+            accessory_brand = str(acc.get("brand") or "").strip()
         except frappe.DoesNotExistError:
             accessory_set_code = accessory_source
             accessory_set_name = ""
@@ -1961,14 +2014,43 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
     # lập trong "Kính theo vị trí", KHÔNG bắt buộc phải cấu hình sẵn
     # `default_glass_master` trên AL BOM (xem glass_group_resolver.py để
     # hiểu công thức rep — PHẢI khớp 100% với bom_orchestrator.py).
-    from alumglass.al_bom_engine.glass_group_resolver import glass_group_rep
-    from alumglass.al_bom_engine.glass_group_resolver import fetch_glass_category_codes
+    from alumglass.al_bom_engine.glass_group_resolver import (
+        fetch_glass_category_codes,
+        glass_default_code,
+        glass_group_rep,
+        is_representative_glass,
+    )
 
     glass_groups = []
     _seen_rep = set()
     slug_labels_kinh = _get_slug_labels()
+    _bom_items_for_glass = list(bom_set.get("items", []) or [])
     _glass_cats = fetch_glass_category_codes(
-        {it.get("category", "") for it in bom_set.get("items", []) or [] if it.get("category")})
+        {it.get("category", "") for it in _bom_items_for_glass if it.get("category")})
+
+    # Danh sách kính đại diện cho ô chọn (Link Item, lọc cùng điều kiện với
+    # endpoint `glass_representative_item_query` của AL Bom Item) — 1 query,
+    # ⛔ N+1; chỉ chạy khi BOM thật sự có dòng kính đại diện.
+    _representative_glass_options = []
+    if any(it.get("category") in _glass_cats and is_representative_glass(it)
+           for it in _bom_items_for_glass):
+        try:
+            _imeta_glass = frappe.get_meta("Item")
+            if not hasattr(_imeta_glass, "has_field") or _imeta_glass.has_field("al_is_glass_representative"):
+                _rows_rep = frappe.get_all(
+                    "Item",
+                    filters={"al_is_glass_representative": 1, "disabled": 0,
+                             "has_variants": 0},
+                    fields=["name", "item_name"],
+                    order_by="name",
+                    limit_page_length=200,
+                ) or []
+                _representative_glass_options = [
+                    {"value": r.get("name"), "label": r.get("item_name") or r.get("name") or ""}
+                    for r in _rows_rep if r.get("name")
+                ]
+        except Exception:
+            _representative_glass_options = []
 
     # ── 3b. Pha 3 + phase 1.5 — trạng thái THẬT của kính cho báo giá đang mở.
     # `saved`/`glass_master` đọc từ `al_bom_vars`; phần effective/giá dùng
@@ -2021,13 +2103,14 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
         # "'QuotationItem' object is not callable".
         _glass_price_context, _qi_doc = _prepare_glass_price_context(row_name)
 
-    for item in bom_set.get("items", []) or []:
+    for item in _bom_items_for_glass:
         if item.get("category") not in _glass_cats:
             continue
         rep, is_real_master = glass_group_rep(item)
         if rep in _seen_rep:
             continue
         _seen_rep.add(rep)
+        is_rep_glass = bool(is_representative_glass(item) and not is_real_master)
 
         if is_real_master:
             label = rep
@@ -2049,11 +2132,15 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
                 except frappe.DoesNotExistError:
                     label = ""
             label = label or slug
-            default_val = ""  # không có mã mặc định — bắt buộc user tự chọn
+            if is_rep_glass:
+                default_val = str(item.get("item_code") or "").strip()
+            else:
+                default_val = ""  # không có mã mặc định — bắt buộc user tự chọn
 
         # ── Mã kính engine SẼ dùng cho báo giá này (ĐÚNG thứ tự ưu tiên của
         # `BomOrchestrator._resolve_glass_override`): đã chọn ở dialog →
-        # override global cũ → mặc định khai trên dòng BOM → item_code dòng.
+        # override global cũ → mặc định khai trên dòng BOM → item_code dòng
+        # (với dòng «Kính đại diện» là mã kính đại diện mặc định KINH_01…).
         saved_code = _saved_glass_map.get(rep) or ""
         if saved_code:
             effective_code, effective_source = saved_code, "saved"
@@ -2072,6 +2159,9 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
             "default": default_val,
             "slug": item.get("slug") or "",
             "is_real_master": is_real_master,
+            "is_representative_glass": is_rep_glass,
+            "link_doctype": "Item" if is_rep_glass else "AL Glass Master",
+            "glass_options": list(_representative_glass_options) if is_rep_glass else [],
             "saved": saved_code,
             "effective_code": effective_code,
             "effective_source": effective_source,
@@ -2196,6 +2286,7 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
         "brand": brand,
         "accessory_set_code": accessory_set_code,
         "accessory_set_name": accessory_set_name,
+        "accessory_brand": accessory_brand,
         # V6 Phase 1: thông tin sản phẩm (ảnh + mã) cho đầu dialog
         "representative_item": getattr(bom, "representative_item", ""),
         "item_code": _get_item_code(bom),
@@ -2306,7 +2397,17 @@ def product_item_query(doctype, txt, searchfield, start, page_len, filters, as_d
         )
         group_names += descendants
 
-    # ── 2. Item trong các group đó (name = item_code) ──
+    # ── 2. Item trong các group đó (name = item_code), lọc txt TRONG SQL ──
+    # Phải lọc txt trước LIMIT: danh sách sản phẩm vượt page_len mà lọc ở
+    # Python sau `get_all` thì gõ mã/tên nằm ngoài trang đầu sẽ không thấy.
+    txt = txt.strip()
+    query_kwargs = {}
+    if txt:
+        pattern = "%" + txt + "%"
+        query_kwargs["or_filters"] = [
+            ["name", "like", pattern],
+            ["item_name", "like", pattern],
+        ]
     items = frappe.get_all(
         "Item",
         filters={
@@ -2316,20 +2417,18 @@ def product_item_query(doctype, txt, searchfield, start, page_len, filters, as_d
         },
         fields=["name", "item_name"],
         order_by="name",
+        limit_start=max(int(start or 0), 0),
         limit_page_length=page_len,
+        **query_kwargs,
     )
 
-    # ── 3. Lọc theo txt (item_code / item_name chứa txt) ──
-    txt_lower = txt.lower()
-    filtered = [
-        it for it in items
-        if not txt or txt_lower in (it["name"] or "").lower()
-        or txt_lower in (it["item_name"] or "").lower()
+    rows = [
+        {"name": it.get("name"), "item_name": it.get("item_name") or ""}
+        for it in (items or [])
     ]
-
     if as_dict:
-        return filtered
-    return [(it["name"], it["item_name"] or "") for it in filtered]
+        return rows
+    return [(it["name"], it["item_name"]) for it in rows]
 
 
 # ══════════════════════════════════════════════════════════════════════

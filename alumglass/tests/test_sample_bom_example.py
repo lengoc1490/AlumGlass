@@ -672,7 +672,8 @@ class TestSeedIdempotent(unittest.TestCase):
         self.assertEqual(bom["variable_set"], "VS-CDMQ")
         self.assertEqual(bom["default_accessory_set"], mod.ACCESSORY_SET)
         self.assertEqual(bom["default_cost_template"], "CT-01-STANDARD")
-        self.assertEqual(bom["representative_item"], "XF-C3328")
+        self.assertEqual(bom["representative_item"], mod.REPRESENTATIVE_ITEM)
+        self.assertEqual(bom["representative_item"], "CDMQ-2C + FIX")
         self.assertEqual(len(bom["items"]), 14)
         old_bom = next(r for r in store["AL BOM"]
                        if r.get("bom_code") == "BOM-CDMQ-2C")

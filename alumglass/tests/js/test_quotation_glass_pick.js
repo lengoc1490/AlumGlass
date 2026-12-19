@@ -5178,6 +5178,197 @@ checkAsync("(27h) F3 — bulk async kết quả về còn lỗi phụ kiện ⇒
         "msgprint phải nêu rõ dòng nào và lỗi gì: " + JSON.stringify(msgs));
 });
 
+// ═════════════════════════════════════════════════════════════════════════
+// (28) Kính đại diện (Item) + Hãng phụ kiện trong hộp thoại (2026-12-19)
+//   - KINH_xx của kính đại diện là Item HỢP LỆ: ⛔ cảnh báo «không phải kính
+//     trong danh mục», phải set vào ô Link và dùng query kính đại diện.
+//   - Nhãn hiển thị lấy từ `glass_options` / `effective_name`.
+//   - Thêm ô «Hãng phụ kiện» (Link Brand) và lọc «Bộ phụ kiện» theo hãng.
+// ═════════════════════════════════════════════════════════════════════════
+
+check("(28a) pick.initial: kính đại diện (Item) ⇒ KINH_xx hợp lệ, set vào Link", () => {
+    const g = {
+        is_representative_glass: true, link_doctype: "Item",
+        rep: "KINH_1", default: "KINH_01", effective_code: "KINH_01",
+        effective_source: "bom_default", effective_is_glass_master: false,
+    };
+    eq(pick.initial(g, ""), {
+        code: "KINH_01", source: "bom_default", set_value: true, is_glass_master: true,
+    });
+    eq(pick.is_representative(g), true);
+    eq(pick.link_doctype(g), "Item");
+    // Chỉ có `link_doctype: "Item"` (thiếu cờ) cũng nhận là kính đại diện.
+    eq(pick.is_representative({ link_doctype: "Item" }), true);
+    eq(pick.link_doctype({ link_doctype: "Item" }), "Item");
+    // Nhóm cũ (AL Glass Master) giữ hành vi cũ: mã giữ chỗ ⛔ set vào Link.
+    const old = pick.initial({
+        default: "KINH_01", effective_code: "KINH_01",
+        effective_source: "item_code", effective_is_glass_master: false,
+    }, "");
+    eq(old, { code: "KINH_01", source: "item_code", set_value: false, is_glass_master: false });
+    eq(pick.link_doctype({ is_representative_glass: false, link_doctype: "AL Glass Master" }), "AL Glass Master");
+});
+
+check("(28b) pick.status: kính đại diện ⛔ cảnh báo «không phải kính trong danh mục»", () => {
+    const rep = pick.status("bom_default", {
+        code: "KINH_01", name: "Kính cường lực 10mm",
+        is_glass_master: false, is_representative_glass: true,
+    });
+    assert(rep.text.indexOf("không phải kính trong danh mục") < 0, rep.text);
+    eq(rep.tone, "muted");
+    assert(rep.text.indexOf("Kính cường lực 10mm (KINH_01)") >= 0, rep.text);
+    // Chỉ ô AL Glass Master mới dùng câu cảnh báo cũ.
+    const old = pick.status("bom_default", { code: "KINH_01", is_glass_master: false });
+    assert(old.text.indexOf("không phải kính trong danh mục") >= 0, old.text);
+    eq(old.tone, "warn");
+});
+
+check("(28c) pick.option_label: ưu tiên tên đọc được, không phơi mã thô", () => {
+    const g = {
+        glass_options: [
+            { value: "KINH_01", label: "Kính cường lực 10mm" },
+            { value: "KINH_02", label: "Kính trắng 5mm" },
+        ],
+        effective_code: "KINH_02", effective_name: "Kính trắng 5mm",
+    };
+    eq(pick.option_label(g, "KINH_01"), "Kính cường lực 10mm");
+    eq(pick.option_label(g, "KINH_02"), "Kính trắng 5mm");
+    eq(pick.option_label({ effective_code: "KINH_03", effective_name: "Kính mờ" }, "KINH_03"), "Kính mờ");
+    eq(pick.option_label({}, "KINH_04"), "KINH_04");
+    eq(pick.option_label(g, ""), "");
+});
+
+function fakeDialogWrapper() {
+    return {
+        length: 1, _html: "",
+        html(v) { if (v === undefined) return this._html; this._html = String(v); return this; },
+        empty() { return this; },
+        append() { return this; },
+        find() { return this; },
+        css() { return this; },
+        text(v) { if (v === undefined) return this._html; this._html = String(v); return this; },
+        on() { return this; }, off() { return this; },
+    };
+}
+
+check("(28d) dialog: ô Hãng phụ kiện (Brand) + Bộ phụ kiện lọc theo hãng", () => {
+    const D = quotation.quotation.ItemParamDialog.prototype;
+    const dlg = Object.create(D);
+    dlg.child_doc = { al_bom: "" };
+    dlg._version_default_for_field = () => "";
+    dlg._bom_meta = { accessory_brand: "DRAHO", accessory_set_code: "ACC-1", accessory_set_name: "Bộ Draho" };
+    dlg.dialog = { fields_dict: {} };
+    const fields = dlg._build_dialog_fields();
+    const brandDf = fields.find((f) => f && f.fieldname === "al_accessory_brand");
+    assert(!!brandDf, "phải có ô Hãng phụ kiện");
+    eq(brandDf.fieldtype, "Link");
+    eq(brandDf.options, "Brand");
+    const setDf = fields.find((f) => f && f.fieldname === "al_accessory_set");
+    assert(!!setDf && typeof setDf.get_query === "function", "Bộ phụ kiện phải có get_query");
+    eq(setDf.get_display("ACC-1"), "Bộ Draho");
+    dlg._dialog_field_value = () => "HANG-KHAC";
+    const q1 = setDf.get_query();
+    eq(q1.query, "alumglass.api.pricing_center.accessory_set_query");
+    eq(q1.filters.brand, "HANG-KHAC");
+    dlg._dialog_field_value = () => undefined;
+    const q2 = setDf.get_query();
+    eq(q2.filters.brand, "DRAHO", "trống ⇒ rơi về hãng phụ kiện của BOM");
+});
+
+check("(28e) dialog: nạp/lưu _accessory_brand đúng nguồn (existing → meta)", () => {
+    const D = quotation.quotation.ItemParamDialog.prototype;
+    const dlg = Object.create(D);
+    dlg.child_doc = {
+        al_bom: "BOM-1",
+        al_bom_vars: JSON.stringify({ _accessory_brand: "HANG-DA-LUU", _accessory_set: "ACC-1" }),
+    };
+    dlg._bom_meta = { bom_code: "BOM-1", accessory_brand: "HANG-BOM", accessory_set_code: "ACC-BOM" };
+    dlg.dialog = { fields_dict: {} };
+    const values = {};
+    ["al_bom_name", "al_accessory_brand", "al_accessory_set", "al_profile_system",
+        "al_cost_template", "al_brand"].forEach((fn) => {
+        dlg.dialog.fields_dict[fn] = { set_value: (v) => { values[fn] = v; } };
+    });
+    dlg._render_product_header = () => {};
+    dlg._render_bom_info(true);
+    eq(values.al_accessory_brand, "HANG-DA-LUU");
+    eq(values.al_accessory_set, "ACC-1");
+    // Chưa có trong vars ⇒ lấy hãng của BOM.
+    dlg.child_doc.al_bom_vars = "{}";
+    dlg._render_bom_info(true);
+    eq(values.al_accessory_brand, "HANG-BOM");
+    eq(values.al_accessory_set, "ACC-BOM");
+    // _collect_overrides ghi _accessory_brand khi khác mặc định BOM.
+    const dlg2 = makeSaveDialog({ bom_meta: { accessory_brand: "HANG-BOM" } });
+    dlg2._dialog_field_value = (fn) => (fn === "al_accessory_brand" ? "HANG-DA-LUU" : "");
+    const over = dlg2._collect_overrides();
+    eq(over._accessory_brand, "HANG-DA-LUU");
+    dlg2._dialog_field_value = (fn) => (fn === "al_accessory_brand" ? "HANG-BOM" : "");
+    const same = dlg2._collect_overrides();
+    assert(!("_accessory_brand" in same), "brand trùng mặc định BOM ⇒ ⛔ ghi override rác");
+});
+
+check("(28f) dialog: ô kính đại diện dùng Link Item + query kính đại diện + nhãn tên", () => {
+    const D = quotation.quotation.ItemParamDialog.prototype;
+    const dlg = Object.create(D);
+    dlg.dialog = { fields_dict: {} };
+    ["size_vars_container", "glass_vars_container", "accessory_vars_container",
+        "color_vars_container", "system_vars_container", "input_vars_container"].forEach((fn) => {
+        dlg.dialog.fields_dict[fn] = { $wrapper: fakeDialogWrapper() };
+    });
+    dlg.child_doc = { al_bom: "BOM-1", al_bom_vars: "{}", qty: 1, name: "" };
+    dlg._var_meta = {};
+    dlg._ensure_variable_meta = () => {};
+    dlg._bind_auto_preview_listeners = () => {};
+    dlg._var_controls = [];
+    dlg._glass_controls = [];
+    dlg._color_controls = [];
+    dlg._dialog_ready = false;
+    dlg._glass_pending_recalc = false;
+    const repGroup = {
+        rep: "KINH_1", label: "Kính cánh", is_representative_glass: true, link_doctype: "Item",
+        effective_code: "KINH_01", default: "KINH_01", effective_source: "bom_default",
+        effective_is_glass_master: false, effective_name: "Kính cường lực 10mm",
+        glass_options: [{ value: "KINH_01", label: "Kính cường lực 10mm" }],
+        has_price: true, price: 300000, price_list: "BG 2026", price_approx: false,
+    };
+    dlg._bom_meta = { glass_groups: [repGroup], color_groups: [], variables: [] };
+    const captured = [];
+    const oldMake = global.frappe.ui.form.make_control;
+    global.frappe.ui.form.make_control = (opts) => {
+        const ctrl = {
+            df: opts.df,
+            value: undefined,
+            $input: { on() { return this; }, off() { return this; } },
+            make_input() {}, refresh() {},
+            set_value(v) { this.value = v; },
+            get_value() { return this.value; },
+        };
+        captured.push(ctrl);
+        return ctrl;
+    };
+    try {
+        dlg._render_vars_container([], false);
+    } finally {
+        if (oldMake === undefined) delete global.frappe.ui.form.make_control;
+        else global.frappe.ui.form.make_control = oldMake;
+    }
+    eq(captured.length, 1, "phải dựng đúng 1 ô kính");
+    const ctrl = captured[0];
+    eq(ctrl.df.options, "Item", "kính đại diện chọn từ Item");
+    assert(typeof ctrl.df.get_query === "function", "phải có query kính đại diện");
+    const q = ctrl.df.get_query();
+    eq(q.query, "alumglass.al_bom_engine.doctype.al_bom_item.al_bom_item.glass_representative_item_query");
+    eq(ctrl.df.get_display("KINH_01"), "Kính cường lực 10mm");
+    eq(ctrl.value, "KINH_01", "mã KINH_xx hợp lệ phải được set vào ô Link");
+    eq(dlg._glass_controls.length, 1);
+    const entry = dlg._glass_controls[0];
+    eq(entry.is_representative_glass, true);
+    eq(entry.is_glass_master, true);
+    eq(entry.display_name, "Kính cường lực 10mm");
+    eq(entry.placeholder_code, "", "kính đại diện ⛔ là mã giữ chỗ");
+});
+
 function printSummary() {    console.log("\n" + "=".repeat(60));
     console.log("  TOTAL: " + (passed + failed.length) + "  PASS: " + passed +
         "  FAIL: " + failed.length);

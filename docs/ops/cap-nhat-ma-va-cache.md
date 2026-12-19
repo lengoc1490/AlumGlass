@@ -70,6 +70,13 @@
 > (quotation_dialog_core.js, quotation.js, build_beacon.js cùng nhau). Sau khi
 > kéo mã: `bench build --app alumglass` + hard reload.
 >
+> **2026-12-19b (dấu build mới):** dialog Tham số BOM — ô kính đại diện
+> chọn từ `Item` (kèm query kính đại diện, nhãn tên kính đọc được từ
+> `glass_options`, không cảnh báo oan KINH_xx) và thêm ô «Hãng phụ kiện» lọc
+> danh sách bộ phụ kiện theo hãng. Bump `quotation_dialog_core.js?v=1.0.10`,
+> `build_beacon.js?v=0.0.18`; dấu `__build__` / `alumglass_build_expected` =
+> `2026-12-19b`.
+>
 > **2026-12-19a (dấu build mới):** dialog Tham số BOM + dialog Kết quả tính giá
 > có thêm 1 nút «Mở rộng tất cả» / «Thu gọn tất cả» ở đầu dialog cho mọi mục
 > collapsible (Section Frappe + `<details>` kết quả). Asset:

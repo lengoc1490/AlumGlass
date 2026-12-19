@@ -17,13 +17,17 @@ from alumglass.setup.accessory_draho import (
     DRAHO_VARIABLE_SET,
     SELECTION_VARIABLES,
 )
+from alumglass.setup.sample_products import (
+    SAMPLE_BOM_REPRESENTATIVE_ITEMS,
+    ensure_all as ensure_sample_products,
+)
 
 def seed_all():
     _uoms(); _global_vars(); _seed_async_threshold(); _item_groups(); _brands(); _color_standards()
     _profile_systems(); _glass_types(); _glass_masters(); _calc_methods()
     _cost_buckets(); _product_type(); _material_categories(); _slug_library()
     _variable_library();
-    _variable_set(); _calc_rules(); _items(); _item_prices()
+    _variable_set(); _calc_rules(); _items(); _sample_products(); _item_prices()
     _dynamic_item_rules(); _pricing_dimensions(); _variable_dimension_mapping()
     _cost_template()
     _accessory_set(); _accessory_set_draho(); _bom_items_and_set(); _bom(); _bom_version()
@@ -74,19 +78,21 @@ def _seed_async_threshold():
 def _item_groups():
     for n,p,ig in [("NHOM_PROFILE","",1),("NHOM_XINGFA","NHOM_PROFILE",0),("NHOM_ALUMIL","NHOM_PROFILE",0),("KINH","",0),("VTP","",0),("ACCESSORY","",0)]:
         if not _ex("Item Group",n): _ins(frappe.get_doc({"doctype":"Item Group","item_group_name":n,"parent_item_group":p or "All Item Groups","is_group":ig}))
-    # SAN_PHAM: group cha cho SẢN PHẨM HOÀN CHỈNH (Item bán ra) — dùng làm filter
-    # cho field "Mã sản phẩm" (AL BOM.representative_item /
-    # AL Accessory Set.item_code). Item Group name = "SAN_PHAM" (code dùng trong
-    # get_query filter), tên tiếng Việt đặt trong description. Job này CHỈ tạo
-    # group, KHÔNG seed Item sản phẩm mới (sẽ tạo ở job khác).
+    # SAN_PHAM: nhóm LÁ cho SẢN PHẨM HOÀN CHỈNH (Item bán ra) — Item sản phẩm
+    # thuộc TRỰC TIẾP nhóm này nên is_group=0 (ERPNext lọc Item Group theo
+    # is_group=0). Item Group name = "SAN_PHAM" (code dùng trong get_query
+    # filter), tên tiếng Việt đặt trong description.
     if not _ex("Item Group", "SAN_PHAM"):
         _ins(frappe.get_doc({
             "doctype": "Item Group",
             "item_group_name": "SAN_PHAM",
             "parent_item_group": "All Item Groups",
-            "is_group": 1,
+            "is_group": 0,
             "description": "Sản phẩm hoàn chỉnh — Item bán ra (mã sản phẩm) cho quotation.",
         }))
+    elif int(frappe.db.get_value("Item Group", "SAN_PHAM", "is_group") or 0):
+        frappe.db.set_value("Item Group", "SAN_PHAM", "is_group", 0,
+                            update_modified=False)
 
 def _brands():
     for b in ["XINGFA","ALUMIL","KINLONG",DRAHO_BRAND]:
@@ -110,7 +116,7 @@ def _glass_types():
 
 def _glass_masters():
     for c,n,t,g in [("KINH-LOWE-24","Kính Low-E 24mm",24,"LOWE"),("KINH-DON-8","Kính dán 8mm",8,"DON")]:
-        if not _ex("AL Glass Master",c): _ins(frappe.get_doc({"doctype":"AL Glass Master","glass_code":c,"glass_name":n,"total_thick_mm":t,"glass_type":g}))
+        if not _ex("AL Glass Master",c): _ins(frappe.get_doc({"doctype":"AL Glass Master","glass_code":c,"glass_name":n,"total_thick_mm":t,"glass_type":g,"item_code":c}))
 
 # 12 pattern chuẩn theo v28.md §C.4 (Phase 1a) + 2 alias legacy (backward-compat).
 # (code, tên tiếng Việt, calc_formula hiển thị, calc_fn, input_vars, output_unit, group, sort_order)
@@ -336,6 +342,11 @@ def _items():
     for c,n,ig,b,u in DRAHO_ITEMS:
         if not _ex("Item",c): _ins(frappe.get_doc({"doctype":"Item","item_code":c,"item_name":n,"item_group":ig,"brand":b or None,"stock_uom":u,"weight_per_unit":0,"is_stock_item":1}))
 
+def _sample_products():
+    """10 kính đại diện KINH_01..10 + 18 Item sản phẩm mẫu (idempotent)."""
+    ensure_sample_products()
+
+
 def _item_prices():
     codes = ["NHOM-XINGFA","XF55-KB-20","XF55-CANH-20","C3211-20","C3210-20","C3209-20","KINH-LOWE-24","KINH-DON-8","KEO-TT-01","KEO-TT-02","GIO-EPDM-55","VIT-TK-35X16","KL-MZS20","KL-KHOA-01","KL-T-MJ06"] + [row[0] for row in DRAHO_ITEMS]
     for c in codes:
@@ -401,14 +412,24 @@ def _accessory_set_draho():
         })
     _ins(doc)
 
+def _glass_category_flag(cat, cache):
+    """Cờ ẩn `is_glass_category` cho dòng BOM mẫu (theo requires_glass_master)."""
+    if not cat:
+        return 0
+    if cat not in cache:
+        cache[cat] = 1 if frappe.db.get_value(
+            "AL Material Category", cat, "requires_glass_master") else 0
+    return cache[cat]
+
 def _bom_items_and_set():
     # AL Bom Set đã gộp vào AL BOM — tạo thẳng AL BOM kèm các dòng vật tư.
     if _ex("AL BOM","BOM-CDMQ-2C"): return
-    doc=frappe.get_doc({"doctype":"AL BOM","bom_code":"BOM-CDMQ-2C","bom_name":"Cửa đi 2 cánh mở quay + ô kính","product_type":"DOOR","brand":"XINGFA","representative_item":"NHOM-XINGFA","profile_system":"XINGFA_55","variable_set":"VS-CDMQ","default_accessory_set":DRAHO_ACCESSORY_SET_CODE,"default_cost_template":"CT-01-STANDARD"})
+    doc=frappe.get_doc({"doctype":"AL BOM","bom_code":"BOM-CDMQ-2C","bom_name":"Cửa đi 2 cánh mở quay + ô kính","product_type":"DOOR","brand":"XINGFA","representative_item":SAMPLE_BOM_REPRESENTATIVE_ITEMS["BOM-CDMQ-2C"],"profile_system":"XINGFA_55","variable_set":"VS-CDMQ","default_accessory_set":DRAHO_ACCESSORY_SET_CODE,"default_cost_template":"CT-01-STANDARD"})
     items=[("khung_ngang_tren","Fixed","XF55-KB-20","W_mm","","1","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("khung_ngang_duoi","Fixed","XF55-KB-20","W_mm","","1","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("khung_dung","Fixed","XF55-KB-20","H_mm","","2","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("do_ngang","Fixed","XF55-KB-20","W_mm - 2*OFFSET_DO_NGANG","","1","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("canh_ngang","Fixed","XF55-CANH-20","safe_div(W_mm, n_panel, 0) - OFFSET_FRAME","","2*n_panel","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("canh_dung","Fixed","XF55-CANH-20","(H_mm-TransomHeight_mm) - OFFSET_FRAME","","2*n_panel","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("kinh_tren","Fixed","KINH-LOWE-24","W_mm - 2*OFFSET_FIXED","TransomHeight_mm - OFFSET_FIXED","1","AREA","VL_KINH","Fixed",""),("kinh_duoi","Fixed","KINH-LOWE-24","safe_div(W_mm, n_panel, 0) - OFFSET_GLASS","(H_mm-TransomHeight_mm) - OFFSET_GLASS","n_panel","AREA","VL_KINH","Fixed",""),("nep_kinh_tren","Rule","","2*(items.kinh_tren.width + items.kinh_tren.height)","","2","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("nep_kinh_duoi","Rule","","2*(items.kinh_duoi.width + items.kinh_duoi.height)","","2*n_panel","LENGTH_TO_WEIGHT","VL_NHOM","Item Price","NHOM-XINGFA"),("keo_tren","Rule","","2*(items.kinh_tren.width + items.kinh_tren.height)","","1","LENGTH_ONLY","VL_VTP","Fixed",""),("keo_duoi","Rule","","2*(items.kinh_duoi.width + items.kinh_duoi.height)","","n_panel","LENGTH_ONLY","VL_VTP","Fixed",""),("gioang","Fixed","GIO-EPDM-55","items.khung_ngang_tren.width + items.khung_ngang_duoi.width + 2*items.khung_dung.width","","1","LENGTH_ONLY","VL_VTP","Fixed",""),("vit","Fixed","VIT-TK-35X16","","","10*n_panel + 8","COUNT","VL_VTP","Fixed","")]
+    glass_flags = {}
     for s,mode,ic,w,h,q,calc,bkt,ptype,pbi in items:
         cat=frappe.db.get_value("AL Slug Library",s,"category")
-        row={"slug":s,"category":cat,"item_selection_mode":mode,"item_code":ic or None,"width":w or None,"height":h or None,"qty":q,"calc_pattern":calc,"cost_bucket":bkt,"price_base_item":pbi or None}
+        row={"slug":s,"category":cat,"item_selection_mode":mode,"item_code":ic or None,"width":w or None,"height":h or None,"qty":q,"calc_pattern":calc,"cost_bucket":bkt,"price_base_item":pbi or None,"is_glass_category":_glass_category_flag(cat,glass_flags)}
         if mode=="Rule":
             row["item_rule"]="RULE-NEP-GLASSTHICK" if "nep" in s else "RULE-KEO-GLASSTYPE"
             row["rule_input_row"]="kinh_tren" if "tren" in s else "kinh_duoi"
@@ -419,7 +440,7 @@ def _bom_items_and_set():
 def _bom():
     # Giữ tên hàm cho tương thích danh sách seed; BOM đã tạo kèm dòng ở trên.
     if not _ex("AL BOM","BOM-CDMQ-2C"):
-        _ins(frappe.get_doc({"doctype":"AL BOM","bom_code":"BOM-CDMQ-2C","bom_name":"Cửa đi 2 cánh mở quay + ô kính","product_type":"DOOR","brand":"XINGFA","representative_item":"NHOM-XINGFA","profile_system":"XINGFA_55","variable_set":"VS-CDMQ","default_accessory_set":DRAHO_ACCESSORY_SET_CODE,"default_cost_template":"CT-01-STANDARD"}))
+        _ins(frappe.get_doc({"doctype":"AL BOM","bom_code":"BOM-CDMQ-2C","bom_name":"Cửa đi 2 cánh mở quay + ô kính","product_type":"DOOR","brand":"XINGFA","representative_item":SAMPLE_BOM_REPRESENTATIVE_ITEMS["BOM-CDMQ-2C"],"profile_system":"XINGFA_55","variable_set":"VS-CDMQ","default_accessory_set":DRAHO_ACCESSORY_SET_CODE,"default_cost_template":"CT-01-STANDARD"}))
 
 def _bom_version():
     if not _ex("AL BOM Version",{"bom":"BOM-CDMQ-2C","version_name":"v1.0"}): _ins(frappe.get_doc({"doctype":"AL BOM Version","bom":"BOM-CDMQ-2C","version_name":"v1.0","valid_from":now(),"workflow_state":"Published"}))
@@ -480,7 +501,8 @@ def _bom_items_and_set_4c():
     doc = frappe.get_doc({"doctype":"AL BOM","bom_code":"BOM-CDMQ-4C",
         "bom_name":"Cửa đi 4 cánh mở quay + 2 ô kính + vách kính",
         "product_type":"DOOR","brand":"XINGFA",
-        "representative_item":"NHOM-XINGFA","profile_system":"XINGFA_55",
+        "representative_item":SAMPLE_BOM_REPRESENTATIVE_ITEMS["BOM-CDMQ-4C"],
+        "profile_system":"XINGFA_55",
         "variable_set":"VS-CDMQ-4C",
         "default_accessory_set":"ACC-CDMQ-4C",
         "default_cost_template":"CT-01-STANDARD"})
@@ -519,12 +541,14 @@ def _bom_items_and_set_4c():
         ("keo_sidelite","Rule","","2*(items.kinh_sidelite.width + items.kinh_sidelite.height)","","1","LENGTH_ONLY","VL_VTP","Fixed",""),
     ]
 
+    glass_flags = {}
     for s,mode,ic,w,h,q,calc,bkt,ptype,pbi in items:
         cat = frappe.db.get_value("AL Slug Library",s,"category")
         row = {"slug":s,"category":cat,"item_selection_mode":mode,
             "item_code":ic or None,"width":w or None,"height":h or None,
             "qty":q,"calc_pattern":calc,"cost_bucket":bkt,
-            "price_base_item":pbi or None}
+            "price_base_item":pbi or None,
+            "is_glass_category":_glass_category_flag(cat,glass_flags)}
         if mode == "Rule":
             row["item_rule"] = "RULE-NEP-GLASSTHICK" if "nep" in s else "RULE-KEO-GLASSTYPE"
             row["rule_input_row"] = "kinh_canh" if "canh" in s else "kinh_sidelite"
@@ -541,7 +565,8 @@ def _bom_items_and_set_4c():
         doc.append("items",{"slug":s,"category":cat,"item_selection_mode":"Fixed",
             "item_code":ic,"width":w or None,"height":h or None,
             "qty":q,"calc_pattern":calc,"cost_bucket":bkt,
-            "price_base_item":pbi or None})
+            "price_base_item":pbi or None,
+            "is_glass_category":_glass_category_flag(cat,glass_flags)})
     _ins(doc)
 
 def _bom_4c():
@@ -550,7 +575,8 @@ def _bom_4c():
         _ins(frappe.get_doc({"doctype":"AL BOM","bom_code":"BOM-CDMQ-4C",
             "bom_name":"Cửa đi 4 cánh mở quay + 2 ô kính + vách kính",
             "product_type":"DOOR","brand":"XINGFA",
-            "representative_item":"NHOM-XINGFA","profile_system":"XINGFA_55",
+            "representative_item":SAMPLE_BOM_REPRESENTATIVE_ITEMS["BOM-CDMQ-4C"],
+            "profile_system":"XINGFA_55",
             "variable_set":"VS-CDMQ-4C",
             "default_accessory_set":"ACC-CDMQ-4C",
             "default_cost_template":"CT-01-STANDARD"}))

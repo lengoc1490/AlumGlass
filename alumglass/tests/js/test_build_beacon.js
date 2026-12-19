@@ -61,7 +61,7 @@ global.frappe = {
 // 2026-11-25d: vòng UX1 thứ 3 (mapper raw_to_display giữ cờ quy tắc + nhãn
 // thay slug) — nâng cùng `alumglass.__build__` (quotation.js) + beacon
 // (`?v=0.0.8`) theo docs/ops/cap-nhat-ma-va-cache.md.
-const EXPECTED_BUILD = "2026-12-19a";
+const EXPECTED_BUILD = "2026-12-19b";
 
 function resetEnv(opts) {
     opts = opts || {};
@@ -146,9 +146,9 @@ check("(0c) quotation_dialog_core.js cùng dấu build + hooks ?v= mới", () =>
     eq(match[1], EXPECTED_BUILD, "quotation_dialog_core.js lệch beacon");
     const hooks = fs.readFileSync(path.join(
         __dirname, "..", "..", "hooks.py"), "utf8");
-    assert(hooks.indexOf("quotation_dialog_core.js?v=1.0.9") >= 0,
+    assert(hooks.indexOf("quotation_dialog_core.js?v=1.0.10") >= 0,
         "hooks.py phải bump ?v= quotation_dialog_core.js");
-    assert(hooks.indexOf("build_beacon.js?v=0.0.17") >= 0,
+    assert(hooks.indexOf("build_beacon.js?v=0.0.18") >= 0,
         "hooks.py phải bump ?v= build_beacon.js");
 });
 

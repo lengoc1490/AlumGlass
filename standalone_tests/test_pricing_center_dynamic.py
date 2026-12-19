@@ -664,6 +664,385 @@ def test_get_bom_detail_display_labels_for_links_and_row_slug():
     assert items[2]["cost_bucket__display"] == "", items[2]
 
 
+def test_xlsx_quote_sheets_new_columns_order_and_fallback():
+    """Excel 4 sheet đợt 2026-12-19: cột Chi tiết vật tư mới, thứ tự nhóm, Mã KH = Mã SP."""
+    module, frappe_mod = _load_module()
+
+    def _get_all(doctype, filters=None, fields=None, limit_page_length=0, **kw):
+        wanted = (filters or {}).get("name", ["in", []])
+        names = wanted[1] if isinstance(wanted, list) and len(wanted) > 1 else []
+        if doctype == "AL Cost Bucket":
+            items = [
+                {"name": "VL_NHOM", "bucket_code": "VL_NHOM", "bucket_name": "Vật liệu nhôm",
+                 "bucket_role": "", "parent_bucket": "", "report_group": "", "source_type": "", "sort_order": 1},
+                {"name": "VL_KINH", "bucket_code": "VL_KINH", "bucket_name": "Vật liệu kính",
+                 "bucket_role": "", "parent_bucket": "", "report_group": "", "source_type": "", "sort_order": 2},
+            ]
+            return items
+        if doctype == "AL Color Standard":
+            rows = [{"name": "WHITE", "color_name": "Trắng sứ"}]
+            return [r for r in rows if r["name"] in names]
+        return []
+
+    frappe_mod.get_all = _get_all
+    frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=(lambda f: f == "color_name") if doctype == "AL Color Standard" else (lambda f: True),
+        fields=[],
+    )
+
+    result = {
+        "lines": [
+            {
+                "item_code": "NHOM-01", "item_name": "Thanh nhôm", "cost_bucket": "VL_NHOM",
+                "width": 2400, "height": 0, "thickness": 1.4,
+                "qty": 2, "total_qty": 4.8, "unit": "m", "weight_per_unit": 1.2,
+                "unit_price": 100000, "line_total": 480000, "color": "",
+                "supplier_location": "CT", "install_position": "Cánh mở", "cut_angle": "45°",
+            },
+            {
+                "item_code": "KINH-01", "item_name": "Kính cường lực", "cost_bucket": "VL_KINH",
+                "width": 1200, "height": 1800, "total_thick_mm": 10,
+                "qty": 1, "total_qty": 2.16, "unit": "m²",
+                "unit_price": 500000, "line_total": 1080000, "color": "GREEN",
+                "supplier_location": "NM",
+            },
+        ],
+        "cost_template": {"TONG_VL": 1770000, "GIA_BAN": 2000000},
+    }
+    row = {
+        "item_code": "SP-01", "item_name": "Cửa đi 2 cánh",
+        "description": "Cửa đi mở trong", "qty": 2, "uom": "Bộ",
+        "price_before_vat": 2000000, "amount": 4000000, "calc_status": "priced",
+        "customer_product_code": "",
+        "al_bom_vars": json.dumps({"aluminum_color": "WHITE"}),
+        "result": result,
+    }
+
+    class _Cell:
+        def __init__(self, value=None):
+            self.value = value
+            self.font = None
+            self.fill = None
+            self.alignment = None
+            self.number_format = ""
+
+    class _Row:
+        def __init__(self, values=None):
+            self.cells = [_Cell(v) for v in (values or [])]
+
+        def __iter__(self):
+            return iter(self.cells)
+
+        def __getitem__(self, idx):
+            return self.cells[idx]
+
+    class _Dims(dict):
+        def __missing__(self, key):
+            value = types.SimpleNamespace(width=0)
+            self[key] = value
+            return value
+
+    class _Sheet:
+        def __init__(self):
+            self.title = ""
+            self.rows = []
+            self.column_dimensions = _Dims()
+
+        @property
+        def max_row(self):
+            return len(self.rows)
+
+        def append(self, values):
+            self.rows.append(_Row(values if isinstance(values, (list, tuple)) else [values]))
+
+        def cell(self, row, column):
+            while len(self.rows) < row:
+                self.rows.append(_Row([]))
+            target = self.rows[row - 1]
+            while len(target.cells) < column:
+                target.cells.append(_Cell(None))
+            return target.cells[column - 1]
+
+        def iter_rows(self, min_row=1, min_col=1, max_col=None):
+            for item in self.rows[min_row - 1:]:
+                cells = item.cells
+                end = max_col if max_col is not None else len(cells)
+                yield [
+                    cells[i] if i < len(cells) else _Cell(None)
+                    for i in range(min_col - 1, end)
+                ]
+
+    class _Workbook:
+        def __init__(self):
+            self.worksheets = []
+            self.active = self._add()
+
+        def _add(self):
+            sheet = _Sheet()
+            self.worksheets.append(sheet)
+            return sheet
+
+        def create_sheet(self, title):
+            sheet = self._add()
+            sheet.title = title
+            return sheet
+
+    openpyxl_mod = types.ModuleType("openpyxl")
+    openpyxl_mod.Workbook = _Workbook
+    styles_mod = types.ModuleType("openpyxl.styles")
+    styles_mod.Alignment = lambda **kw: kw
+    styles_mod.Font = lambda **kw: kw
+    styles_mod.PatternFill = lambda *a, **kw: kw
+    utils_mod = types.ModuleType("openpyxl.utils")
+    utils_mod.get_column_letter = lambda idx: "C%d" % idx
+    openpyxl_mod.styles = styles_mod
+    openpyxl_mod.utils = utils_mod
+    frappe_utils = types.ModuleType("frappe.utils")
+    frappe_utils.flt = lambda value=0, precision=None: float(value or 0)
+    frappe_utils.getdate = lambda value: value
+    saved_mods = {
+        name: sys.modules.get(name)
+        for name in ("openpyxl", "openpyxl.styles", "openpyxl.utils", "frappe", "frappe.utils")
+    }
+    sys.modules["openpyxl"] = openpyxl_mod
+    sys.modules["openpyxl.styles"] = styles_mod
+    sys.modules["openpyxl.utils"] = utils_mod
+    sys.modules["frappe"] = frappe_mod
+    sys.modules["frappe.utils"] = frappe_utils
+    try:
+        wb = _Workbook()
+        module._xlsx_write_quote_sheets(wb, {"currency": "VND", "vat_rate": 0}, [row])
+    finally:
+        for name, previous in saved_mods.items():
+            if previous is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = previous
+
+    assert module._supplier_location_label("Kho A") == "Kho A"
+    assert module._supplier_location_label("") == ""
+    assert module._xlsx_metric_value(0) == "—"
+    assert module._xlsx_metric_value(None) == "—"
+    assert module._xlsx_metric_value(1.5) == 1.5
+
+    sheet1, sheet2, sheet3, sheet4 = wb.worksheets
+    # Sheet 1: Mã KH trống ⇒ đúng Mã SP.
+    data_row = next(r for r in sheet1.rows if len(r.cells) > 4 and r.cells[2].value == "SP-01")
+    assert data_row.cells[1].value == "SP-01", data_row.cells[1].value
+    assert data_row.cells[2].value == "SP-01", data_row.cells[2].value
+
+    # Sheet 2: thứ tự cột mới + giá trị theo nhóm vật tư.
+    header2 = [c.value for c in sheet2.rows[0].cells]
+    assert header2 == [
+        "STT", "Sản phẩm", "Nhóm chi phí", "Mã vật tư", "Tên vật tư",
+        "Rộng (mm)", "Cao (mm)", "Dày (mm)", "SL", "Tổng SL", "Tổng Dài",
+        "Trọng lượng (kg/m)", "KL", "ĐVT", "Màu sắc", "Nơi cấp",
+        "Vị trí lắp đặt", "Góc cắt", "Ghi chú", "Đơn giá", "Thành tiền",
+    ], header2
+    assert header2.index("Tổng Dài") == header2.index("Tổng SL") + 1
+    assert header2.index("ĐVT") == header2.index("KL") + 1
+    assert "Dài (mm)" not in header2
+    nhom_row = next(r for r in sheet2.rows[1:] if r.cells[3].value == "NHOM-01")
+    assert nhom_row.cells[2].value == "Vật liệu nhôm"
+    assert nhom_row.cells[5].value == 2400 and nhom_row.cells[6].value == "—", "0/trống ⇒ «—»"
+    assert nhom_row.cells[7].value == 1.4, "nhôm có Dày"
+    assert nhom_row.cells[8].value == 2 and nhom_row.cells[9].value == 4
+    assert nhom_row.cells[10].value == 9600, "Tổng Dài nhôm = Rộng x Tổng SL"
+    assert abs(nhom_row.cells[12].value - 11.52) < 1e-6, "KL không kèm đơn vị"
+    assert nhom_row.cells[13].value == "m", "ĐVT sau KL"
+    assert nhom_row.cells[14].value == "Trắng sứ"
+    assert nhom_row.cells[15].value == "Công ty" and nhom_row.cells[16].value == "Cánh mở"
+    assert nhom_row.cells[17].value == "45°"
+    kinh_row = next(r for r in sheet2.rows[1:] if r.cells[3].value == "KINH-01")
+    assert kinh_row.cells[5].value == 1200 and kinh_row.cells[6].value == 1800
+    assert kinh_row.cells[7].value == "—", "kính không điền Dày dù có total_thick_mm"
+    assert abs(kinh_row.cells[10].value - 4.32) < 1e-6, "tấm 2D: Tổng Dài = Rộng x Cao x Tổng SL"
+    assert abs(kinh_row.cells[12].value - 4.32) < 1e-6
+    assert kinh_row.cells[13].value == "m²"
+    assert kinh_row.cells[14].value == "Chưa có tên màu", "không phơi mã màu GREEN"
+    assert kinh_row.cells[15].value == "Nhà máy", "NM ⇒ Nhà máy"
+    # Ghi chú đơn vị dưới bảng.
+    sheet2_text = " ".join(str(c.value) for r in sheet2.rows for c in r.cells)
+    assert "Tổng Dài của nhôm tính bằng mm" in sheet2_text
+    assert "kính/tấm 2D tính bằng m²" in sheet2_text
+    assert "«—» = không có số liệu" in sheet2_text
+    for r in sheet2.rows[1:]:
+        values = [str(c.value) for c in r.cells]
+        assert "VL_NHOM" not in values and "VL_KINH" not in values
+        assert "GREEN" not in values and "WHITE" not in values
+        assert "CT" not in values and "NM" not in values, "⛔ phơi mã trần CT/NM"
+
+    # Sheet 3 ở trên Sheet 4: Chi tiết theo nhóm chi phí trước Cấu trúc chi phí.
+    assert sheet3.title == "Chi tiết theo nhóm chi phí", sheet3.title
+    assert sheet4.title == "Cấu trúc chi phí", sheet4.title
+    group_values = [r.cells[0].value for r in sheet3.rows[1:]]
+    assert "Vật liệu nhôm" in group_values, group_values
+    assert all(str(v) != "VL_NHOM" for v in group_values), group_values
+    struct_labels = [r.cells[4].value for r in sheet4.rows[1:]]
+    assert "Giá bán chưa VAT" in struct_labels, struct_labels
+    assert all("_" not in str(v) for v in struct_labels if v), struct_labels
+    print("ok - Excel: cột chi tiết vật tư mới, thứ tự nhóm chi phí, Mã KH = Mã SP")
+
+
+def test_glass_representative_helpers():
+    """Kính đại diện: nhận cờ + mã mặc định; rep theo slug khi không có default GM."""
+    spec = importlib.util.spec_from_file_location(
+        "alumglass_glass_group_resolver_under_test",
+        os.path.join(_REPO_ROOT, "alumglass", "al_bom_engine", "glass_group_resolver.py"),
+    )
+    resolver = importlib.util.module_from_spec(spec)
+    previous = sys.modules.get("frappe")
+    sys.modules["frappe"] = types.ModuleType("frappe")
+    try:
+        spec.loader.exec_module(resolver)
+    finally:
+        if previous is None:
+            sys.modules.pop("frappe", None)
+        else:
+            sys.modules["frappe"] = previous
+    assert resolver.is_representative_glass({"is_representative_glass": 1}) is True
+    assert resolver.is_representative_glass({"is_representative_glass": "1"}) is True
+    assert resolver.is_representative_glass({"is_representative_glass": 0}) is False
+    assert resolver.glass_default_code(
+        {"is_representative_glass": 1, "item_code": "KINH_02"}) == "KINH_02"
+    assert resolver.glass_default_code(
+        {"is_representative_glass": 0, "item_code": "KINH-LOWE-24"}) == ""
+    rep, real = resolver.glass_group_rep(
+        {"is_representative_glass": 1, "item_code": "KINH_01", "slug": "kinh_tren"})
+    assert (rep, real) == ("__slug__kinh_tren", False), (rep, real)
+    rep2, real2 = resolver.glass_group_rep(
+        {"default_glass_master": "GM-01", "slug": "kinh_tren"})
+    assert (rep2, real2) == ("GM-01", True), (rep2, real2)
+
+
+def test_effective_customer_code_and_row_fallback():
+    """Mã KH trống ⇒ dùng Mã SP ở dòng tải lại (màn hình/payload/báo cáo/Excel)."""
+    module, _ = _load_module()
+    assert module._effective_customer_code({"item_code": "SP-01"}) == "SP-01"
+    assert module._effective_customer_code(
+        {"item_code": "SP-01", "customer_product_code": "KH-9"}) == "KH-9"
+    item = {
+        "name": "QI-1", "item_code": "SP-01", "item_name": "Cửa nhôm",
+        "qty": 1, "uom": "Bộ", "rate": 1, "amount": 1,
+        "al_bom": "BOM-01", "al_bom_vars": "{}", "al_bom_result": "",
+    }
+    row = module._quotation_item_to_row(item, 1)
+    assert row["customer_product_code"] == "SP-01", row
+    assert row["customer_product_code_auto"] is True, row
+    item_kh = dict(item, customer_item_code="KH-9")
+    row_kh = module._quotation_item_to_row(item_kh, 2)
+    assert row_kh["customer_product_code"] == "KH-9", row_kh
+    assert row_kh["customer_product_code_auto"] is False, row_kh
+
+
+def test_row_materials_display_columns_aluminum_and_glass():
+    """Cột hiển thị 2026-12-19: nhôm Rộng/Dày/Tổng Dài; kính Rộng x Cao không Dày."""
+    module, _ = _load_module()
+    result = {"lines": [
+        {
+            "item_code": "NHOM-01", "item_name": "Thanh nhôm", "cost_bucket": "VL_NHOM",
+            "width": 6000, "height": 0, "qty": 2, "unit": "kg", "weight_per_unit": 1.2,
+            "unit_price": 50, "line_total": 100, "color": "", "cut_angle": "45°",
+        },
+        {
+            "item_code": "KINH_02", "item_name": "Kính đại diện 02", "cost_bucket": "VL_KINH",
+            "width": 1200, "height": 2200, "total_thick_mm": 10, "qty": 2,
+            "unit": "m²", "unit_price": 100, "line_total": 200,
+        },
+    ]}
+    row = {
+        "qty": 3, "product_name": "Cửa",
+        "al_bom_vars": json.dumps({"aluminum_thickness": 1.4, "aluminum_color": "WHITE"}),
+        "result": result,
+    }
+    rows = module._row_materials_xlsx_rows(row, 1)
+    alu, glass = rows
+    assert alu["kind"] == "length" and alu["display_width"] == 6000, alu
+    assert alu["display_height"] is None and alu["display_thickness"] == 1.4, alu
+    assert alu["total_length"] == 6000 * 6, alu
+    assert alu["color"] == "WHITE" and alu["cut_angle"] == "45°", alu
+    assert glass["kind"] == "area" and glass["display_width"] == 1200, glass
+    assert glass["display_height"] == 2200 and glass["display_thickness"] is None, glass
+    assert abs(glass["total_length"] - 1.2 * 2.2 * 6) < 1e-9, glass
+
+
+def test_accessory_set_query_and_link_display_names():
+    """Bộ phụ kiện lọc theo hãng (AL Accessory Set.brand); tên Link đọc được."""
+    module, frappe_mod = _load_module()
+    calls = {}
+
+    def _get_all(doctype, filters=None, fields=None, order_by=None,
+                 limit_page_length=0, pluck=None, **kw):
+        calls[str(doctype)] = {"filters": filters, "fields": fields}
+        if doctype == "AL Accessory Set":
+            rows = [
+                {"name": "ACC-DRAHO", "set_code": "ACC-DRAHO", "set_name": "Bộ Draho",
+                 "brand": "DRAHO"},
+                {"name": "ACC-XF", "set_code": "ACC-XF", "set_name": "Bộ Xingfa",
+                 "brand": "XINGFA"},
+            ]
+            wanted_brand = (filters or {}).get("brand")
+            if wanted_brand:
+                rows = [r for r in rows if r.get("brand") == wanted_brand]
+            return rows
+        if doctype == "Brand":
+            return [{"name": "DRAHO", "brand": "Draho"}]
+        return []
+
+    frappe_mod.get_all = _get_all
+    frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=lambda fieldname: True, fields=[], title_field="")
+    rows = module.accessory_set_query(
+        "AL Accessory Set", "", "name", 0, 20, {"brand": "DRAHO"}, False)
+    assert rows == [("ACC-DRAHO", "Bộ Draho")], rows
+    assert calls["AL Accessory Set"]["filters"].get("brand") == "DRAHO"
+    rows_all = module.accessory_set_query(
+        "AL Accessory Set", "xingfa", "name", 0, 20, {}, False)
+    assert rows_all == [("ACC-XF", "Bộ Xingfa")], rows_all
+    names = module.get_link_display_names("Brand", json.dumps(["DRAHO"]))
+    assert names == {"DRAHO": "Draho"}, names
+
+
+def test_get_product_item_info_syncs_item_and_bom():
+    """Đổi Mã SP: trả tên/ảnh/ĐVT + BOM duy nhất (kèm nhãn hệ nhôm/phụ kiện)."""
+    module, frappe_mod = _load_module()
+    frappe_mod.get_all = lambda doctype, filters=None, fields=None, **kw: (
+        [{"name": "CDMQ-2C + FIX", "item_name": "Cửa đi mở quay 2 cánh + Vách kính cố định",
+          "image": "/files/sp.png", "stock_uom": "Nos", "brand": "",
+          "description": "<p>Cửa đầy đủ</p>"}]
+        if doctype == "Item" else
+        [{"name": "BOM-CDMQ-2C", "bom_code": "BOM-CDMQ-2C",
+          "bom_name": "Cửa đi 2 cánh", "representative_item": "CDMQ-2C + FIX",
+          "current_version": "V1", "product_type": "DOOR", "brand": "XINGFA",
+          "profile_system": "XINGFA_55",
+          "default_accessory_set": "ACC-DRAHO"}]
+        if doctype == "AL BOM" else
+        []
+    )
+
+    def _db_get_value(doctype, name, field=None, *a, **k):
+        if doctype == "AL BOM Version" and field == "version_name":
+            return "v1.0"
+        if doctype == "AL Product Type" and field == "type_name":
+            return "Cửa đi"
+        if doctype == "AL Profile System" and field == "system_name":
+            return "Hệ Xingfa 55"
+        if doctype == "AL Accessory Set":
+            return {"set_name": "Bộ PK Draho", "brand": "DRAHO"}
+        return None
+
+    frappe_mod.db.get_value = _db_get_value
+    info = module.get_product_item_info("CDMQ-2C + FIX", "")
+    assert info["item_name"].startswith("Cửa đi mở quay 2 cánh"), info
+    assert info["uom"] == "Nos" and info["item_image"] == "/files/sp.png", info
+    assert info["description"] == "Cửa đầy đủ", info
+    assert info["bom"] == "BOM-CDMQ-2C" and info["bom_code"] == "BOM-CDMQ-2C", info
+    assert info["version_name"] == "v1.0", info
+    assert info["profile_system"] == "Hệ Xingfa 55", info
+    assert info["accessory_set"] == "Bộ PK Draho", info
+    assert info["accessory_brand"] == "DRAHO", info
+
+
 def main():
     tests = [
         test_split_description_and_params,
@@ -677,10 +1056,16 @@ def main():
         test_line_group_kind_and_thickness,
         test_xlsx_color_and_bucket_fallbacks,
         test_xlsx_write_quote_sheets_shared_description_and_labels,
+        test_xlsx_quote_sheets_new_columns_order_and_fallback,
         test_payment_terms_template_text_vietnamese_due_date,
         test_version_names_map_and_quotation_row_label,
         test_cost_line_labels_and_link_title_field,
         test_get_bom_detail_display_labels_for_links_and_row_slug,
+        test_glass_representative_helpers,
+        test_effective_customer_code_and_row_fallback,
+        test_row_materials_display_columns_aluminum_and_glass,
+        test_accessory_set_query_and_link_display_names,
+        test_get_product_item_info_syncs_item_and_bom,
     ]
     passed = 0
     for fn in tests:

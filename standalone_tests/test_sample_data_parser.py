@@ -291,6 +291,25 @@ def test_bo_sets_counts_and_values():
         assert slug in {s["slug"] for s in bo["slugs"]}
 
 
+def test_bo_set_brands():
+    """Cột Hãng của bảng bộ → `brand` đúng hãng (Owner 2026-12-19)."""
+    bo = parser.parse_bo_phu_kien()
+    expected_by_label = {
+        "Draho": "DRAHO",
+        "Cmech · Felite": "CMECH",
+        "Cmech · Felite+": "CMECH",
+        "Cmech": "CMECH",
+        "Kinlong": "KINLONG",
+    }
+    for spec in bo["sets"]:
+        assert spec.get("brand"), spec["set_code"]
+        assert spec["brand"] == expected_by_label[spec["brand_label"]], (
+            spec["set_code"], spec["brand_label"], spec["brand"])
+    md = parser.parse_mau_data()
+    for spec in md["accessory_sets"]:
+        assert spec.get("brand") == "DRAHO", spec["set_code"]
+
+
 def test_parse_idempotent():
     md1, bo1 = _parse()
     md2, bo2 = _parse()
@@ -320,6 +339,7 @@ def main():
         test_bo_selection_variables,
         test_bo_sets_counts_and_values,
         test_duplicate_content_sections_reuse_rows,
+        test_bo_set_brands,
         test_parse_idempotent,
     ]
     for test in tests:

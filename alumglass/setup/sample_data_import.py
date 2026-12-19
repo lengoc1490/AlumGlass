@@ -12,9 +12,11 @@ Nguyên tắc:
   · Upsert theo mã (set_code / item_code / slug / rule_code / var_name):
     chưa có thì tạo, có rồi thì cập nhật nếu lệch, khớp rồi thì bỏ qua
     ⇒ chạy lại migrate/bench execute không nhân đôi, không đổi ngày sửa oan.
-  · ⛔ Không bịa giá: Item Price chỉ tạo từ cột giá có trong 2 tệp (90 mã
-    Draho trong mau_data + 13 mã có cột "Đơn giá" ở mục 2.1 của tệp bộ phụ
-    kiện).
+  · ⛔ Không bịa giá cho dữ liệu khách: Item Price từ 2 tệp chỉ tạo từ cột
+    giá có thật (90 mã Draho trong mau_data + 13 mã có cột "Đơn giá" ở mục
+    2.1 của tệp bộ phụ kiện). Riêng 10 kính đại diện `KINH_01`…`KINH_10` là
+    dữ liệu mẫu bổ sung của Owner 2026-12-19 (`sample_products.py`), có kèm
+    `AL Glass Master` + `Item Price` mẫu để Pricing Center tính được ngay.
   · Ngày hiệu lực Item Price lấy từ cột ``valid_from`` nếu có; bỏ trống thì
     không ép ngày.
 """
@@ -22,6 +24,7 @@ Nguyên tắc:
 import frappe
 
 from alumglass.setup import sample_data_parser as parser
+from alumglass.setup import sample_products
 
 PRICE_LIST = "Standard Selling"
 CURRENCY = "VND"
@@ -38,7 +41,10 @@ BASE_ITEM_GROUPS = (
     ("KINH", "All Item Groups", 0),
     ("VTP", "All Item Groups", 0),
     ("ACCESSORY", "All Item Groups", 0),
-    ("SAN_PHAM", "All Item Groups", 1),
+    # SAN_PHAM là nhóm LÁ (is_group=0) vì Item sản phẩm thuộc TRỰC TIẾP nhóm
+    # này; ERPNext lọc Item Group theo `is_group=0` nên để is_group=1 sẽ
+    # không chọn được SAN_PHAM trên form Item.
+    ("SAN_PHAM", "All Item Groups", 0),
 )
 
 BASE_UOMS = ("Kg", "m", "m2", "Nos", "Set")
@@ -122,9 +128,10 @@ FIELD_MAPPING_NOTES = {
                     "field item_name trên dòng phụ kiện; tên dùng để tạo Item"),
     },
     "mau_bo_phu_kien.accessory_sets": {
-        "columns": ("set_code", "set_name", "product_type", "variable_set"),
+        "columns": ("set_code", "set_name", "product_type", "variable_set",
+                    "brand"),
         "doctype": "AL Accessory Set",
-        "skipped": ("Hãng (chỉ dùng suy tiền tố set_code/brand Item)",),
+        "skipped": (),
     },
     "mau_bo_phu_kien.selection_variables": {
         "columns": ("var_name", "var_label", "var_type", "select_options"),
@@ -175,6 +182,10 @@ def ensure_brands(md, bo):
     brands = list(BASE_BRANDS) + list(md.get("brands") or [])
     brands += [spec["brand"] for spec in (bo.get("items") or [])
                if spec.get("brand")]
+    brands += [spec.get("brand") for spec in (bo.get("sets") or [])
+               if spec.get("brand")]
+    brands += [spec.get("brand") for spec in (md.get("accessory_sets") or [])
+               if spec.get("brand")]
     for brand in dict.fromkeys(brands):
         if not brand or frappe.db.exists("Brand", brand):
             continue
@@ -195,6 +206,14 @@ def ensure_item_groups(md):
         groups.append((name, parent or "NHOM_PROFILE", 0))
     for name, parent, is_group in groups:
         if frappe.db.exists("Item Group", name):
+            # SAN_PHAM từng tạo với is_group=1; sửa về nhóm lá để Item
+            # sản phẩm thuộc trực tiếp được.
+            if name == "SAN_PHAM":
+                current = frappe.db.get_value("Item Group", name, "is_group")
+                if int(current or 0) != int(is_group):
+                    frappe.db.set_value(
+                        "Item Group", name, "is_group", int(is_group),
+                        update_modified=False)
             continue
         _insert({
             "doctype": "Item Group",
@@ -740,6 +759,7 @@ def ensure_accessory_sets(md, bo):
             "set_name": spec["set_name"],
             "product_type": spec.get("product_type") or None,
             "variable_set": spec.get("variable_set") or None,
+            "brand": spec.get("brand") or None,
             "is_active": 1,
         }
         if has_category:
@@ -794,15 +814,51 @@ def ensure_accessory_sets(md, bo):
     return stats
 
 
+def ensure_accessory_set_brands(md=None, bo=None):
+    """Gán hãng phụ kiện cho các bộ phụ kiện mẫu đã có (idempotent).
+
+    Dùng cho patch chạy sau khi thêm field `AL Accessory Set.brand`: chỉ
+    điền khi ô đang trống — ⛔ ghi đè hãng người dùng đã tự sửa. Trả thống
+    kê `{created_brands, updated, skipped}` để patch log.
+    """
+    if md is None or bo is None:
+        parsed = parser.parse_all()
+        md = md if md is not None else parsed["mau_data"]
+        bo = bo if bo is not None else parsed["bo_phu_kien"]
+    brands_created = ensure_brands(md, bo)
+    stats = {"created_brands": brands_created, "updated": [], "skipped": []}
+    try:
+        if not frappe.get_meta("AL Accessory Set").has_field("brand"):
+            return stats
+    except Exception:
+        pass
+    merged = {}
+    for spec in list(md.get("accessory_sets") or []) + list(
+            bo.get("sets") or []):
+        merged.setdefault(spec["set_code"], spec)
+    for set_code, spec in merged.items():
+        brand = spec.get("brand") or None
+        if not brand or not frappe.db.exists("AL Accessory Set", set_code):
+            continue
+        current = frappe.db.get_value("AL Accessory Set", set_code, "brand")
+        if current:
+            stats["skipped"].append(set_code)
+            continue
+        frappe.db.set_value("AL Accessory Set", set_code, "brand", brand,
+                            update_modified=False)
+        stats["updated"].append(set_code)
+    return stats
+
+
 # ═══════════════════════════════════════════════════════════════════
 # 7. Điểm vào
 # ═══════════════════════════════════════════════════════════════════
 #: Thứ tự các bước (phụ thuộc: Item Group/Brand/UOM → biến → bộ biến →
-#: slug → hệ nhôm → Item → Item Price → Rule → Accessory Set).
+#: slug → hệ nhôm → Item → Item Price → Rule → Accessory Set → bổ sung).
 IMPORT_STEPS = (
     "brands", "item_groups", "uoms", "product_types", "material_categories",
     "variables", "variable_sets", "profile_systems", "slugs", "items",
-    "item_prices", "rules", "accessory_sets",
+    "item_prices", "rules", "accessory_sets", "sample_products",
 )
 
 
@@ -826,6 +882,7 @@ def import_sample_data(commit=False, mau_data_path=None, bo_path=None):
     stats["item_prices"] = ensure_item_prices(md, bo)
     stats["rules"] = ensure_rules(md)
     stats["accessory_sets"] = ensure_accessory_sets(md, bo)
+    stats["sample_products"] = sample_products.ensure_all()
 
     _log_stats("Nạp dữ liệu mẫu", {
         key: value for key, value in stats.items()

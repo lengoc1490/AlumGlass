@@ -2,13 +2,22 @@ import frappe
 from frappe.model.document import Document
 
 from alumglass.al_bom_engine.doctype.al_bom_item.al_bom_item import (
-    backfill_input_vars, assert_item_rules_hop_le, FORMULA_FIELDS,
-    ENGINE_SYNTHETIC_FIELDS)
+    ENGINE_SYNTHETIC_FIELDS,
+    FORMULA_FIELDS,
+    apply_glass_representative_defaults,
+    assert_item_rules_hop_le,
+    assert_representative_glass_items,
+    backfill_input_vars,
+)
 from alumglass.al_bom_engine.formula_validate import (
-    build_known_names, check_formula_fields, load_rule_meta, lookup_rule_codes,
-    row_reference_label, validate_lookup_rule_codes)
-from alumglass.al_formula_rules import rule_engine
-from alumglass.al_formula_rules import rule_input
+    build_known_names,
+    check_formula_fields,
+    load_rule_meta,
+    lookup_rule_codes,
+    row_reference_label,
+    validate_lookup_rule_codes,
+)
+from alumglass.al_formula_rules import rule_engine, rule_input
 
 #: Nhãn tiếng Việt dự phòng của các ô công thức trên dòng BOM (khi không đọc
 #: được metadata) — để câu cảnh báo không phơi tên ô kỹ thuật.
@@ -97,10 +106,15 @@ class ALBOM(Document):
         ):
             frappe.throw(f"Mẫu tính giá chi phí «{cost_template}» không tồn tại.")
         self._validate_slug_uniqueness()
+        # Dòng kính mới chưa có mã vật tư ⇒ mặc định KINH_01 + tích «Kính
+        # đại diện»; đồng thời điền category/line_name từ slug nếu còn trống.
+        apply_glass_representative_defaults(self.items)
         # V6 Phase 1d: doc_events validate trên child KHÔNG chạy khi parent save
         # (Frappe flush children trực tiếp qua DB) → backfill input_vars ở đây.
         for item in (self.items or []):
             backfill_input_vars(item)
+        # Dòng tích «Kính đại diện» phải trỏ Item có cờ kính đại diện.
+        assert_representative_glass_items(self.items)
         # Cổng "ô Item Rule phải là quy tắc CHỌN MÃ (result_type = ITEM)".
         # ⚠ Frappe v14 KHÔNG gọi `validate()` của dòng con khi lưu chứng từ
         # cha (`frappe/model/document.py` — `_save_children`/`update_children`
@@ -351,10 +365,9 @@ class ALBOM(Document):
         if not codes:
             return set()
         try:
-            from alumglass.al_bom_engine.glass_group_resolver import (
-                fetch_glass_category_codes)
+            from alumglass.al_bom_engine.glass_group_resolver import fetch_glass_category_codes
             return fetch_glass_category_codes(codes)
-        except Exception:  # noqa: BLE001 — thiếu dữ liệu thì bỏ qua cảnh báo
+        except Exception:
             return None
 
 

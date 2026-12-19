@@ -16,7 +16,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-19a";
+alumglass.__build__ = "2026-12-19b";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1889,6 +1889,40 @@ alumglass.glass_pick._first_non_empty = function () {
     return "";
 };
 
+// Kính đại diện: server trả `is_representative_glass` + `link_doctype: "Item"`
+// ⇒ mã KINH_xx khai trên BOM là Item kính THẬT (⛔ phải cảnh báo «không phải
+// kính trong danh mục»). Chỉ nhóm kính cũ (AL Glass Master) mới có mã giữ chỗ.
+alumglass.glass_pick.is_representative = function (group) {
+    const g = group || {};
+    if (g.is_representative_glass === true) return true;
+    return String(g.link_doctype || "") === "Item";
+};
+
+// DocType của ô chọn kính: kính đại diện chọn từ Item, nhóm cũ chọn từ
+// AL Glass Master.
+alumglass.glass_pick.link_doctype = function (group) {
+    return alumglass.glass_pick.is_representative(group) ? "Item" : "AL Glass Master";
+};
+
+// Nhãn hiển thị cho 1 mã kính: ưu tiên tên đọc được từ `glass_options` server
+// trả, rồi `effective_name` khi đúng mã đang dùng; thiếu tên mới rơi về mã.
+alumglass.glass_pick.option_label = function (group, value) {
+    const g = group || {};
+    const code = String(value === undefined || value === null ? "" : value).trim();
+    if (!code) return "";
+    const options = Array.isArray(g.glass_options) ? g.glass_options : [];
+    for (let i = 0; i < options.length; i += 1) {
+        const opt = options[i] || {};
+        const val = String(opt.value === undefined || opt.value === null ? "" : opt.value).trim();
+        if (val === code && String(opt.label || "").trim()) return String(opt.label).trim();
+    }
+    const eff = String(g.effective_code || "").trim();
+    if (eff && eff === code && String(g.effective_name || "").trim()) {
+        return String(g.effective_name).trim();
+    }
+    return code;
+};
+
 // Tham số gửi `get_variable_set_for_bom`.
 // Dòng ĐÃ LƯU → gửi `quotation_item_name` để server kiểm quyền trên báo giá.
 // Dòng CHƯA lưu (`new-...`) → ⛔ không gửi: server kiểm quyền trên dòng
@@ -1954,7 +1988,11 @@ alumglass.glass_pick.initial = function (group, savedFallback) {
     }
     // Server cũ chưa trả `effective_source` → mã chỉ có thể đến từ `default`
     // khai trên BOM (mã cố định / mã đại diện giữ chỗ).
-    const isMaster = g.effective_is_glass_master !== false;
+    // Kính đại diện dùng Item: dù `effective_is_glass_master === false` (mã
+    // KINH_xx nằm ở Item, ⛔ trong AL Glass Master) thì đó vẫn là kính HỢP LỆ
+    // ⇒ phải nhét vào ô Link và ⛔ cảnh báo.
+    const isMaster = alumglass.glass_pick.is_representative(g)
+        || g.effective_is_glass_master !== false;
     return {
         code: code,
         source: g.effective_source || "bom_default",
@@ -1979,7 +2017,10 @@ alumglass.glass_pick.code_label = function (code, name) {
 alumglass.glass_pick.status = function (source, opts) {
     const o = opts || {};
     const label = alumglass.glass_pick.code_label(o.code, o.name);
-    if (o.is_glass_master === false && o.code) {
+    // Chỉ mã giữ chỗ của danh mục cũ (AL Glass Master) mới cảnh báo; kính đại
+    // diện là Item hợp lệ nên ⛔ dùng câu «không phải kính trong danh mục».
+    if (o.is_glass_master === false && o.code
+        && !alumglass.glass_pick.is_representative(o)) {
         return {
             text: __("Mã đại diện trên BOM: ") + o.code + __(" (không phải kính trong danh mục)")
                 + " · " + __("Chọn kính thật cho vị trí này."),
@@ -2299,7 +2340,8 @@ alumglass.quotation.group_variables_for_dialog = function (vars, bom_meta, var_m
         if (!v || !v.var_name) return;
         if (v.var_name === "glass_master" && hasGlassGroups) { out.hidden.push(v); return; }
         if (v.var_name === "aluminum_color" && hasColorGroups) { out.hidden.push(v); return; }
-        if (v.var_name === "accessory_set" || v.var_name === "_accessory_set") {
+        if (v.var_name === "accessory_set" || v.var_name === "_accessory_set"
+            || v.var_name === "accessory_brand" || v.var_name === "_accessory_brand") {
             out.hidden.push(v); return;
         }
         const zone = alumglass.quotation.classify_variable_zone(v, var_meta);
@@ -2594,8 +2636,31 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             // (3) Cấu hình BOM
             section("Cấu hình BOM"),
             {
+                fieldname: "al_accessory_brand", fieldtype: "Link", label: __("Hãng phụ kiện"),
+                options: "Brand",
+                onchange: () => this._on_param_edited(),
+            },
+            {
                 fieldname: "al_accessory_set", fieldtype: "Link", label: __("Bộ phụ kiện"),
                 options: "AL Accessory Set",
+                get_query: () => {
+                    const brand = this._dialog_field_value("al_accessory_brand")
+                        || (this._bom_meta && this._bom_meta.accessory_brand) || "";
+                    return {
+                        query: "alumglass.api.pricing_center.accessory_set_query",
+                        filters: { brand: brand },
+                    };
+                },
+                get_display: (val) => {
+                    const code = String(val || "").trim();
+                    if (!code) return "";
+                    const meta = this._bom_meta || {};
+                    if (meta.accessory_set_code && String(meta.accessory_set_code) === code
+                        && meta.accessory_set_name) {
+                        return String(meta.accessory_set_name);
+                    }
+                    return code;
+                },
                 onchange: () => this._on_param_edited(),
             },
             { fieldname: "col_cfg_1", fieldtype: "Column Break" },
@@ -2816,6 +2881,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         };
         if (!m || !m.bom_code) {
             set("al_bom_name", existing._bom_name || "");
+            set("al_accessory_brand", existing._accessory_brand || "");
             set("al_accessory_set", existing._accessory_set || "");
             set("al_profile_system", existing._profile_system || "");
             set("al_cost_template", existing._cost_template || "");
@@ -2825,6 +2891,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         }
         // Editable fields — giá trị Link = code (autoname field:code nên name==code)
         set("al_bom_name", existing._bom_name || m.bom_name || "");
+        set("al_accessory_brand", existing._accessory_brand || m.accessory_brand || "");
         set("al_accessory_set", existing._accessory_set || m.accessory_set_code || "");
         set("al_profile_system", existing._profile_system || m.profile_system_code || "");
         set("al_cost_template", existing._cost_template || m.cost_template_code || m.cost_template || "");
@@ -3159,13 +3226,20 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 const savedChoice = glassMap[rep] || g.saved || existing.glass_master || "";
                 const init = alumglass.glass_pick.initial(g, savedChoice);
                 if (init.source === "pending") this._glass_pending_recalc = true;
+                const isRepGlass = alumglass.glass_pick.is_representative(g);
                 const df = {
                     fieldname: "al_glass_" + String(rep).replace(/[^A-Za-z0-9_]/g, "_"),
                     fieldtype: "Link",
-                    options: "AL Glass Master",
+                    options: alumglass.glass_pick.link_doctype(g),
                     label: __(g.label || rep),
                     default: init.set_value ? init.code : "",
+                    get_display: (val) => alumglass.glass_pick.option_label(g, val),
                 };
+                if (isRepGlass) {
+                    df.get_query = () => ({
+                        query: "alumglass.al_bom_engine.doctype.al_bom_item.al_bom_item.glass_representative_item_query",
+                    });
+                }
                 const $cell = $('<div style="min-width:0;"></div>');
                 $grid.append($cell);
                 const ctrl = frappe.ui.form.make_control({ df, parent: $cell[0], only_input: false });
@@ -3173,14 +3247,18 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 ctrl.refresh();
                 if (init.set_value && init.code !== "") ctrl.set_value(init.code);
                 const priceForInitial = alumglass.glass_pick.price_for_initial(init.code, g);
+                const initLabel = alumglass.glass_pick.option_label(g, init.code);
+                const initName = (initLabel && initLabel !== String(init.code || "").trim())
+                    ? initLabel : "";
                 const entry = {
                     rep, ctrl, group: g,
                     source: init.source,
                     display_code: init.code,
-                    display_name: priceForInitial === null ? "" : (g.effective_name || ""),
+                    display_name: initName,
                     price_info: {},
                     placeholder_code: init.is_glass_master === false ? init.code : "",
                     is_glass_master: init.is_glass_master,
+                    is_representative_glass: isRepGlass,
                 };
                 this._glass_controls.push(entry);
                 appliedEntries.push({
@@ -3538,6 +3616,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             code: entry.display_code || "",
             name: entry.display_name || "",
             is_glass_master: entry.is_glass_master !== false,
+            is_representative_glass: entry.is_representative_glass === true,
         });
         const toneColor = { ok: "#15803d", warn: "#a16207", muted: "#64748b" }[st.tone] || "#64748b";
         if (entry.$status && entry.$status.length) {
@@ -3628,7 +3707,8 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         }
         // Mã chọn từ Link → luôn là kính thật trong danh mục.
         entry.display_code = code;
-        entry.display_name = "";
+        const pickedLabel = alumglass.glass_pick.option_label(entry.group, code);
+        entry.display_name = (pickedLabel && pickedLabel !== code) ? pickedLabel : "";
         entry.is_glass_master = true;
         this._fetch_glass_price(entry, code, "override");
     }
@@ -4224,6 +4304,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             glass_summary: (this._bom_meta && this._bom_meta.glass_groups || [])
                 .map(g => glassMap[g.rep] || g.effective_code || g.default || "")
                 .filter(Boolean).map(c => alumglass.glass_pick.code_label(c, (this._bom_meta.glass_groups || []).find(g => (glassMap[g.rep] || g.effective_code || g.default) === c)?.effective_name)).join(", "),
+            accessory_brand: values.al_bom ? (this._dialog_field_value("al_accessory_brand") || meta.accessory_brand || "") : "",
             accessory_set: values.al_bom ? (this._dialog_field_value("al_accessory_set") || meta.accessory_set_code || meta.accessory_set_name || "") : "",
             profile_system: this._dialog_field_value("al_profile_system") || meta.profile_system_name || meta.profile_system_code || "",
             cost_template: this._dialog_field_value("al_cost_template") || meta.cost_template_name || meta.cost_template_code || "",
@@ -5515,6 +5596,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         const defOf = fieldname => (m && m[fieldname] != null) ? m[fieldname] : "";
 
         const overrides = [
+            ["_accessory_brand", "al_accessory_brand", "accessory_brand"],
             ["_accessory_set", "al_accessory_set", "accessory_set_code"],
             ["_profile_system", "al_profile_system", "profile_system_code"],
             ["_cost_template", "al_cost_template", "cost_template_code"],

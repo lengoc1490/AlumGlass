@@ -2,9 +2,9 @@
 
 Từ đợt 2026-12-17:
   - «Báo giá AlumGlass» là bản in báo giá khách hàng theo mẫu mới (đầu báo giá
-    ALUMGLASS, bảng STT/Ảnh/Mã SP KH/Mã SP/Diễn giải đầy đủ/Rộng (mm)/Cao
+    ALUMGLASS, bảng STT/Ảnh/Mã KH/Mã SP/Diễn giải đầy đủ/Rộng (mm)/Cao
     (mm)/SL/ĐVT/Đơn giá/Thành tiền, cộng tiền hàng + VAT + tổng thanh toán,
-    chữ ký).
+    chữ ký). Không có Mã KH thì hiển thị đúng Mã SP.
   - Kèm 5 Print Format báo cáo vật tư/chi phí cho Quotation (xem
     `setup/pricing_report_formats.py`).
 
