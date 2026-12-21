@@ -1345,6 +1345,29 @@ def test_glass_master_query_and_color_options_dynamic():
     for _doctype, filters, _fields, _limit in color_calls:
         assert not filters or "is_representative" not in filters, filters
 
+    # Query Link màu: trả toàn bộ màu chuẩn (cả không đại diện), tìm theo mã/tên.
+    calls.clear()
+    found = module.color_standard_query(
+        "AL Color Standard", "trắng", "name", 0, 20, {}, False)
+    assert found == [("WHITE", "Trắng sứ")], found
+    all_colors = module.color_standard_query(
+        "AL Color Standard", "", "name", 0, 20, {}, True)
+    assert {c["name"] for c in all_colors} == {"WHITE", "CUS"}, all_colors
+    assert {c["label"] for c in all_colors} >= {"Trắng sứ", "Màu tự do"}, all_colors
+    query_calls = [c for c in calls if c[0] == "AL Color Standard"]
+    assert query_calls, calls
+    for _doctype, filters, fields, _limit in query_calls:
+        assert not filters or "is_representative" not in filters, filters
+        assert "color_name" in fields, fields
+    # Thiếu quyền đọc bảng màu ⇒ chặn (không lộ danh mục).
+    frappe_mod.has_permission = lambda doctype, *a, **k: doctype != "AL Color Standard"
+    try:
+        module.color_standard_query("AL Color Standard", "", "name", 0, 20, {}, False)
+    except Exception as exc:
+        assert "quyền" in str(exc), str(exc)
+    else:
+        raise AssertionError("thiếu quyền mà vẫn tra được màu")
+
 
 def test_description_templates_samples_server():
     """Bộ sinh diễn giải dùng chung (pricing_reports) khớp 2 mẫu thực tế."""
@@ -1884,6 +1907,8 @@ def test_get_bom_config_doc_reads_current_data_each_call():
     first = module.get_bom_config("BOM-1")
     assert first["bom_name"] == "Cửa A", first
     assert first["profile_system_name"] == "Hệ nhôm A", first
+    assert first["color_doctype"] == "AL Color Standard", first
+    assert first["color_query"] == "alumglass.api.pricing_center.color_standard_query", first
     # BOM/hệ nhôm bị sửa sau lần đọc đầu ⇒ lần đọc lại thấy ngay giá trị mới.
     bom_state["bom_name"] = "Cửa B"
     ps_state["system_name"] = "Hệ nhôm B"
@@ -1891,6 +1916,227 @@ def test_get_bom_config_doc_reads_current_data_each_call():
     assert second["bom_name"] == "Cửa B", second
     assert second["profile_system_name"] == "Hệ nhôm B", second
     print("ok - get_bom_config đọc lại dữ liệu BOM/hệ nhôm hiện tại mỗi lần gọi")
+
+
+def test_batch_meta_dedupes_and_isolates_row_errors():
+    """Batch meta: 1 request gộp trùng cấu hình/tập biến, lỗi 1 dòng ⛔ làm hỏng cả batch."""
+    module, frappe_mod = _load_module()
+    meta_calls = []
+    config_calls = []
+    group_calls = []
+
+    def _fake_meta(**kwargs):
+        meta_calls.append(kwargs)
+        bom = kwargs.get("bom_code")
+        if bom == "BOM-PARAM-FAIL" and kwargs.get("params"):
+            raise Exception("Không có quyền tạo báo giá theo tham số này")
+        if bom == "BOM-DENY":
+            raise Exception("Bạn không có quyền xem BOM này")
+        return {
+            "variables": [
+                {"var_name": "W_mm", "var_label": "Rộng", "var_type": "Float"},
+                {"var_name": "W_mm", "var_label": "Rộng trùng"},
+            ],
+            "variable_keys": {"profile_system": "_profile_system"},
+        }
+
+    def _fake_config(**kwargs):
+        config_calls.append(kwargs)
+        if kwargs.get("bom_code") == "BOM-CFG-FAIL":
+            raise Exception("Cấu hình chi tiết hỏng")
+        return {
+            "selection_variables": [{"var_name": "lock_type"}],
+            "current_version": kwargs.get("bom_version") or "V1",
+            "version_label": "v1.0",
+        }
+
+    def _fake_groups(variable_names=None):
+        group_calls.append(variable_names)
+        return {name: {"group_label": "Nhóm"} for name in (variable_names or [])}
+
+    module._load_variable_set_for_bom = _fake_meta
+    module.get_bom_config = _fake_config
+    module.get_variable_groups = _fake_groups
+    rows = [
+        {"key": "r1", "al_bom": "BOM-1", "al_bom_version": "V1",
+         "al_bom_vars": json.dumps({"W_mm": 1200, "_profile_system": "PS-1"}),
+         "item_code": "SP-1", "item_name": "Cửa 1"},
+        {"key": "r2", "al_bom": "BOM-1", "al_bom_version": "V1",
+         "al_bom_vars": json.dumps({"W_mm": 1200, "_profile_system": "PS-1"}),
+         "item_code": "SP-1", "item_name": "Cửa 1"},
+        {"key": "r3", "al_bom": "BOM-1", "al_bom_version": "V2",
+         "al_bom_vars": json.dumps({"W_mm": 1200, "_profile_system": "PS-1"}),
+         "item_code": "SP-1", "item_name": "Cửa 1"},
+        {"key": "r4", "al_bom": "BOM-PARAM-FAIL", "al_bom_version": "V1",
+         "al_bom_vars": "{}", "item_code": "SP-2", "item_name": "Cửa 2"},
+        {"key": "r5", "al_bom": "BOM-DENY", "al_bom_version": "V1",
+         "al_bom_vars": "{}", "item_code": "SP-3", "item_name": "Cửa 3"},
+        {"key": "r6", "al_bom": "BOM-CFG-FAIL", "al_bom_version": "V1",
+         "al_bom_vars": "{}", "item_code": "SP-4", "item_name": "Cửa 4"},
+        {"key": "r7", "al_bom": ""},
+    ]
+    res = module.get_pricing_rows_meta(rows=json.dumps(rows))
+    by_key = {item["key"]: item for item in res["items"]}
+    assert by_key["r1"]["error"] == "" and by_key["r2"]["error"] == "", res
+    assert by_key["r1"]["meta_key"] == by_key["r2"]["meta_key"], "cùng dữ liệu phải gộp meta"
+    assert by_key["r1"]["config_key"] == by_key["r2"]["config_key"], "cùng cấu hình phải gộp config"
+    assert by_key["r1"]["meta_key"] != by_key["r3"]["meta_key"], "khác phiên bản phải tách meta"
+    assert by_key["r1"]["config_key"] != by_key["r3"]["config_key"]
+    assert by_key["r4"]["error"] == "", "thiếu quyền params thì lùi về gọi không params"
+    assert by_key["r5"]["error"] and "quyền" in by_key["r5"]["error"], by_key["r5"]
+    assert by_key["r6"]["error"] == "", "cấu hình lỗi ⛔ chặn meta"
+    assert by_key["r7"]["error"], "dòng thiếu BOM phải báo lỗi riêng"
+    # BOM-1 với 2 phiên bản: config gọi 2 lần; r1/r2 chỉ 1 lần; có r4/r6.
+    cfg_boms = [c["bom_code"] + "@" + c["bom_version"] for c in config_calls]
+    assert cfg_boms.count("BOM-1@V1") == 1, cfg_boms
+    assert cfg_boms.count("BOM-1@V2") == 1, cfg_boms
+    assert "BOM-CFG-FAIL@V1" in cfg_boms, cfg_boms
+    # Profile hệ nhôm đọc từ al_bom_vars (khoá máy chủ khai) nếu client không gửi.
+    assert any(c.get("profile_system") == "PS-1" for c in config_calls), config_calls
+    # BOM-PARAM-FAIL gọi 2 lần: có params (lỗi) rồi không params (thành công).
+    param_fail_calls = [c for c in meta_calls if c.get("bom_code") == "BOM-PARAM-FAIL"]
+    assert len(param_fail_calls) == 2, param_fail_calls
+    assert param_fail_calls[0].get("params") and not param_fail_calls[1].get("params")
+    # Tập tên biến trùng được gộp (r1/r2 dùng chung 1 lượt gọi nhóm).
+    assert len(group_calls) == len({json.dumps(sorted(g)) for g in group_calls}), group_calls
+    assert res["metas"] and res["configs"] and res["var_meta"], res
+    assert res["color_doctype"] == "AL Color Standard", res
+    assert res["color_query"] == "alumglass.api.pricing_center.color_standard_query", res
+    # Config lỗi cho r6 vẫn có bản ghi config rỗng, meta vẫn dùng được.
+    assert res["configs"][by_key["r6"]["config_key"]] == {}
+
+
+def test_batch_preview_results_errors_and_shared_checks():
+    """Batch preview: giữ kiểm quyền như hàm đơn, trả kết quả/lỗi theo từng dòng."""
+    module, frappe_mod = _load_module()
+    checks = []
+    runs = []
+
+    class _ErrBase(Exception):
+        pass
+
+    frappe_mod.ValidationError = _ErrBase
+    frappe_mod.PermissionError = type("PermissionError", (_ErrBase,), {})
+    frappe_mod.db = types.SimpleNamespace(
+        exists=lambda doctype, name: name != "BG-MISSING",
+        get_value=lambda *a, **k: None,
+        get_single_value=lambda *a, **k: None,
+    )
+
+    def _parse(params):
+        if params == "BAD":
+            raise _ErrBase("Tham số dòng không hợp lệ")
+        if isinstance(params, str):
+            return json.loads(params) if params.strip() else {}
+        return dict(params or {})
+
+    def _require_quotation(parent, ptype="read"):
+        checks.append(("quotation", parent))
+        if parent == "Q-DENY":
+            raise frappe_mod.PermissionError("Bạn không có quyền xem báo giá này")
+
+    def _require_doc(doctype, name, action_label):
+        checks.append((doctype, name))
+        if name == "BOM-DENY":
+            raise frappe_mod.PermissionError(
+                "Bạn không có quyền xem mã BOM 'BOM-DENY' nên không thể tính giá.")
+
+    deps = {
+        "_parse_preview_params": _parse,
+        "_require_quotation_permission": _require_quotation,
+        "_require_doc_read_permission": _require_doc,
+        "_estimate_bom_line_count": lambda p: 1,
+        "_get_async_threshold": lambda: 10,
+        "_normalize_bom_response": lambda r: r,
+        "_enqueue_preview": lambda p, n: {"async": True, "job_id": "J"},
+    }
+    module._preview_api_deps = lambda: deps
+
+    def _fake_run(engine_params, deps_arg):
+        runs.append(engine_params)
+        return {"gia_ban": 123, "al_bom": engine_params.get("al_bom", "")}
+
+    module._run_preview_engine = _fake_run
+    # Chặn import engine không cần thiết trong môi trường test.
+    rows = [
+        {"key": "a", "params": json.dumps({"al_bom": "BOM-1", "parent": "Q-1"})},
+        {"key": "b", "params": json.dumps({"al_bom": "BOM-1", "parent": "Q-1"})},
+        {"key": "c", "params": json.dumps({"al_bom": "BOM-DENY", "parent": "Q-1"})},
+        {"key": "d", "params": json.dumps({"al_bom": "BOM-1", "parent": "Q-DENY"})},
+        {"key": "e", "params": "BAD"},
+    ]
+    res = module.preview_bom_pricing_batch(
+        rows=json.dumps(rows), price_list="BG-1", currency="VND")
+    out = {item["key"]: item for item in res["results"]}
+    assert out["a"]["result"]["gia_ban"] == 123 and not out["a"].get("error"), out
+    assert out["b"]["result"] == out["a"]["result"], "cùng tham số gộp 1 lượt tính"
+    assert len(runs) == 1, runs
+    assert runs[0]["_price_list"] == "BG-1" and runs[0]["_currency"] == "VND", runs[0]
+    assert out["c"]["error"] and "quyền" in out["c"]["error"], out["c"]
+    assert out["d"]["error"] and "quyền" in out["d"]["error"], out["d"]
+    assert out["e"]["error"] and "Tham số dòng không hợp lệ" in out["e"]["error"], out["e"]
+    assert ("AL BOM", "BOM-DENY") in checks, checks
+    assert ("quotation", "Q-DENY") in checks, checks
+
+    # Bảng giá/loại tiền kiểm 1 lần trước cả batch (sai ⇒ chặn toàn bộ).
+    try:
+        module.preview_bom_pricing_batch(
+            rows=json.dumps(rows[:1]), price_list="BG-MISSING", currency="VND")
+    except Exception as exc:
+        assert "Không tìm thấy bảng giá" in str(exc), str(exc)
+    else:
+        raise AssertionError("bảng giá sai phải bị chặn")
+    try:
+        module.preview_bom_pricing_batch(
+            rows=json.dumps(rows[:1]), price_list="BG-1", currency="VND")
+    except Exception as exc:
+        raise AssertionError("lần gọi hợp lệ không được ném: %s" % exc)
+
+
+def test_request_cache_per_request_and_no_mutation_leak():
+    """Cache metadata treo ở frappe.local: dùng lại trong 1 request, tách request, trả bản sao."""
+    module, frappe_mod = _load_module()
+    calls = {"n": 0}
+
+    def _get_all(doctype, **kwargs):
+        calls["n"] += 1
+        if doctype == "AL Color Standard":
+            return [{"name": "WHITE", "color_name": "Trắng sứ"}]
+        return []
+
+    frappe_mod.get_all = _get_all
+    frappe_mod.has_permission = lambda *a, **k: True
+    frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=lambda fieldname: True, fields=[])
+    # Không có frappe.local ⇒ ⛔ cache (stub test cũ vẫn đọc mới mỗi lần).
+    a = module._color_options()
+    b = module._color_options()
+    assert calls["n"] == 2, calls
+    assert a == b
+    # Có frappe.local ⇒ cache trong request.
+    frappe_mod.local = types.SimpleNamespace()
+    calls["n"] = 0
+    first = module._color_options()
+    second = module._color_options()
+    assert calls["n"] == 1, calls
+    assert first == second
+    # Sửa kết quả trả về ⛔ làm bẩn cache.
+    first.append({"value": "MUTATED", "label": "Bẩn"})
+    third = module._color_options()
+    assert len(third) == 1 and third[0]["value"] == "WHITE", third
+    # Request mới => frappe.local mới => đọc lại.
+    frappe_mod.local = types.SimpleNamespace()
+    calls["n"] = 0
+    module._color_options()
+    assert calls["n"] == 1, calls
+    # Các metadata tĩnh khác dùng chung cơ chế cache theo request.
+    calls["n"] = 0
+    module.enum_label_catalog()
+    module.enum_label_catalog()
+    n_after_enum = calls["n"]
+    assert n_after_enum > 0
+    module.enum_label_catalog()
+    assert calls["n"] == n_after_enum, "gọi lại trong cùng request phải trúng cache"
 
 
 def main():
@@ -1927,6 +2173,9 @@ def main():
         test_update_quotation_syncs_image_fields_and_clear_flag,
         test_load_quotation_reflects_direct_edits_and_bom_version,
         test_get_bom_config_doc_reads_current_data_each_call,
+        test_batch_meta_dedupes_and_isolates_row_errors,
+        test_batch_preview_results_errors_and_shared_checks,
+        test_request_cache_per_request_and_no_mutation_leak,
     ]
     passed = 0
     for fn in tests:

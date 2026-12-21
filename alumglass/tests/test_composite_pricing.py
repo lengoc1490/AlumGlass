@@ -11,10 +11,10 @@ AL Pricing Dimension (vd custom_pd_mau_sac). Hệ quả:
   2. Nếu 1 item_code có nhiều dòng Item Price, dict bị ghi đè bởi dòng cuối
      cùng DB trả về -> kết quả không xác định (non-deterministic).
 
-Test này dùng ĐÚNG BOM mẫu có sẵn trong seed_demo_data.py (BOM-CDMQ-2C) và
-chỉ thêm 1 dòng Item Price thứ 2 (màu DARK, giá chênh mạnh) để bám vào đúng
-item_code đã có sẵn (NHOM-XINGFA). Nếu patch chưa được áp dụng, test sẽ FAIL
-ở assertNotEqual vì 2 giá ra giống nhau.
+Test này dùng ĐÚNG BOM mẫu mới (BOM-CDMQ-2C-XF55) và chỉ thêm 1 dòng Item
+Price thứ 2 (màu DARK, giá chênh mạnh) để bám vào đúng item_code đã có sẵn
+(XF-C3328). Nếu patch chưa được áp dụng, test sẽ FAIL ở assertNotEqual vì 2
+giá ra giống nhau.
 
 CÁCH CHẠY
 ---------
@@ -30,9 +30,9 @@ import frappe
 from frappe.model.naming import make_autoname
 from frappe.tests.utils import FrappeTestCase
 
-ITEM_CODE = "NHOM-XINGFA"          # item đại diện có sẵn trong seed data
+ITEM_CODE = "XF-C3328"            # nhôm đại diện BOM mẫu mới
 PRICE_LIST = "Standard Selling"
-BOM_CODE = "BOM-CDMQ-2C"
+BOM_CODE = "BOM-CDMQ-2C-XF55"
 DIMENSION_CODE = "MAU_SAC"         # AL Pricing Dimension đã seed cho màu sắc
 
 
@@ -137,17 +137,18 @@ class TestCompositePricing(FrappeTestCase):
             "W_mm": 2400, "H_mm": 2600, "n_panel": 2, "TransomHeight_mm": 600,
             "aluminum_color": color, "aluminum_origin": "IMPORT",
             "aluminum_thickness": 20, "aluminum_surface": "POWDER_COATED",
-            # Bộ phụ kiện mặc định Draho ACC-CDMQ-2C-DRAHO có dòng theo lựa chọn.
+            # Bộ phụ kiện mặc định Draho mới ACC-CDMQ-2C-DRAHO (13 dòng)
+            # có dòng theo lựa chọn.
             "loai_khoa": "Khóa đơn điểm",
             "loai_ban_le": "Bản lề Cối",
-            "loai_tay_nam": "Tay nắm cửa đi",
         }
         qi_name = frappe.generate_hash(length=10)
         frappe.db.sql("""INSERT INTO `tabQuotation Item`
             (name, parent, parentfield, parenttype, item_code, item_name, qty,
              uom, stock_uom, al_bom, al_bom_version, al_bom_vars, idx)
             VALUES (%s, %s, 'items', 'Quotation', %s, %s, 1, 'Kg', 'Kg', %s, %s, %s, 1)""",
-            (qi_name, qtn_name, "CDMQ-2C", "Cua di 2 canh - test",
+            (qi_name, qtn_name, "CDMQ-2C + FIX",
+             "Cửa đi mở quay 2 cánh + Vách kính cố định - test",
              BOM_CODE, bv_name, json.dumps(bom_vars)))
         frappe.db.commit()
         return qi_name
@@ -155,8 +156,8 @@ class TestCompositePricing(FrappeTestCase):
     def _calc_unit_price_for(self, color):
         """Chạy BomOrchestrator thật và trả về unit_price của dòng nhôm chính.
 
-        Composite price gắn vào `price_base_item` (NHOM-XINGFA) — không phải
-        item_code của dòng BOM (dòng BOM dùng item vật tư thật như XF55-KB-20).
+        Composite price gắn vào `price_base_item` (XF-C3328) — không phải
+        item_code của dòng BOM (dòng BOM dùng item vật tư thật như XF-C3303).
         Vì vậy lấy unit_price của dòng VL_NHOM đầu tiên để đọc giá composite.
         """
         from alumglass.engine.bom_orchestrator import BomOrchestrator

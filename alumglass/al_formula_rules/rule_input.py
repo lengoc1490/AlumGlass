@@ -4,18 +4,23 @@
 Thiết kế: `docs/design/tra-cuu-quy-tac-de-hieu.md` §7.
 
 `AL Rule.input_variable` (Link → `AL Variable Library`) nói quy tắc tra theo
-biến nào; `AL Rule.input_scope` (Select ROW/GLOBAL) nói biến đó là dữ liệu
-theo TỪNG DÒNG hay biến TOÀN CỤC của lượt tính. Phạm vi **suy từ dữ liệu**
-(`AL Variable Library.group_label`), ⛔ hardcode tên field:
+biến nào; `AL Rule.input_expression` (tuỳ chọn) cho phép tính dữ liệu đem tra
+bằng biểu thức an toàn trên field/variable bất kỳ; `AL Rule.input_scope`
+(Select ROW/GLOBAL) nói biến đó là dữ liệu theo TỪNG DÒNG hay biến TOÀN CỤC
+của lượt tính. Phạm vi **suy từ metadata thư viện** (`usage`/`group_label`),
+⛔ danh sách trắng hay tên field/biến cứng trong mã:
 
-    group_label == "Row Literals"  ⇒ ROW
-    còn lại                        ⇒ GLOBAL
+    usage = "Từng dòng" (hoặc group_label == "Row Literals")  ⇒ ROW
+    còn lại                                                    ⇒ GLOBAL
 
 Module này KHÔNG quyết định giá trị cuối cùng — nó chỉ:
   - đọc cấu hình đầu vào của 1 quy tắc (`rule_input_config`);
-  - tra metadata biến (nhãn/phạm vi) trong `AL Variable Library`;
-  - đọc 1 field từ dict dữ liệu dòng, có alias độ dày kính
-    (`glass_thick` ↔ `total_thick_mm`);
+  - đọc toàn bộ metadata biến trong `AL Variable Library` (`variable_catalog`)
+    làm nguồn duy nhất cho nhãn/phạm vi/nguồn dữ liệu/alias;
+  - chuyển việc đọc field cho `value_resolver` tổng quát (metadata
+    `source_doctype`/`source_field`/`source_link_field` — tra được MỌI field
+    của dòng/nguồn liên kết, kể cả field tuỳ chỉnh; alias tên cũ suy từ
+    `source_field`/biến cùng nguồn, ⛔ bảng alias cứng);
   - parse lời gọi `lookup_rule(...)` trong chuỗi công thức (đếm tham số, lấy
     mã literal, lấy token đơn) — dùng CHUNG cho engine, validate và patch để
     ba nơi không tự viết regex riêng rồi trôi lệch nhau.
@@ -27,57 +32,134 @@ import re
 
 import frappe
 
-ROW_SCOPE = "ROW"
-GLOBAL_SCOPE = "GLOBAL"
+from alumglass.al_formula_rules import value_resolver as vr
 
-#: Nhóm biến trong `AL Variable Library` = dữ liệu theo TỪNG DÒNG BOM.
-ROW_LITERAL_CATEGORY = "Row Literals"
+ROW_SCOPE = vr.ROW_SCOPE
+GLOBAL_SCOPE = vr.GLOBAL_SCOPE
+
+#: Nhãn nhóm cũ của biến theo dòng trong `AL Variable Library` — chỉ dùng
+#: tương thích dữ liệu cũ chưa có field `usage`.
+ROW_LITERAL_CATEGORY = vr.ROW_LITERAL_GROUP
 
 VARIABLE_DOCTYPE = "AL Variable Library"
 
-#: Alias độ dày kính: `glass_data`/`row_literals` mang CẢ hai tên cùng giá
-#: trị; rule khai tên nào cũng phải đọc ra số (xem §7.2).
-FIELD_ALIASES = {
-    "glass_thick": "total_thick_mm",
-    "total_thick_mm": "glass_thick",
-}
-
-#: Biến THEO DÒNG mà engine THẬT SỰ đọc được ở bước CHỌN MÃ — ĐÚNG hợp 2
-#: nguồn `b2_prefetch_master_data` nạp cho mỗi dòng:
-#:   - `glass_data[slug]`: total_thick_mm, glass_thick, glass_type,
-#:     max_area_m2, glass_name, glass_type_name;
-#:   - `row_literals[slug]`: weight_per_unit, unit_price, calc_pattern,
-#:     total_thick_mm, glass_thick, glass_type, glass_type_name, glass_name,
-#:     max_area_m2, item_code, has_weight, color,
-#:     supplier_location, install_position, cut_angle, note.
-#:
-#: ⚠ `width` / `height` / `qty` / `unit_qty` / `total_qty` / `line_total`
-#: KHÔNG có trong 2 nguồn đó (chúng là kết quả công thức, chỉ biết SAU bước
-#: chọn mã) ⇒ quy tắc ROW chọn chúng sẽ ra 0 ÂM THẦM. Giữ danh sách này khớp
-#: ĐÚNG nguồn engine đọc — ⛔ suy diễn thêm (mở rộng danh sách mà engine
-#: không nạp chỉ làm cảnh báo im lặng đi, không làm giá trị xuất hiện).
-#: Field chỉ có giá trị khi dòng nguồn LÀ dòng kính và kính của dòng đó đã
-#: được chọn thật (có bản ghi AL Glass Master). Dùng để phân biệt "dòng
-#: không có dữ liệu kính" với "giá trị 0 hợp lệ" ở bước chọn mã.
-GLASS_VALUE_FIELDS = frozenset({
-    "total_thick_mm", "glass_thick", "glass_type", "max_area_m2",
-    "glass_name", "glass_type_name",
-})
-
-ROW_RESOLVABLE_VARIABLES = frozenset({
-    # glass_data
-    "total_thick_mm", "glass_thick", "glass_type", "max_area_m2",
-    "glass_name", "glass_type_name",
-    # row_literals
-    "weight_per_unit", "unit_price", "calc_pattern", "item_code",
-    "has_weight", "color", "supplier_location",
-    "install_position", "cut_angle", "note",
-})
+#: Các cột metadata đọc từ `AL Variable Library`; đọc rộng rồi lùi dần khi
+#: site chưa migrate (thiếu cột mới) — ⛔ chết form/lượt tính vì thiếu cột.
+_VARIABLE_FIELDS = [
+    "name", "var_name", "var_label", "group_label", "usage", "var_type",
+    "source_doctype", "source_field", "source_link_field", "default_value",
+    "is_active", "is_system", "is_input", "sort_order", "description",
+    "link_doctype", "select_options",
+]
+_VARIABLE_FIELDS_OLD = [
+    "name", "var_name", "var_label", "group_label", "var_type",
+    "source_doctype", "source_field", "default_value", "is_active",
+    "is_system", "is_input", "sort_order", "description",
+]
 
 
-def is_row_variable_resolvable(var_name):
-    """Biến theo dòng này có được engine nạp ở bước chọn mã không."""
-    return (var_name or "").strip() in ROW_RESOLVABLE_VARIABLES
+def variable_catalog(active_only=False, scope=None):
+    """Danh sách metadata biến theo `AL Variable Library` — nguồn DUY NHẤT.
+
+    Trả list dict đã chuẩn hoá (`value_resolver.normalize_variable`) + các
+    trường suy từ metadata (`scope`, `resolvable`, `computed`,
+    `canonical_name`, `legacy_alias`). Dữ liệu thư viện điều khiển toàn bộ —
+    ⛔ danh sách/tên biến hay tên field cứng trong mã.
+
+    Lỗi đọc/không có bảng ⇒ `[]` (nơi gọi giữ hành vi cũ, ⛔ chết tính giá).
+    """
+    rows = []
+    for fields in (_VARIABLE_FIELDS, _VARIABLE_FIELDS_OLD,
+                   ["name", "var_name", "var_label", "group_label"]):
+        try:
+            rows = frappe.get_all(VARIABLE_DOCTYPE, fields=list(fields)) or []
+            break
+        except Exception:  # noqa: BLE001 — site chưa migrate cột mới
+            rows = []
+    raw = [r for r in rows if isinstance(r, dict)]
+    catalog = []
+    for row in raw:
+        meta = vr.normalize_variable(row)
+        if not meta:
+            continue
+        if active_only and not vr.variable_is_active(meta):
+            continue
+        if scope and meta.get("scope") != scope:
+            continue
+        catalog.append(meta)
+    _enrich_catalog(catalog)
+    return catalog
+
+
+def _enrich_catalog(catalog):
+    """Bổ sung các trường suy từ metadata (đột biến tại chỗ + trả list)."""
+    for meta in catalog:
+        meta["resolvable"] = _variable_resolvable(meta)
+        meta["computed"] = bool(
+            meta.get("scope") == ROW_SCOPE and meta.get("resolvable"))
+        meta["canonical_name"] = vr.canonical_variable_name(
+            meta.get("name"), catalog, meta=meta)
+        meta["legacy_alias"] = bool(
+            meta.get("canonical_name") != meta.get("name"))
+    return catalog
+
+
+def _variable_resolvable(meta):
+    """Biến có phân giải được không — suy từ metadata thư viện.
+
+    - Biến toàn cục: engine đọc được từ inputs/nguồn toàn cục/BOM ⇒ có.
+    - Biến theo dòng: resolver tổng quát đọc được mọi field của dòng/nguồn
+      liên kết theo `source_doctype`/`source_field`/`source_link_field`
+      (kể cả field tuỳ chỉnh) ⇒ có, trừ khi biến đang TẮT.
+    """
+    if not vr.variable_is_active(meta):
+        return False
+    if meta.get("scope") == GLOBAL_SCOPE:
+        return True
+    if meta.get("scope") == ROW_SCOPE:
+        return True
+    return False
+
+
+def is_row_variable_resolvable(var_name, meta=None, variables=None):
+    """Biến theo dòng này có phân giải được theo metadata không.
+
+    `meta` là bản ghi `AL Variable Library` đã chuẩn hoá (tuỳ chọn). Không có
+    metadata ⇒ biến lạ không kết luận được ⇒ False (tương thích cảnh báo cũ).
+    """
+    name = (var_name or "").strip()
+    if not name:
+        return False
+    info = meta if isinstance(meta, dict) and meta else None
+    if info is None:
+        catalog = variables if variables is not None else variable_catalog()
+        info = next((m for m in catalog if m.get("name") == name), None)
+        if info is None:
+            return False
+    info = vr.normalize_variable(info) if "scope" not in info else info
+    if info.get("scope") == GLOBAL_SCOPE:
+        return True
+    if not vr.variable_is_active(info):
+        return False
+    return True
+
+
+def variable_meta(var_name, variables=None):
+    """Metadata 1 biến trong `AL Variable Library`; `{}` nếu thiếu.
+
+    Trả toàn bộ metadata thư viện đã chuẩn hoá: `name`, `var_name`,
+    `var_label`, `group_label`, `usage`, `var_type`, `source_doctype`,
+    `source_field`, `source_link_field`, `default_value`, `is_active`,
+    `scope`, `resolvable`, `computed`, `canonical_name`, `legacy_alias` …
+    """
+    name = (var_name or "").strip()
+    if not name:
+        return {}
+    catalog = variables if variables is not None else variable_catalog()
+    for meta in catalog:
+        if meta.get("name") == name:
+            return dict(meta)
+    return {}
 
 
 #: Biểu thức cũ `rule_input_expr` phải khớp TOÀN BỘ dạng
@@ -134,6 +216,107 @@ def infer_input_row_from_slug(item_slug, candidate_slugs):
 #: ⛔ KHÔNG bao giờ lấy tên biến kỹ thuật (`input_variable`) làm nhãn — câu
 #: cảnh báo/lỗi sẽ phơi `total_thick_mm` ra người dùng.
 INPUT_LABEL_FALLBACK = "dữ liệu quy tắc đọc"
+
+#: Nhãn tự gợi ý khi quy tắc chỉ khai `input_expression` (công thức) mà để
+#: trống `input_label` — câu đọc được, ⛔ phơi biểu thức/field kỹ thuật.
+EXPRESSION_LABEL_FALLBACK = "Công thức dữ liệu đem tra"
+
+
+def _meta_fieldnames(doctype):
+    """Tên field của 1 DocType theo metadata (chưa có/lỗi ⇒ rỗng)."""
+    try:
+        meta = frappe.get_meta(doctype)
+    except Exception:  # noqa: BLE001 — chỉ để suy phạm vi, lỗi ⛔ chặn lưu
+        return set()
+    fields = None
+    getter = getattr(meta, "get", None)
+    if callable(getter):
+        try:
+            fields = getter("fields")
+        except Exception:  # noqa: BLE001
+            fields = None
+    if fields is None:
+        fields = getattr(meta, "fields", None)
+    out = set()
+    for field in fields or []:
+        name = field.get("fieldname") if isinstance(field, dict) else getattr(
+            field, "fieldname", None)
+        if name:
+            out.add(str(name))
+    return out
+
+
+def infer_input_scope(expression, variables=None):
+    """Suy phạm vi ROW/GLOBAL của `input_expression` từ metadata.
+
+    Công thức chỉ khai mà không có biến `input_variable` vẫn phải biết có cần
+    dòng nguồn hay không (UX1: ⛔ tự khoá GLOBAL/ẩn ô "Lấy dữ liệu từ dòng"
+    khi công thức đọc field của dòng). Quy tắc:
+      - có `items.` / `row.` ⇒ ROW;
+      - chạm tên field của `AL Bom Item` (metadata) hoặc biến theo dòng trong
+        Thư viện biến ⇒ ROW;
+      - chĩ chạm biến toàn cục (hoặc không đọc được tên nào) ⇒ GLOBAL.
+    """
+    text = str(expression or "").strip()
+    if not text:
+        return ""
+    if re.search(r"\b(?:items|row)\s*\.", text):
+        return ROW_SCOPE
+    catalog = variables if variables is not None else variable_catalog()
+    row_names, global_names = set(), set()
+    for raw in catalog or []:
+        meta = raw if isinstance(raw, dict) and "scope" in raw else vr.normalize_variable(raw)
+        if not meta:
+            continue
+        names = {
+            str(meta.get(key) or "").strip()
+            for key in ("name", "var_name", "source_field")
+            if str(meta.get(key) or "").strip()
+        }
+        if meta.get("scope") == ROW_SCOPE:
+            row_names.update(names)
+        else:
+            global_names.update(names)
+    row_fields = _meta_fieldnames("AL Bom Item")
+    cleaned = _FORMULA_STRING_RE.sub(" ", text)
+    identifiers = [m.group(1) for m in _FORMULA_IDENT_RE.finditer(cleaned)]
+    if not identifiers:
+        return GLOBAL_SCOPE
+    if any(name in row_names or name in row_fields for name in identifiers):
+        return ROW_SCOPE
+    if any(name in global_names for name in identifiers):
+        return GLOBAL_SCOPE
+    # Tên lạ (vd field tuỳ chỉnh chưa nạp metadata) ⇒ mặc định GLOBAL như cũ,
+    # ⛔ đoán bừa cần dòng.
+    return GLOBAL_SCOPE
+
+
+def suggest_input_label(expression, variable="", meta=None, variables=None):
+    """Nhãn đọc được tự gợi ý khi `input_label` đang trống.
+
+    - Có biến: `var_label` của biến (thiếu ⇒ câu chung `INPUT_LABEL_FALLBACK`);
+    - Chỉ có công thức: thử tên biến/field đơn trong thư viện biến; không
+      khớp ⇒ `EXPRESSION_LABEL_FALLBACK`.
+    """
+    var = str(variable or "").strip()
+    text = str(expression or "").strip()
+    if text:
+        if _SIMPLE_VARIABLE_RE.match(text):
+            catalog = variables if variables is not None else variable_catalog()
+            for raw in catalog or []:
+                info = raw if isinstance(raw, dict) and "scope" in raw else vr.normalize_variable(raw)
+                if not info:
+                    continue
+                if text in (info.get("name"), info.get("source_field")):
+                    label = str(info.get("var_label") or "").strip()
+                    if label:
+                        return label
+        return EXPRESSION_LABEL_FALLBACK
+    if var:
+        info = meta if isinstance(meta, dict) else variable_meta(var, variables)
+        label = str((info or {}).get("var_label") or "").strip()
+        return readable_input_label(label, var)
+    return ""
 
 
 #: Chuỗi literal trong công thức (`'MÃ'`, `"MÃ"`) — phải bỏ trước khi dò tên,
@@ -196,35 +379,26 @@ _SIMPLE_VARIABLE_RE = re.compile(r"^[A-Za-z_]\w*$")
 
 
 # ── Metadata biến trong `AL Variable Library` ───────────────────────
-def variable_meta(var_name):
-    """`{name, group_label, var_label}` của biến; `{}` khi không có/không đọc được.
-
-    `group_label` (tên cũ `category`) là nhóm DUY NHẤT của biến từ 2026-11-27.
-
-    Lỗi đọc (site chưa migrate, thiếu quyền...) ⇒ `{}` — nơi gọi coi như
-    "chưa khai biến" và giữ hành vi cũ, ⛔ chết cả lượt tính giá.
-    """
-    name = (var_name or "").strip()
-    if not name:
-        return {}
-    try:
-        rows = frappe.get_all(
-            VARIABLE_DOCTYPE,
-            filters={"name": name},
-            fields=["name", "group_label", "var_label"],
-            limit=1,
-        )
-    except Exception:  # noqa: BLE001 — metadata hiển thị ⛔ chặn nghiệp vụ
-        return {}
-    if not rows:
-        return {}
-    return dict(rows[0])
+def canonical_variable_name(var_name, variables=None):
+    """Tên chuẩn của biến — suy từ metadata thư viện (⛔ bảng alias cứng)."""
+    if variables is None:
+        variables = variable_catalog()
+    return vr.canonical_variable_name(var_name, variables)
 
 
-def scope_of_variable(var_name):
-    """Phạm vi của biến: `ROW` khi nhóm = "Row Literals", còn lại GLOBAL."""
-    category = (variable_meta(var_name).get("group_label") or "").strip()
-    return ROW_SCOPE if category == ROW_LITERAL_CATEGORY else GLOBAL_SCOPE
+def is_legacy_variable_alias(var_name, variables=None):
+    """True nếu tên là tên cũ của biến khác (suy từ metadata thư viện)."""
+    if variables is None:
+        variables = variable_catalog()
+    return vr.is_legacy_variable_alias(var_name, variables)
+
+
+def scope_of_variable(var_name, meta=None):
+    """Phạm vi biến (`ROW`/`GLOBAL`) theo metadata thư viện."""
+    info = meta if isinstance(meta, dict) and meta else variable_meta(var_name)
+    if not info:
+        return GLOBAL_SCOPE
+    return vr.variable_scope(info)
 
 
 def _rule_get(rule, key):
@@ -243,48 +417,57 @@ def _rule_get(rule, key):
 
 
 def rule_input_config(rule):
-    """Cấu hình đầu vào của quy tắc — `{}` khi chưa khai `input_variable`.
+    """Cấu hình đầu vào của quy tắc — `{}` khi chưa khai gì.
 
-    Trả `{input_variable, input_scope, input_label}`:
-      - `input_scope` lấy đúng giá trị đã lưu; chỉ suy lại từ
-        `AL Variable Library` khi trống (dữ liệu cũ/ghi tay qua DB);
-      - `input_label` để trống ⇒ `var_label` của biến; nếu vẫn không có nhãn
-        đọc được (hoặc nhãn đang là chính tên biến) ⇒ câu chung
-        `INPUT_LABEL_FALLBACK` — ⛔ trả tên biến kỹ thuật (xem
-        `readable_input_label`).
+    Trả `{input_variable, input_expression, input_scope, input_label}`:
+      - `input_variable`: biến trong `AL Variable Library` (đường cũ);
+      - `input_expression`: biểu thức/field path an toàn (tuỳ chọn, nếu có thì
+        engine đánh giá trên ngữ cảnh dòng/BOM);
+      - `input_scope` lấy đúng giá trị đã lưu; chỉ suy lại từ metadata biến
+        khi trống;
+      - `input_label` rỗng ⇒ `var_label` của biến; trùng tên biến ⇒ câu chung
+        `INPUT_LABEL_FALLBACK` — ⛔ trả tên biến kỹ thuật.
     """
     var = _rule_get(rule, "input_variable")
-    if not var:
+    expression = _rule_get(rule, "input_expression")
+    if not var and not expression:
         return {}
     scope = _rule_get(rule, "input_scope").upper()
+    meta = variable_meta(var) if var else {}
     if scope not in (ROW_SCOPE, GLOBAL_SCOPE):
-        scope = scope_of_variable(var)
+        if var:
+            scope = vr.variable_scope(meta) if meta else GLOBAL_SCOPE
+        elif expression:
+            scope = infer_input_scope(expression) or GLOBAL_SCOPE
+        else:
+            scope = GLOBAL_SCOPE
+    elif expression and not var and scope == GLOBAL_SCOPE:
+        # Quy tắc chỉ khai công thức mà đang để GLOBAL (dữ liệu cũ tự suy
+        # GLOBAL): công thức đọc field dòng ⇒ nâng lên ROW để giao diện còn
+        # hỏi dòng nguồn (UX1: ⛔ ẩn ô "Lấy dữ liệu từ dòng").
+        if infer_input_scope(expression) == ROW_SCOPE:
+            scope = ROW_SCOPE
     label = _rule_get(rule, "input_label")
     if not label:
-        label = (variable_meta(var).get("var_label") or "").strip()
+        label = suggest_input_label(expression, var, meta=meta)
     return {
         "input_variable": var,
+        "input_expression": expression,
         "input_scope": scope,
         "input_label": readable_input_label(label, var),
     }
 
 
-def read_row_value(mapping, field):
-    """Đọc `field` từ dict dữ liệu 1 dòng → `(value, found)`.
+def read_row_value(mapping, field, meta=None, variables=None):
+    """Đọc `field` từ dict dữ liệu 1 dòng → `(value, found)` theo metadata.
 
-    `found` phân biệt "không có đầu vào" với "giá trị 0 hợp lệ" — độ dày kính
-    0 là số THẬT, còn thiếu field nghĩa là dòng đó không mang dữ liệu.
-    Alias độ dày kính: khai `glass_thick` mà dict chỉ có `total_thick_mm`
-    (hoặc ngược lại) vẫn đọc ra đúng số.
+    `found` phân biệt "không có đầu vào" với "giá trị 0 hợp lệ". Alias tên
+    cũ/tên chuẩn được suy từ metadata (cùng `source_doctype`+`source_field`),
+    ⛔ bảng alias cứng.
     """
-    if not isinstance(mapping, dict) or not field:
-        return None, False
-    if field in mapping:
-        return mapping.get(field), True
-    alias = FIELD_ALIASES.get(field)
-    if alias and alias in mapping:
-        return mapping.get(alias), True
-    return None, False
+    if variables is None:
+        variables = variable_catalog()
+    return vr.read_row_value(mapping, field, meta=meta, variables=variables)
 
 
 # ── Parse lời gọi `lookup_rule(...)` trong chuỗi công thức ──────────

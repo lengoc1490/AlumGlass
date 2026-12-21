@@ -35,6 +35,9 @@ frappe.ui.form.on("AL Bom Item", {
         _al_bom_item_render(frm, cdt, cdn, 0);
     },
     item_rule: function (frm, cdt, cdn) {
+        var row = (typeof locals !== "undefined" && locals[cdt])
+            ? locals[cdt][cdn] : null;
+        _al_bom_item_set_cached_scope(row, "");
         _al_bom_item_render(frm, cdt, cdn, 0);
     },
     rule_input_row: function (frm, cdt, cdn) {
@@ -215,6 +218,47 @@ function _al_bom_item_set_options(frm, table, cdn, fieldname, options) {
     } catch (e) { /* bỏ qua — control sẽ đọc df mới ở lần vẽ sau */ }
 }
 
+/** Ô nguồn dữ liệu theo dòng — chỉ hiện khi quy tắc cần dữ liệu theo dòng. */
+var AL_BOM_ITEM_ROW_FIELD = "rule_input_row";
+
+/**
+ * Ẩn/hiện ô "Lấy dữ liệu từ dòng" của ĐÚNG dòng đang mở rộng.
+ *
+ * Quy tắc ROW (đọc dữ liệu từ dòng BOM) ⇒ hiện; quy tắc GLOBAL hoặc chưa
+ * khai ⇒ ẩn để form không hỏi thừa. Dùng `grid_row.toggle_display` (df là bản
+ * sao theo dòng) trước, rồi mới lùi sang API form — ⛔ sửa df dùng chung.
+ */
+function _al_bom_item_set_row_source_visible(frm, table, cdn, visible) {
+    var show = !!visible;
+    var hidden = show ? 0 : 1;
+    var gridRow = _al_bom_item_grid_row(frm, table, cdn);
+    if (gridRow && typeof gridRow.toggle_display === "function") {
+        try {
+            gridRow.toggle_display(AL_BOM_ITEM_ROW_FIELD, show);
+        } catch (e) { /* rơi xuống đường dưới */ }
+    }
+    var gridForm = gridRow && gridRow.grid_form;
+    var field = gridForm && gridForm.fields_dict
+        && gridForm.fields_dict[AL_BOM_ITEM_ROW_FIELD];
+    if (field && field.df) {
+        try { field.df.hidden = hidden; } catch (e) { /* bỏ qua */ }
+    }
+    if (field && field.$wrapper && typeof field.$wrapper.toggle === "function") {
+        try { field.$wrapper.toggle(show); } catch (e) { /* bỏ qua */ }
+    }
+    if (gridForm && typeof gridForm.set_df_property === "function") {
+        try {
+            gridForm.set_df_property(AL_BOM_ITEM_ROW_FIELD, "hidden", hidden);
+        } catch (e) { /* bỏ qua */ }
+    }
+    if (frm && typeof frm.set_df_property === "function") {
+        try {
+            frm.set_df_property(table, "hidden", hidden, cdn,
+                AL_BOM_ITEM_ROW_FIELD, cdn);
+        } catch (e) { /* site cũ / lưới chưa dựng — lần vẽ sau đọc lại */ }
+    }
+}
+
 function _al_bom_item_apply_select_options(frm, table, cdn, row) {
     _al_bom_item_set_options(frm, table, cdn, "item_selection_mode",
         _al_bom_item_mode_options());
@@ -238,6 +282,9 @@ function _al_bom_item_apply_select_options(frm, table, cdn, row) {
 // Dùng WeakMap theo OBJECT dòng — ⛔ gắn thuộc tính lạ lên doc (doc bị gửi
 // lên server khi Lưu).
 var _al_bom_item_tokens = typeof WeakMap === "function" ? new WeakMap() : null;
+// Phạm vi dữ liệu tra của quy tắc đang chọn cho từng dòng (ROW/GLOBAL/"") —
+// để lần vẽ lại biết có hiện ô "Lấy dữ liệu từ dòng" hay không (⛔ gắn lên doc).
+var _al_bom_item_scopes = typeof WeakMap === "function" ? new WeakMap() : null;
 
 function _al_bom_item_next_token(row) {
     if (!_al_bom_item_tokens) return 1;
@@ -248,6 +295,16 @@ function _al_bom_item_next_token(row) {
 
 function _al_bom_item_token(row) {
     return _al_bom_item_tokens ? (_al_bom_item_tokens.get(row) || 0) : 1;
+}
+
+function _al_bom_item_set_cached_scope(row, scope) {
+    if (!_al_bom_item_scopes || !row) return;
+    _al_bom_item_scopes.set(row, String(scope || ""));
+}
+
+function _al_bom_item_cached_scope(row) {
+    if (!_al_bom_item_scopes || !row) return "";
+    return _al_bom_item_scopes.get(row) || "";
 }
 
 /**
@@ -281,7 +338,13 @@ function _al_bom_item_render(frm, cdt, cdn, attempt) {
     _al_bom_item_setup_rule_query(frm, table);
     _al_bom_item_setup_item_query(frm, table);
     _al_bom_item_apply_select_options(frm, table, cdn, row);
+    // Ô "Lấy dữ liệu từ dòng" chỉ hiện khi quy tắc cần dữ liệu theo dòng:
+    // trước khi đọc xong metadata quy tắc thì ẩn, metadata ROW về mới hiện.
     if (!helper) return;
+    if (row.item_selection_mode === "Rule") {
+        _al_bom_item_set_row_source_visible(
+            frm, table, cdn, _al_bom_item_cached_scope(row) === "ROW");
+    }
 
     // Biến "Tra theo" do engine TỰ TÍNH cần danh mục biến (cờ `computed`);
     // chưa có thì nạp nền rồi vẽ lại đúng 1 lượt.
@@ -426,10 +489,16 @@ function _al_bom_item_paint_conditions(meta, $slot, isStale) {
                 + helper.escapeHtml(__("Quy tắc đang tắt nên các điều kiện dưới đây chưa áp dụng."))
                 + "</div>";
         }
+        var variables = (typeof helper.cachedInputVariables === "function")
+            ? helper.cachedInputVariables() : [];
+        var fieldMeta = (typeof helper.cachedRuleFieldMeta === "function")
+            ? helper.cachedRuleFieldMeta(variables.length ? variables : null) : null;
         html += helper.ruleConditionPreviewHtml(meta, {
             max: 3,
             item_names: names || {},
             heading: "compact",
+            variables: variables.length ? variables : null,
+            field_meta: fieldMeta && fieldMeta.length ? fieldMeta : null,
         });
         $slot.html(html);
     }
@@ -440,6 +509,25 @@ function _al_bom_item_paint_conditions(meta, $slot, isStale) {
         ? helper.cachedItemNames(codes) : {};
     paint(known);
 
+    // Nạp metadata field để dịch tên field trong điều kiện sang nhãn người
+    // đọc (vd `custom_color` → `Màu thực tế`); lỗi ⇒ giữ tên field như cũ.
+    // Chỉ hỏi MỘT lần cho mỗi lượt vẽ (DOM mới sau setContent), ⛔ vòng lặp.
+    var fieldMetaRequested = ($slot.attr && $slot.attr("data-field-meta-requested"))
+        || $slot.__alBomFieldMetaRequested;
+    if (typeof helper.fetchRuleFieldMeta === "function" && !fieldMetaRequested) {
+        if (typeof $slot.attr === "function") {
+            $slot.attr("data-field-meta-requested", "1");
+        }
+        $slot.__alBomFieldMetaRequested = true;
+        var varsForMeta = (typeof helper.cachedInputVariables === "function")
+            ? helper.cachedInputVariables() : [];
+        helper.fetchRuleFieldMeta(varsForMeta.length ? varsForMeta : null)
+            .then(function (rows) {
+                if (isStale()) return;
+                if (Array.isArray(rows) && rows.length) paint(known);
+            }).catch(function () { /* giữ tên field */ });
+    }
+
     var missing = codes.filter(function (code) {
         return known[code] === undefined;
     });
@@ -448,6 +536,60 @@ function _al_bom_item_paint_conditions(meta, $slot, isStale) {
         if (isStale()) return;
         paint(names);
     }).catch(function () { /* giữ mã vật tư */ });
+}
+
+/** Bảng tra có dòng điều kiện đọc field/biểu thức (khác cặp khoá '=' cũ)? */
+function _al_bom_item_has_field_conditions(meta) {
+    var rows = (meta && meta.lookup_rows) || [];
+    return rows.some(function (row) {
+        if (!row) return false;
+        var operator = String(row.operator === null || row.operator === undefined
+            ? "" : row.operator).trim() || "=";
+        return !!(String(row.condition_field || "").trim()
+            || String(row.condition_expr || "").trim()
+            || String(row.value_to || "").trim()
+            || operator !== "=");
+    });
+}
+
+/** Câu tham chiếu tường minh: gọn — câu phía trên đã nói "tra theo … lấy từ dòng …". */
+function _al_bom_item_reference_html(helper, meta, lineName) {
+    if (!helper || typeof helper.ruleReferenceHtml !== "function" || !meta) return "";
+    var variable = (typeof helper.ruleInputVariable === "function")
+        ? helper.ruleInputVariable(meta) : "";
+    var info = (typeof helper.cachedVariableInfo === "function")
+        ? helper.cachedVariableInfo(variable) : null;
+    return helper.ruleReferenceHtml(meta, {
+        line_name: lineName || "",
+        variable_meta: info,
+        compact: true,
+    });
+}
+
+/** Nạp metadata biến (nguồn AL Glass Master…) rồi vẽ lại câu tham chiếu. */
+function _al_bom_item_update_reference(helper, $wrap, meta, lineName, isStale) {
+    if (!helper || !meta || typeof helper.fetchInputVariableInfo !== "function"
+            || typeof helper.ruleReferenceHtml !== "function") return;
+    var variable = (typeof helper.ruleInputVariable === "function")
+        ? helper.ruleInputVariable(meta) : "";
+    if (!variable) return;
+    function paint(info) {
+        if (isStale && isStale()) return;
+        var $slot = $wrap.find('[data-role="rule-reference"]');
+        if (!$slot.length) return;
+        $slot.html(helper.ruleReferenceHtml(meta, {
+            line_name: lineName || "",
+            variable_meta: info || null,
+            compact: true,
+        }));
+    }
+    var cached = (typeof helper.cachedVariableInfo === "function")
+        ? helper.cachedVariableInfo(variable) : null;
+    if (cached) {
+        paint(cached);
+        return;
+    }
+    helper.fetchInputVariableInfo(variable).then(paint).catch(function () {});
 }
 
 function _al_bom_item_render_rule_help(frm, table, cdn, row, $wrap) {
@@ -491,25 +633,45 @@ function _al_bom_item_render_rule_help(frm, table, cdn, row, $wrap) {
     }
 
     function openTry(meta, label, variable, rowSlug, inputLabel) {
+        var expression = (typeof helper.ruleInputExpression === "function")
+            ? helper.ruleInputExpression(meta)
+            : String((meta && meta.input_expression) || "").trim();
+        var variables = (typeof helper.cachedInputVariables === "function")
+            ? helper.cachedInputVariables() : [];
+        // Quy tắc khai công thức ⇒ gửi ngữ cảnh dòng nguồn để server tự tính
+        // dữ liệu đem tra; ⛔ lấy mẫu của biến cũ đè lên công thức.
+        var context = (typeof helper.buildRulePreviewContext === "function")
+            ? helper.buildRulePreviewContext(items, rowSlug, variables) : null;
         var samplePromise;
-        if (rowSlug && variable) {
+        if (expression) {
+            samplePromise = Promise.resolve(null);
+        } else if (rowSlug && variable) {
             samplePromise = helper.fetchOptionSample({
                 value: helper.ruleRowOptionExpr(rowSlug, variable),
                 label: label,
                 sample_value: null,
             }, items);
-        } else {
+        } else if (variable) {
             samplePromise = helper.fetchVariableSample(frm, table, variable);
+        } else {
+            samplePromise = Promise.resolve(null);
         }
         samplePromise.then(function (sample) {
+            var fieldMeta = (typeof helper.cachedRuleFieldMeta === "function")
+                ? helper.cachedRuleFieldMeta(variables.length ? variables : null) : [];
             helper.openRulePreview({
                 rule_code: ruleCode,
                 input_value: sample,
                 input_label: inputLabel || label,
                 rule_name: String((meta && meta.rule_name) || ""),
-                global_value_missing: !rowSlug && (sample === null
-                    || sample === undefined || sample === ""),
+                input_expression: expression,
+                context: context,
+                global_value_missing: !expression && !rowSlug && !!variable
+                    && (sample === null || sample === undefined || sample === ""),
                 variable_label: label,
+                has_field_conditions: _al_bom_item_has_field_conditions(meta),
+                field_meta: fieldMeta && fieldMeta.length ? fieldMeta : null,
+                variables: variables.length ? variables : null,
             });
         });
     }
@@ -517,8 +679,13 @@ function _al_bom_item_render_rule_help(frm, table, cdn, row, $wrap) {
     function paintGlobal(meta) {
         var variable = helper.ruleInputVariable(meta);
         var label = helper.ruleInputLabel(meta);
+        _al_bom_item_set_cached_scope(row, "GLOBAL");
+        _al_bom_item_set_row_source_visible(frm, table, cdn, false);
+        var referenceHtml = _al_bom_item_reference_html(helper, meta, "");
         var html = '<div style="font-size:12px;color:#0f172a;line-height:1.5;">'
             + helper.ruleGlobalSentenceHtml(meta) + "</div>"
+            + '<div data-role="rule-reference" style="font-size:12px;color:#334155;'
+            + 'line-height:1.5;margin-top:2px;">' + referenceHtml + "</div>"
             + '<div data-role="conditions"></div>'
             + '<div style="font-size:11px;color:#64748b;margin-top:2px;">'
             + helper.escapeHtml(__("Quy tắc tự lấy giá trị khi tính — dòng này không cần chọn dòng nguồn."))
@@ -534,7 +701,9 @@ function _al_bom_item_render_rule_help(frm, table, cdn, row, $wrap) {
         });
         _al_bom_item_paint_conditions(
             meta, $wrap.find("[data-role='conditions']"), isStale);
+        _al_bom_item_update_reference(helper, $wrap, meta, "", isStale);
 
+        if (!variable) return;
         helper.fetchVariableSample(frm, table, variable).then(function (sample) {
             if (isStale()) return;
             if (sample === null || sample === undefined || sample === "") {
@@ -548,15 +717,22 @@ function _al_bom_item_render_rule_help(frm, table, cdn, row, $wrap) {
 
     function paintRow(meta) {
         var variable = helper.ruleInputVariable(meta);
+        var expression = (typeof helper.ruleInputExpression === "function")
+            ? helper.ruleInputExpression(meta)
+            : String((meta && meta.input_expression) || "").trim();
+        var expressionOnly = !variable && !!expression;
         var label = helper.ruleInputLabel(meta);
         var inputVariables = (typeof helper.cachedInputVariables === "function")
             ? helper.cachedInputVariables() : [];
-        var computed = (typeof helper.ruleInputVariableComputed === "function")
+        var computed = !expressionOnly
+            && (typeof helper.ruleInputVariableComputed === "function")
             && helper.ruleInputVariableComputed(inputVariables, variable) === true;
         var options = helper.buildRuleRowOptions(meta, items, { variables: inputVariables });
         var rowSlug = String(row.rule_input_row || "").trim();
         var refRow = rowSlug ? helper.findRowBySlug(items, rowSlug) : null;
         var escape = helper.escapeHtml;
+        _al_bom_item_set_cached_scope(row, "ROW");
+        _al_bom_item_set_row_source_visible(frm, table, cdn, true);
 
         // Cập nhật danh sách chọn theo quy tắc (chỉ dòng có dữ liệu cần).
         if (options.length) {
@@ -577,26 +753,35 @@ function _al_bom_item_render_rule_help(frm, table, cdn, row, $wrap) {
         if (!rowSlug) {
             var hint = _al_bom_item_pick_row_hint(escape(label), options.length > 0);
             setContent(_al_bom_item_hint(hint)
+                + '<div data-role="rule-reference" style="font-size:12px;color:#334155;'
+                + 'line-height:1.5;margin-top:4px;">'
+                + _al_bom_item_reference_html(helper, meta, "") + "</div>"
                 + '<div data-role="conditions"></div>'
                 + _al_bom_item_buttons([viewButton]), {
                 "view-rule": openRule,
             });
             _al_bom_item_paint_conditions(
                 meta, $wrap.find("[data-role='conditions']"), isStale);
+            _al_bom_item_update_reference(helper, $wrap, meta, "", isStale);
             return;
         }
-        if (!refRow || (!computed && !helper.rowSupportsVariable(refRow, variable))) {
+        if (!refRow || (!expressionOnly && !computed && !helper.rowSupportsVariable(
+            refRow, variable, { variables: inputVariables }))) {
             var refName = refRow
                 ? _al_bom_item_line_name(helper, refRow, items)
                 : "";
             setContent(_al_bom_item_hint(
                 _al_bom_item_source_missing_hint(escape(refName), escape(label))
-            ) + '<div data-role="conditions"></div>'
+            ) + '<div data-role="rule-reference" style="font-size:12px;color:#334155;'
+                + 'line-height:1.5;margin-top:4px;">'
+                + _al_bom_item_reference_html(helper, meta, refName) + "</div>"
+                + '<div data-role="conditions"></div>'
                 + _al_bom_item_buttons([viewButton]), {
                 "view-rule": openRule,
             });
             _al_bom_item_paint_conditions(
                 meta, $wrap.find("[data-role='conditions']"), isStale);
+            _al_bom_item_update_reference(helper, $wrap, meta, refName, isStale);
             return;
         }
 
@@ -604,6 +789,9 @@ function _al_bom_item_render_rule_help(frm, table, cdn, row, $wrap) {
         var html = '<div style="font-size:12px;color:#0f172a;line-height:1.5;">'
             + helper.ruleRowSentenceHtml(meta, lineName)
             + '<span data-role="current"></span></div>'
+            + '<div data-role="rule-reference" style="font-size:12px;color:#334155;'
+            + 'line-height:1.5;margin-top:2px;">'
+            + _al_bom_item_reference_html(helper, meta, lineName) + "</div>"
             + '<div data-role="conditions"></div>'
             + _al_bom_item_buttons([viewButton, tryButton]);
 
@@ -615,14 +803,35 @@ function _al_bom_item_render_rule_help(frm, table, cdn, row, $wrap) {
         });
         _al_bom_item_paint_conditions(
             meta, $wrap.find("[data-role='conditions']"), isStale);
+        _al_bom_item_update_reference(helper, $wrap, meta, lineName, isStale);
 
+        var rowContext = (typeof helper.buildRulePreviewContext === "function")
+            ? helper.buildRulePreviewContext(items, rowSlug, inputVariables)
+            : null;
+        if (!variable) {
+            // Quy tắc chỉ khai công thức: server tự tính dữ liệu đem tra từ
+            // ngữ cảnh dòng nguồn rồi trả `input_value` để vẽ «Giá trị hiện tại».
+            if (!expressionOnly || !rowContext
+                    || typeof helper.callPreviewRule !== "function") return;
+            helper.callPreviewRule(ruleCode, null, rowContext).then(function (resp) {
+                if (isStale() || !resp || helper.isPreviewError(resp)
+                        || resp.success === false) return;
+                var currentValue = resp.input_value;
+                if (currentValue === null || currentValue === undefined
+                        || currentValue === "") return;
+                var result = helper.resultText(resp);
+                $wrap.find("[data-role='current']").html(
+                    helper.ruleCurrentValueHtml(currentValue, result));
+            }).catch(function () { /* giữ dòng trống — ⛔ làm vỡ form */ });
+            return;
+        }
         helper.fetchOptionSample({
             value: helper.ruleRowOptionExpr(rowSlug, variable),
             label: label,
             sample_value: null,
         }, items).then(function (sample) {
             if (isStale() || sample === null || sample === undefined || sample === "") return;
-            return helper.callPreviewRule(ruleCode, sample).then(function (resp) {
+            return helper.callPreviewRule(ruleCode, sample, rowContext).then(function (resp) {
                 if (isStale()) return;
                 var result = "";
                 if (resp && !helper.isPreviewError(resp) && resp.success !== false) {
@@ -635,9 +844,18 @@ function _al_bom_item_render_rule_help(frm, table, cdn, row, $wrap) {
     }
 
     function paintMissingDeclared(meta) {
-        var html = _al_bom_item_hint(
-            __("Quy tắc này chưa khai <b>Tra theo</b> dữ liệu nào nên dòng sẽ không chọn được mã vật tư. Bấm <b>Xem quy tắc</b>, chọn dữ liệu đem tra rồi lưu lại quy tắc.")
-        ) + '<div data-role="conditions"></div>'
+        _al_bom_item_set_cached_scope(row, "");
+        _al_bom_item_set_row_source_visible(frm, table, cdn, false);
+        var message = meta
+            ? __("Quy tắc này chưa khai <b>Tra theo</b> dữ liệu nào nên dòng sẽ không chọn được mã vật tư. Bấm <b>Xem quy tắc</b>, chọn dữ liệu đem tra rồi lưu lại quy tắc.")
+            : __("Không đọc được quy tắc đã chọn — kiểm tra quy tắc còn tồn tại và bạn có quyền xem, hoặc chọn lại quy tắc khác.");
+        var referenceHtml = _al_bom_item_reference_html(helper, meta, "");
+        var html = _al_bom_item_hint(message)
+            + (referenceHtml
+                ? '<div data-role="rule-reference" style="font-size:12px;color:#334155;'
+                    + 'line-height:1.5;margin-top:4px;">' + referenceHtml + "</div>"
+                : "")
+            + '<div data-role="conditions"></div>'
             + _al_bom_item_buttons([viewButton, tryButton]);
         setContent(html, {
             "view-rule": openRule,
@@ -647,14 +865,25 @@ function _al_bom_item_render_rule_help(frm, table, cdn, row, $wrap) {
         });
         _al_bom_item_paint_conditions(
             meta, $wrap.find("[data-role='conditions']"), isStale);
+        if (meta) _al_bom_item_update_reference(helper, $wrap, meta, "", isStale);
     }
 
     helper.fetchRuleForCode(ruleCode).then(function (meta) {
         if (isStale()) return;
         var variable = helper.ruleInputVariable(meta);
+        var expression = (typeof helper.ruleInputExpression === "function")
+            ? helper.ruleInputExpression(meta)
+            : String((meta && meta.input_expression) || "").trim();
         var scope = helper.ruleInputScope(meta);
-        if (meta && variable && scope === "GLOBAL") paintGlobal(meta);
-        else if (meta && variable && scope === "ROW") paintRow(meta);
+        if (!meta || (!variable && !expression)) {
+            paintMissingDeclared(meta);
+            return;
+        }
+        // Chỉ khai công thức mà chưa có phạm vi ⇒ KHÔNG khoá GLOBAL, vẫn cho
+        // chọn dòng nguồn (người dùng chọn dòng nếu công thức đọc field dòng).
+        if (scope === "GLOBAL") paintGlobal(meta);
+        else if (scope === "ROW") paintRow(meta);
+        else if (expression && !variable) paintRow(meta);
         else paintMissingDeclared(meta);
     });
 }

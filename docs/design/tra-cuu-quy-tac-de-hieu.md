@@ -1,6 +1,10 @@
 # Bước tra cứu quy tắc phải hiểu được — không cần biết code
 
-> **Trạng thái:** thiết kế chốt 2026-11-25 · **chưa triển khai**
+> **Trạng thái:** thiết kế chốt 2026-11-25 · đã triển khai; **cập nhật 2026-12-21**:
+> đường phân giải/điều kiện đã chuyển sang **metadata động** (xem
+> `docs/huong-dan-al-rule-formula-variable.md` §1.2.1) — bỏ mọi danh sách
+> biến/field cứng, hỗ trợ field tuỳ chỉnh, doctype nguồn bất kỳ, LOOKUP đa
+> toán tử + biểu thức an toàn, THRESHOLD mốc chữ/ngày, `input_expression`.
 > **Phạm vi:** `AL Rule`, `AL Bom Item`, `AL Accessory Item`, dialog báo giá
 > **Liên quan:** `docs/design/gop-rule-mot-doctype.md`,
 > `docs/usage/tinh-gia-bao-gia.vi.md`
@@ -64,7 +68,7 @@ Nút **"Thử tra"** trên form `AL Rule`: nhập 1 giá trị → hiện
 ### 3.2 API thử tra — `alumglass.api.preview_rule`
 
 ```
-preview_rule(rule_code, input_value=None) -> {
+preview_rule(rule_code, input_value=None, context=None) -> {
   success, rule_code, rule_name, rule_description,
   rule_type, result_type, input_label, input_unit, output_label, is_active,
   input_value,
@@ -79,6 +83,9 @@ preview_rule(rule_code, input_value=None) -> {
 - **Không throw vì trạng thái nghiệp vụ**: quy tắc tắt, không khớp, thiếu
   dòng ⇒ `success: true` + `message` nêu việc cần làm (vd dải trống
   `2100 – 2101`).
+- `context` (tuỳ chọn): ngữ cảnh dòng/BOM do client gửi để tính thử
+  `input_expression` khi `input_value` trống (qua `safe_eval` allowlist, ⛔ ghi DB);
+  có `input_value` ⇒ dùng làm giá trị giả định.
 - Logic đặt trong `ALRule.preview()` (controller) để form và API dùng chung.
 
 ### 3.3 Chọn quy tắc thay vì gõ mã (Formula Builder)
@@ -125,16 +132,17 @@ khi `item_selection_mode = Rule`:
   tiên tên chuẩn, alias `glass_thick` vẫn nhận); "Kính trên — Loại kính" →
   `items.kinh_tren.glass_type`. Không có dòng kính ⇒ nói rõ cần chọn kính
   trước.
-  > ⚠️ **Chỉ mời đúng field engine đọc được.** `rule_input_expr` KHÔNG đi
-  > qua Formula Engine: `_resolve_rule_input_for_item` chỉ đọc
-  > `glass_data[slug]` (`total_thick_mm` / `glass_thick` / `glass_type` /
-  > `max_area_m2`) và `row_literals` (không có `width`/`height`/`qty`).
-  > Mời "Rộng/Cao" ở đây = giá trị **0 âm thầm** ⇒ dòng không ra mã.
-  > Vì vậy danh sách này KHÔNG dùng chung với danh sách của hộp thoại chèn
-  > công thức (ô công thức đi qua Formula Engine nên `items.<dòng>.width`
-  > hợp lệ).
+  > **Cập nhật 2026-12-21 — đã bỏ giới hạn cũ.** Resolver đọc TỔNG QUÁT theo
+  > metadata `AL Variable Library`: mọi field của dòng (`AL Bom Item`, kể cả
+  > field tuỳ chỉnh), `AL Glass Master`, `Item`, `AL Material Category` và
+  > bảng nguồn liên kết bất kỳ đều đọc được qua `source_doctype` /
+  > `source_field` / `source_link_field`; nguồn chưa sẵn sàng (kính chưa
+  > chọn) trả "không có dữ liệu", tách khỏi `0`/rỗng hợp lệ. Vì vậy danh
+  > sách mời biến/field động, không còn chỉ mời field kính cố định; quy tắc
+  > cũng có thể khai `input_expression` an toàn thay cho một biến đơn.
 - *Thử tra*: đọc giá trị hiện tại của dòng được tham chiếu (nếu có) và gọi
-  `preview_rule`; chưa có số liệu ⇒ cho nhập tay.
+  `preview_rule`; quy tắc khai `input_expression` ⇒ gửi `context` dòng nguồn để
+  server tự tính, ô nhập là giá trị **giả định sau công thức**; chưa có số liệu ⇒ cho nhập tay.
 - Dòng chưa cấu hình đủ ⇒ câu hướng dẫn đúng chỗ sửa (chọn quy tắc / chọn
   dữ liệu tra), không phải ô trống.
 

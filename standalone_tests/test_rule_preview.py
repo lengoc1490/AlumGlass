@@ -932,6 +932,128 @@ def test_al_rule_json_nhan_tieng_viet():
 
 
 # ═══════════════════════════════════════════════════════════════════
+# (2e) preview — quy tắc chỉ khai `input_expression` (2026-12-21 UX1)
+# ═══════════════════════════════════════════════════════════════════
+EXPR_ROWS = [
+    {"from_value": 0, "to_value": 10, "result_value": 100},
+    {"from_value": 10, "to_value": 20, "result_value": 200},
+]
+
+
+def _expr_rule(**kwargs):
+    fields = {
+        "rule_type": "THRESHOLD",
+        "input_label": "",
+        "input_variable": "",
+        "input_expression": "width * 2",
+        "input_scope": "ROW",
+        "threshold_rows": EXPR_ROWS,
+    }
+    fields.update(kwargs)
+    return _rule(**fields)
+
+
+def test_preview_expression_tu_tinh_theo_context_dong():
+    out = _expr_rule().preview(context={
+        "slug": "kinh_tren",
+        "row": {"width": 6},
+        "items": {"kinh_tren": {"width": 6}},
+    })
+    assert out["success"] is True, out
+    assert out["input_value"] == 12, out
+    assert out["matched"] == {"kind": "range", "from": 10, "to": 20,
+                             "key": None}, out["matched"]
+    assert out["result"] == {"value": 200}, out["result"]
+    assert out["message"] == "", out["message"]
+
+
+def test_preview_expression_doc_items_slug():
+    rule = _expr_rule(
+        input_expression="items.kinh_tren.width / 100",
+    )
+    out = rule.preview(context={
+        "slug": "kinh_tren",
+        "items": {"kinh_tren": {"width": 650}},
+    })
+    assert out["input_value"] == 6.5, out
+    assert out["result"] == {"value": 100}, out["result"]
+    assert out["matched"]["from"] == 0, out["matched"]
+
+
+def test_preview_expression_co_input_gia_dinh_dung_input():
+    """Có `input_value` ⇒ thử giả định, ⛔ tính lại công thức từ context."""
+    out = _expr_rule().preview(5, context={"row": {"width": 6}})
+    assert out["input_value"] == 5, out
+    assert out["matched"] == {"kind": "range", "from": 0, "to": 10,
+                             "key": None}, out["matched"]
+    assert out["result"] == {"value": 100}, out["result"]
+
+
+def test_preview_expression_trong_input_khong_context_huong_dan_gia_dinh():
+    out = _expr_rule().preview()
+    assert out["success"] is True, out
+    assert out["input_value"] is None, out
+    assert out["message"] == (
+        "Quy tắc tự tính dữ liệu đem tra từ công thức — nhập giá trị giả "
+        "định sau công thức để thử."), out["message"]
+
+
+def test_preview_expression_loi_tinh_khi_co_context():
+    out = _expr_rule().preview(context={"slug": "kinh_tren", "row": {}})
+    assert out["success"] is True, out
+    assert out["matched"] is None and out["result"] is None, out
+    assert "Không tính được biểu thức" in out["message"], out["message"]
+
+
+def test_preview_lookup_context_client_khong_ghi_de_input():
+    """Context chỉ để tính thử; `input`/`value` luôn lấy từ input_value thật."""
+    rule = _rule(
+        rule_type="LOOKUP", input_label="",
+        lookup_rows=[{"condition_expr": "value == 'LOWE'", "result_value": 7}],
+    )
+    out = rule.preview("LOWE", context={"input": "HIGH", "value": "HIGH"})
+    assert out["success"] is True, out
+    assert out["result"] == {"value": 7}, out
+    assert out["matched"] is not None, out
+
+
+def test_api_preview_rule_chuyen_context_cho_controller():
+    import json
+
+    base._reset_stub()
+    STUB.set_get_all("AL Variable Library", [])
+    rule = _expr_rule()
+    original_get_doc = STUB.get_doc
+    original_permission = getattr(STUB, "has_permission", None)
+    STUB.get_doc = lambda doctype, name: rule
+    STUB.has_permission = lambda *a, **k: True
+    try:
+        import alumglass.api as api
+
+        out = api.preview_rule(
+            "RULE-NEP-GLASSTHICK", None,
+            {"slug": "kinh_tren", "row": {"width": 6}})
+        assert out["result"] == {"value": 200}, out
+        assert out["input_value"] == 12, out
+        # Client gửi chuỗi JSON cũng nhận; context không phải object ⇒ bỏ qua.
+        out_json = api.preview_rule(
+            "RULE-NEP-GLASSTHICK", None,
+            json.dumps({"slug": "kinh_tren", "row": {"width": 6}}))
+        assert out_json["result"] == {"value": 200}, out_json
+        out_bad = api.preview_rule("RULE-NEP-GLASSTHICK", None, "not-json")
+        assert out_bad["message"] == (
+            "Quy tắc tự tính dữ liệu đem tra từ công thức — nhập giá trị giả "
+            "định sau công thức để thử."), out_bad["message"]
+    finally:
+        STUB.get_doc = original_get_doc
+        if original_permission is None:
+            del STUB.has_permission
+        else:
+            STUB.has_permission = original_permission
+        base._reset_stub()
+
+
+# ═══════════════════════════════════════════════════════════════════
 # Runner
 # ═══════════════════════════════════════════════════════════════════
 def _main():

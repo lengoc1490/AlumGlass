@@ -262,8 +262,10 @@ class ALBOM(Document):
         Các tình huống mất mã âm thầm nếu để nguyên:
           - quy tắc chưa khai "Tra theo" dữ liệu nào;
           - ROW nhưng chưa chọn dòng nguồn, hoặc dòng nguồn không còn trong
-            bộ, hoặc dòng nguồn không mang biến đó (độ dày/loại kính cần dòng
-            kính);
+            bộ, hoặc biến theo dòng đang tắt/không đọc được ở bước chọn mã;
+          - dữ liệu nguồn thực tế của dòng nguồn (field/Link theo metadata)
+            thiếu — trường hợp này runtime resolver báo thiếu nguồn, ⛔ đoán
+            theo tên doctype cứng ở bước kiểm cấu hình;
           - GLOBAL mà vẫn chọn dòng nguồn (ô thừa, dễ gây hiểu nhầm).
 
         Chỉ `frappe.msgprint` (cảnh báo cam) — dữ liệu cũ đang chạy có thể rơi
@@ -287,24 +289,25 @@ class ALBOM(Document):
             str(item.get("slug") or "").strip(): item
             for item in self.items if item.get("slug")
         }
-        glass_categories = self._glass_category_codes(rows_by_slug.values())
         warnings = []
         for item in rule_items:
             rule = rule_meta.get(item.get("item_rule")) or {}
             var = (rule.get("input_variable") or "").strip()
+            expression = (rule.get("input_expression") or "").strip()
             label = rule_engine.rule_input_label(rule)
             rule_name = (rule.get("rule_name") or "").strip()
             rule_label = ('"%s"' % rule_name) if rule_name else "quy tắc đã chọn"
             row_slug = str(item.get("rule_input_row") or "").strip()
             scope = (rule.get("input_scope") or "").strip().upper()
-            if not var:
+            if not var and not expression:
                 warnings.append(
                     "%s: quy tắc %s chưa khai tra theo dữ liệu nào — dòng này "
                     "sẽ không có mã vật tư, thành tiền chưa đúng. Mở quy tắc "
-                    "và chọn ô 'Tra theo' (hoặc chọn quy tắc khác)."
+                    "và chọn ô 'Tra theo' (hoặc nhập công thức dữ liệu đem "
+                    "tra) rồi lưu lại."
                     % (row_reference_label(item), rule_label))
                 continue
-            if scope == "ROW":
+            if var and scope == "ROW":
                 if not row_slug:
                     warnings.append(
                         "%s: quy tắc %s tra theo %s của từng dòng nhưng chưa "
@@ -328,19 +331,11 @@ class ALBOM(Document):
                         "loại kính)." % (row_reference_label(item), rule_label,
                                         label))
                     continue
-                if (var in rule_input.GLASS_VALUE_FIELDS
-                        and glass_categories is not None
-                        and (source.get("category") or "")
-                        not in glass_categories):
-                    source_label = (source.get("line_name")
-                                    or source.get("slug") or "dòng đã chọn")
-                    warnings.append(
-                        "%s: quy tắc %s tra theo %s nhưng dòng '%s' không "
-                        "phải dòng kính nên không có dữ liệu này — chọn dòng "
-                        "kính ở ô <b>Lấy dữ liệu từ dòng</b>."
-                        % (row_reference_label(item), rule_label, label,
-                           source_label))
-            elif row_slug:
+                # Nguồn dữ liệu cụ thể của dòng nguồn (field/Link theo
+                # metadata, nguồn chưa chọn, field tuỳ chỉnh...) do resolver
+                # tổng quát kiểm lúc tính và báo thiếu nguồn — ⛔ cảnh báo
+                # riêng theo tên doctype/field cứng ở đây để tránh chặn oan.
+            elif row_slug and not expression:
                 warnings.append(
                     "%s: quy tắc %s tự lấy %s khi tính nên không cần chọn "
                     "dòng nguồn — bỏ trống ô <b>Lấy dữ liệu từ dòng</b> "
@@ -354,21 +349,6 @@ class ALBOM(Document):
                 indicator="orange",
             )
 
-    @staticmethod
-    def _glass_category_codes(rows):
-        """Mã category kính của các dòng (1 query); None khi không đọc được.
-
-        Đọc qua `fetch_glass_category_codes` (cùng nguồn với engine) để nhận
-        biết dòng nguồn có phải dòng kính không — ⛔ hardcode tên category.
-        """
-        codes = {row.get("category") for row in rows if row.get("category")}
-        if not codes:
-            return set()
-        try:
-            from alumglass.al_bom_engine.glass_group_resolver import fetch_glass_category_codes
-            return fetch_glass_category_codes(codes)
-        except Exception:
-            return None
 
 
 

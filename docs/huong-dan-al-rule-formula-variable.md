@@ -3,7 +3,7 @@
 > **Phạm vi:** ba nhóm màn cấu hình công thức và biến của AlumGlass:
 > `AL Rule` (quy tắc tra cứu), `AL Formula Field` (đăng ký ô dữ liệu có khung soạn công thức),
 > `AL Variable Library` (thư viện biến dùng trong công thức).
-> **Cập nhật:** 2026-12-15.
+> **Cập nhật:** 2026-12-21.
 
 Tài liệu gồm hai phần: **Hướng dẫn sử dụng** (gọi các ô theo nhãn hiển thị trên màn hình) và
 **Dành cho quản trị kỹ thuật** (tên ô trong cơ sở dữ liệu và chi tiết kỹ thuật).
@@ -40,15 +40,40 @@ hàng cho dòng BOM/báo giá).
 | **Kiểu quy tắc** | Cách trả kết quả: Hằng số · Tra theo dải số liền nhau · Tra theo bảng giá trị khoá. | `Tra theo dải`: 0–8 → nẹp A; 8–10 → nẹp B |
 | **Loại kết quả** | Số = trả số để tính tiếp; Mã vật tư = trả mã hàng để chọn hàng. Hằng số chỉ dùng với Số. | `Mã vật tư` cho quy tắc chọn nẹp |
 | **Giá trị cố định** | Số luôn trả về khi **Kiểu quy tắc** = Hằng số và **Loại kết quả** = Số. | `4` (luôn 4 bản lề/cánh) |
-| **Tra theo** | Biến quy tắc đọc để tra — chọn từ **Thư viện biến**. Danh sách chỉ mời biến hệ thống đọc được ở bước chọn mã. | `Độ dày kính` |
+| **Tra theo** | Biến quy tắc đọc để tra — chọn từ **Thư viện biến**. Đọc được mọi biến đang bật, kể cả biến mới trỏ tới field tuỳ chỉnh của dòng/bảng nguồn bất kỳ (xem §1.2.1). | `Độ dày kính` |
+| **Công thức dữ liệu tra** | Tuỳ chọn thay cho một biến đơn: biểu thức an toàn trên field/biến của dòng/BOM, ví dụ `float(width) / 1000 + float(height) / 1000`. Có khai thì quy tắc dùng biểu thức này. | `float(width) / 1000` |
 | **Phạm vi dữ liệu tra** | Máy tự suy từ nhóm của biến: dữ liệu của từng dòng BOM hoặc dữ liệu của cả lượt tính. Ẩn trên form, không sửa tay. | tự điền khi chọn `Độ dày kính` |
 | **Tên dữ liệu đem tra** | Nhãn người đọc cho dữ liệu đem tra, dùng ở tiêu đề cột bảng điều kiện và câu thử tra. Để trống thì tự lấy nhãn của biến. | `Độ dày kính` |
 | **Đơn vị** | Đơn vị chỉ để hiển thị. | `mm` |
 | **Kết quả trả về** | Nhãn cột kết quả của bảng điều kiện. | `Mã nẹp` |
 | **Vùng giải thích** | Vùng do form tự vẽ (câu "Quy tắc này tra theo…", số điều kiện, khoảng trống/chồng lấn, khoá lặp). Không nhập tay. | tự động theo bảng điều kiện |
 | **Bảng ngưỡng** | Với Tra theo dải: mỗi dòng là dải **Từ** (tính vào dải) – **Đến** (không tính vào dải; bỏ trống ở dòng cuối = trở lên) → kết quả. Các dải phải liền nhau, không chồng lấn. | `0–8 mm → nẹp A`; `8–10 mm → nẹp B`; `10 mm trở lên → nẹp C` |
-| **Bảng tra** | Với Tra theo bảng: mỗi dòng là cặp giá trị cần tra → kết quả. Trùng khoá thì dòng đầu tiên thắng. | `LOWE → K-LOWE`; `CLEAR → K-CLEAR` |
+| **Bảng tra** | Với Tra theo bảng: mỗi dòng có thể là cặp khoá cũ (`Giá trị` → kết quả) hoặc điều kiện tổng quát: chọn **Trường điều kiện**, **Phép so sánh**, giá trị (và `Đến (giá trị)` cho khoảng), hoặc **Biểu thức điều kiện** an toàn. Nhiều điều kiện trong cùng dòng là VÀ; dòng đầu tiên khớp thắng. | `Màu kính chứa lowe → K-LOWE`; `qty >= 2 và width between 1000–2000 → NẸP-8` |
 | **Đang dùng?** | Tắt thì mọi nơi đang dùng quy tắc ngừng tra được. Chỉ tắt khi đã chuyển hết chỗ dùng. | bỏ tích để tạm ngưng quy tắc |
+
+### 1.2.1 Tra theo và điều kiện tổng quát — không danh sách cứng
+
+- **Biến theo dòng**: metadata trong **Thư viện biến** quyết định nguồn đọc — `Bảng dữ liệu nguồn`
+  + `Trường nguồn` (có thể là field tuỳ chỉnh) + `Trường liên kết nguồn` (để trống thì tự dò field
+  Link trên dòng BOM/AL BOM). Thêm biến mới cho field/doctype mới chỉ cần thêm dòng Thư viện biến,
+  không sửa mã. Tên cũ như `glass_thick` vẫn chạy nếu Thư viện biến khai nó trỏ cùng nguồn
+  `AL Glass Master` / `total_thick_mm` như biến chuẩn.
+- **Phân biệt thiếu nguồn với số 0**: nguồn chưa sẵn sàng (ví dụ dòng kính chưa chọn kính) hoặc
+  field không tồn tại ⇒ báo "không có dữ liệu"; field có giá trị `0` hoặc rỗng hợp lệ ⇒ vẫn tính là
+  có dữ liệu. Không còn danh sách field kính/field chuẩn cứng trong đường resolve.
+- **Trường điều kiện bảng tra**: đọc field/biến bất kỳ trong ngữ cảnh dòng, gồm cả field tuỳ chỉnh.
+  Các **Phép so sánh** hỗ trợ: bằng (`=`), khác (`!=`), lớn hơn (`>`), lớn hơn hoặc bằng (`>=`),
+  nhỏ hơn (`<`), nhỏ hơn hoặc bằng (`<=`), trong khoảng (`between`), chứa (`contains`), không chứa
+  (`not_contains`), bắt đầu bằng (`starts_with`), kết thúc bằng (`ends_with`), rỗng (`is_empty`),
+  không rỗng (`is_not_empty`), thuộc danh sách (`in`), không thuộc danh sách (`not_in`). Giá trị lưu
+  tiếng Anh, nhãn hiển thị tiếng Việt; so sánh số/chuỗi/ngày/bool an toàn theo kiểu dữ liệu.
+- **Biểu thức điều kiện / công thức dữ liệu tra**: chạy bằng bộ đánh giá an toàn của Formula Builder
+  (không `eval` thô), cho phép các hàm `abs`, `min`, `max`, `round`, `len`, `str`, `float`, `int`,
+  `lower`, `upper`, `contains`, `not_contains`, `starts_with`, `ends_with`, `is_empty`,
+  `is_not_empty`. Biểu thức nguy hiểm bị chặn ngay khi Lưu quy tắc.
+- **Bảng ngưỡng**: ngoài mốc số `Từ` / `Đến` còn có **Từ (chữ/ngày)** / **Đến (chữ/ngày)** để so
+  ngày (`YYYY-MM-DD`, `DD/MM/YYYY`) hoặc chuỗi; dải vẫn nửa mở `[Từ, Đến)`, dòng cuối bỏ trống
+  `Đến` = trở lên, dữ liệu số cũ giữ nguyên tương thích.
 
 ### 1.3 Dùng trong công thức
 
@@ -58,7 +83,9 @@ hàng cho dòng BOM/báo giá).
 - Khi quy tắc là Tra theo dải hoặc Tra theo bảng và **Loại kết quả** = Số, kết quả dùng tiếp trong
   phép tính bình thường.
 - Nút **Thử tra** trên form cho nhập một giá trị và xem dòng khớp + kết quả, thấy ngay dải đang
-  trống hoặc khoá bị gõ sai — không cần tính cả báo giá.
+  trống hoặc khoá bị gõ sai — không cần tính cả báo giá. Với quy tắc khai **Công thức dữ liệu tra**,
+  ô nhập là giá trị **giả định sau công thức**; muốn thử bằng dữ liệu dòng thật, bấm **Thử tra** trên
+  dòng BOM đã chọn dòng nguồn.
 
 ### 1.4 Dùng để chọn mã hàng BOM
 

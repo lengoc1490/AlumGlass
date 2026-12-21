@@ -54,6 +54,16 @@ CURRENCY = "VND"
 BOM_CODE = "BOM-CDMQ-2C-XF55"
 BOM_NAME = "Cửa đi 2 cánh mở quay — Xingfa 55 (dữ liệu mẫu mới)"
 VERSION_NAME = "v1.0"
+
+#: Mã các BOM thuộc phạm vi dữ liệu mẫu (gồm ví dụ mới và 2 BOM seed cũ
+#: được giữ lại). Dùng chung với `legacy_bom_cleanup` để xác định BOM mẫu khi
+#: dọn phiên bản cũ — nguồn sự thật vẫn là hằng số ở module này và
+#: `sample_products.SAMPLE_BOM_REPRESENTATIVE_ITEMS`.
+SAMPLE_BOM_CODES = ("BOM-CDMQ-2C", "BOM-CDMQ-2C-XF55", "BOM-CDMQ-4C")
+
+#: Khoá JSON của bản chụp cũ (đã gỡ khỏi `AL Bom Item`): dấu hiệu định dạng
+#: snapshot cũ cần dọn; bản chụp mới không còn 2 khoá này.
+LEGACY_SNAPSHOT_KEYS = ("rule_input_expr", "item_condition_formula")
 PROFILE_SYSTEM = "XF55"
 VARIABLE_SET = "VS-CDMQ"
 ACCESSORY_SET = "ACC-CDMQ-2C-DRAHO"
@@ -1360,35 +1370,111 @@ def _initial_workflow_state(workflow_name):
     return rows[0]["state"] if rows else "Draft"
 
 
-def _ensure_bom_version(stats):
-    version_name = frappe.db.get_value(
+def strip_legacy_snapshot_keys(value, keys=LEGACY_SNAPSHOT_KEYS):
+    """Bỏ các khoá legacy (vd `rule_input_expr`) khỏi JSON snapshot.
+
+    Trả ``(giá trị mới, có_đổi)``; đệ quy dict/list. Chạy lại khi đã sạch
+    trả ``có_đổi=False``.
+    """
+    legacy = set(keys or ())
+    if not legacy:
+        return value, False
+
+    def _walk(node):
+        changed = False
+        if isinstance(node, dict):
+            out = {}
+            for key, val in node.items():
+                if key in legacy:
+                    changed = True
+                    continue
+                new_val, sub_changed = _walk(val)
+                out[key] = new_val
+                changed = changed or sub_changed
+            return out, changed
+        if isinstance(node, list):
+            out = []
+            for entry in node:
+                new_entry, sub_changed = _walk(entry)
+                out.append(new_entry)
+                changed = changed or sub_changed
+            return out, changed
+        return node, False
+
+    return _walk(value)
+
+
+def strip_legacy_keys_from_snapshot(raw):
+    """Xoá khoá legacy khỏi chuỗi JSON snapshot AL BOM Version.
+
+    Trả ``(chuỗi_mới, có_đổi)``. Rỗng/JSON hỏng trả nguyên trạng để không
+    làm mất dữ liệu cũ ngoài ý muốn.
+    """
+    if not raw:
+        return raw, False
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return raw, False
+    cleaned, changed = strip_legacy_snapshot_keys(parsed)
+    if not changed:
+        return raw, False
+    return json.dumps(cleaned, ensure_ascii=False, indent=2, default=str), True
+
+
+def _ensure_bom_version(stats, bom_code=None, version_name=None,
+                        cost_template=None):
+    """Tạo/xuất bản 1 `AL BOM Version` cho BOM (idempotent).
+
+    Mặc định là ví dụ `BOM-CDMQ-2C-XF55` / `v1.0` (tương thích chữ ký cũ
+    `_ensure_bom_version(stats)`); tham số hoá để patch dọn phiên bản cũ tạo
+    lại phiên bản mới cho cả các BOM mẫu khác. Trả tên bản ghi version (hoặc
+    `None` khi BOM chưa tồn tại).
+    """
+    bom_code = bom_code or BOM_CODE
+    version_name = version_name or VERSION_NAME
+    try:
+        if not frappe.db.exists("AL BOM", bom_code):
+            _mark(stats, "skipped", "AL BOM:%s" % bom_code)
+            return None
+    except Exception:
+        pass
+    if not cost_template:
+        try:
+            cost_template = (
+                frappe.db.get_value("AL BOM", bom_code, "default_cost_template")
+                or COST_TEMPLATE)
+        except Exception:
+            cost_template = COST_TEMPLATE
+
+    existing_name = frappe.db.get_value(
         "AL BOM Version",
-        {"bom": BOM_CODE, "version_name": VERSION_NAME},
+        {"bom": bom_code, "version_name": version_name},
         "name",
     )
-    if version_name:
+    if existing_name:
         # Rerun sau khi seed dở dang (version Draft, BOM chưa có current_version)
         # ⇒ xuất bản nốt để quotation dùng được; còn lại giữ nguyên bản admin sửa.
         current_version = frappe.db.get_value(
-            "AL BOM", BOM_CODE, "current_version")
+            "AL BOM", bom_code, "current_version")
         state = frappe.db.get_value(
-            "AL BOM Version", version_name, "workflow_state")
+            "AL BOM Version", existing_name, "workflow_state")
         if state == "Draft" and not current_version:
             frappe.db.set_value(
-                "AL BOM Version", version_name, "workflow_state", "Published",
+                "AL BOM Version", existing_name, "workflow_state", "Published",
                 update_modified=False)
             frappe.db.set_value(
-                "AL BOM", BOM_CODE, "current_version", version_name,
+                "AL BOM", bom_code, "current_version", existing_name,
                 update_modified=False)
-            _mark(stats, "updated", "AL BOM Version:%s" % version_name)
+            _mark(stats, "updated", "AL BOM Version:%s" % existing_name)
         elif not current_version and state == "Published":
             frappe.db.set_value(
-                "AL BOM", BOM_CODE, "current_version", version_name,
+                "AL BOM", bom_code, "current_version", existing_name,
                 update_modified=False)
-            _mark(stats, "updated", "AL BOM:%s.current_version" % BOM_CODE)
+            _mark(stats, "updated", "AL BOM:%s.current_version" % bom_code)
         else:
-            _mark(stats, "skipped", "AL BOM Version:%s" % version_name)
-        return
+            _mark(stats, "skipped", "AL BOM Version:%s" % existing_name)
+        return existing_name
 
     workflow_name = frappe.db.get_value(
         "Workflow",
@@ -1397,8 +1483,8 @@ def _ensure_bom_version(stats):
     )
     values = {
         "doctype": "AL BOM Version",
-        "bom": BOM_CODE,
-        "version_name": VERSION_NAME,
+        "bom": bom_code,
+        "version_name": version_name,
         "valid_from": now(),
     }
     if workflow_name:
@@ -1408,19 +1494,47 @@ def _ensure_bom_version(stats):
         values["workflow_state"] = _initial_workflow_state(workflow_name)
     else:
         values["workflow_state"] = "Published"
-    _clear_doc_cache("AL BOM", BOM_CODE)
-    _clear_doc_cache("AL Cost Template", COST_TEMPLATE)
+    _clear_doc_cache("AL BOM", bom_code)
+    _clear_doc_cache("AL Cost Template", cost_template)
     doc = frappe.get_doc(values)
     doc.flags.ignore_permissions = True
     doc.insert(ignore_permissions=True)
+
+    # Bản chụp vừa sinh từ AL Bom Item hiện tại đã sạch khoá legacy; vẫn lọc
+    # phòng hờ nếu site còn field/cột cũ (vd Custom Field sót) để snapshot
+    # mới không mang `rule_input_expr`.
+    try:
+        raw_snapshot = doc.get("bom_set_snapshot") if hasattr(doc, "get") \
+            else None
+        cleaned, changed = strip_legacy_keys_from_snapshot(raw_snapshot)
+        if changed:
+            frappe.db.set_value(
+                "AL BOM Version", doc.name, "bom_set_snapshot", cleaned,
+                update_modified=False)
+    except Exception:
+        pass
+
     if workflow_name:
         frappe.db.set_value(
             "AL BOM Version", doc.name, "workflow_state", "Published",
             update_modified=False)
     frappe.db.set_value(
-        "AL BOM", BOM_CODE, "current_version", doc.name,
+        "AL BOM", bom_code, "current_version", doc.name,
         update_modified=False)
+    _clear_doc_cache("AL BOM Version", doc.name)
+    _clear_doc_cache("AL BOM", bom_code)
     _mark(stats, "created", "AL BOM Version:%s" % doc.name)
+    return doc.name
+
+
+def ensure_bom_version(bom_code=None, version_name=None, cost_template=None,
+                       stats=None):
+    """Điểm vào công khai để tạo/xuất bản 1 phiên bản BOM mẫu (idempotent)."""
+    stats = stats if stats is not None else {
+        "created": [], "updated": [], "skipped": []}
+    return _ensure_bom_version(
+        stats, bom_code=bom_code, version_name=version_name,
+        cost_template=cost_template)
 
 
 # ═══════════════════════════════════════════════════════════════════

@@ -142,7 +142,7 @@
   },
   {
    "depends_on": "eval:doc.item_selection_mode=='Rule'",
-   "description": "Quy tắc chọn mã vật tư (quy tắc có Loại kết quả = Mã vật tư). Quy tắc khai lấy dữ liệu từ dòng nào thì chọn dòng đó ở ô “Lấy dữ liệu từ dòng” bên dưới.",
+   "description": "Quy tắc chọn mã vật tư (quy tắc có Loại kết quả = Mã vật tư). Quy tắc tự khai dữ liệu đem tra (ví dụ độ dày kính — biến total_thick_mm, nguồn AL Glass Master). Nếu quy tắc đọc dữ liệu theo từng dòng BOM thì chọn dòng nguồn ở ô “Lấy dữ liệu từ dòng” bên dưới; vùng hướng dẫn ngay phía dưới nêu rõ quy tắc, dữ liệu, nguồn, dòng nguồn và kết quả.",
    "fieldname": "item_rule",
    "fieldtype": "Link",
    "label": "Quy tắc chọn mã",
@@ -150,14 +150,14 @@
   },
   {
    "depends_on": "eval:doc.item_selection_mode=='Rule'",
-   "description": "Chỉ dùng khi quy tắc chọn mã khai dữ liệu tra theo dòng (ví dụ lấy độ dày/loại kính của dòng Kính trên). Chọn dòng trong bộ chứa dữ liệu cần tra; để trống nếu quy tắc lấy thông số của lượt tính.",
+   "description": "Chỉ hiện và chỉ dùng khi quy tắc chọn mã đọc dữ liệu theo từng dòng BOM (ví dụ độ dày/loại kính của dòng Kính trên). Chọn dòng trong bộ có dữ liệu quy tắc cần; danh sách hiện tên dòng, giá trị lưu là mã dòng. Quy tắc tự lấy thông số của lượt tính thì ô này ẩn và để trống.",
    "fieldname": "rule_input_row",
    "fieldtype": "Select",
    "label": "Lấy dữ liệu từ dòng"
   },
   {
    "depends_on": "eval:doc.item_selection_mode=='Rule'",
-   "description": "Vùng hiển thị câu giải thích quy tắc, điều kiện tra và nút Xem quy tắc / Thử tra.",
+   "description": "Vùng hiển thị tóm tắt tường minh: quy tắc nào, đọc dữ liệu gì (nhãn + biến trong AL Variable Library + nguồn AL Glass Master nếu có), lấy từ dòng BOM nào, kết quả là mã vật tư gì; kèm điều kiện tra và nút Xem quy tắc / Thử tra.",
    "fieldname": "rule_help_html",
    "fieldtype": "HTML"
   },

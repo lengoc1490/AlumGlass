@@ -460,11 +460,14 @@ def test_validate_chan_rule_sai_loai_va_cho_rule_hop_le():
 # ═══════════════════════════════════════════════════════════════════
 VARIABLES = [
     {"name": "glass_thick", "group_label": "Row Literals",
-     "var_label": "Độ dày kính (tên cũ)"},
+     "var_label": "Độ dày kính (tên cũ)",
+     "source_doctype": "AL Glass Master", "source_field": "total_thick_mm"},
     {"name": "total_thick_mm", "group_label": "Row Literals",
-     "var_label": "Độ dày kính"},
+     "var_label": "Độ dày kính",
+     "source_doctype": "AL Glass Master", "source_field": "total_thick_mm"},
     {"name": "glass_type", "group_label": "Row Literals",
-     "var_label": "Loại kính"},
+     "var_label": "Loại kính",
+     "source_doctype": "AL Glass Master", "source_field": "glass_type"},
     {"name": "width", "group_label": "Row Literals",
      "var_label": "Chiều rộng"},
 ]
@@ -605,13 +608,18 @@ def test_patch_bieu_thuc_hong_khong_chet_migrate_va_ghi_bo_qua():
              "input_scope": "", "input_label": ""},
         ])
     summary = patch.execute()
-    assert summary["rules_written"] == 0, summary
-    assert summary["item_rows_written"] == 0, summary
+    # `width` là biến trong AL Variable Library ⇒ nay đọc được (mọi field),
+    # nên RUle-B + dòng I2 được điền; dòng biểu thức hỏng (I1) và 2 dòng
+    # nhiều cột khác nhau (RULE-C) vẫn bị bỏ qua an toàn.
+    assert summary["rules_written"] == 1, summary
+    assert summary["item_rows_written"] == 1, summary
+    written_rule = [c for c in SET_CALLS if c[0] == "AL Rule"]
+    assert written_rule and written_rule[0][1] == "RULE-B", written_rule
+    assert written_rule[0][2]["input_variable"] == "width", written_rule
     reasons = " | ".join(
         "%s:%s" % (s.get("rule") or s.get("row"), s.get("reason"))
         for s in summary["skipped_detail"])
     assert "items.<dòng>.<cột>" in reasons, reasons
-    assert "Width" in reasons or "width" in reasons, reasons
     assert "nhiều cột" in reasons, reasons
 
 

@@ -2,7 +2,6 @@
 import json
 
 import frappe
-from frappe.utils import now
 
 from alumglass.formula_handlers import CALC_EXPR
 from alumglass.setup.accessory_draho import (
@@ -444,7 +443,13 @@ def _bom():
         _ins(frappe.get_doc({"doctype":"AL BOM","bom_code":"BOM-CDMQ-2C","bom_name":"Cửa đi 2 cánh mở quay + ô kính","product_type":"DOOR","brand":"XINGFA","representative_item":SAMPLE_BOM_REPRESENTATIVE_ITEMS["BOM-CDMQ-2C"],"profile_system":"XINGFA_55","variable_set":"VS-CDMQ","default_accessory_set":DRAHO_ACCESSORY_SET_CODE,"default_cost_template":"CT-01-STANDARD"}))
 
 def _bom_version():
-    if not _ex("AL BOM Version",{"bom":"BOM-CDMQ-2C","version_name":"v1.0"}): _ins(frappe.get_doc({"doctype":"AL BOM Version","bom":"BOM-CDMQ-2C","version_name":"v1.0","valid_from":now(),"workflow_state":"Published"}))
+    # Tạo version qua helper chung: đi đúng workflow (không insert thẳng
+    # Published), chụp snapshot sạch khoá legacy và gán AL BOM.current_version.
+    from alumglass.setup.sample_bom_example import _ensure_bom_version
+    stats = {"created": [], "updated": [], "skipped": []}
+    _ensure_bom_version(
+        stats, bom_code="BOM-CDMQ-2C", version_name="v1.0",
+        cost_template="CT-01-STANDARD")
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -583,9 +588,11 @@ def _bom_4c():
             "default_cost_template":"CT-01-STANDARD"}))
 
 def _bom_version_4c():
-    if not _ex("AL BOM Version",{"bom":"BOM-CDMQ-4C","version_name":"v1.0"}):
-        _ins(frappe.get_doc({"doctype":"AL BOM Version","bom":"BOM-CDMQ-4C",
-            "version_name":"v1.0","valid_from":now(),"workflow_state":"Published"}))
+    from alumglass.setup.sample_bom_example import _ensure_bom_version
+    stats = {"created": [], "updated": [], "skipped": []}
+    _ensure_bom_version(
+        stats, bom_code="BOM-CDMQ-4C", version_name="v1.0",
+        cost_template="CT-01-STANDARD")
 
 
 def cleanup_cdmq_4c():

@@ -87,7 +87,7 @@ check("xuất qua window.AlumGlassRuleConditions + module.exports", () => {
     assert(conditions && typeof conditions === "object", "thiếu window.AlumGlassRuleConditions");
     assert(conditions === exported, "module.exports khác window.AlumGlassRuleConditions");
     ["findGaps", "findOverlaps", "summarizeThresholds", "conditionRecap",
-        "columnLabels", "findDuplicateKeys"].forEach((name) => {
+        "columnLabels", "findDuplicateKeys", "clearUnusedResultColumns"].forEach((name) => {
         assert(typeof conditions[name] === "function", "thiếu hàm " + name);
     });
 });
@@ -405,12 +405,12 @@ function testColumnLabels(api) {
         "NUMBER ⇒ ẩn cột mã vật tư");
 
     const lookup = api.columnLabels("Độ dày kính", "Mã keo", "ITEM", "LOOKUP");
-    eq(lookup.labels.key_field, "Giá trị (Độ dày kính)", "LOOKUP: cột khoá mang nhãn dữ liệu");
+    eq(lookup.labels.key_field, "Giá trị cần tra (Độ dày kính)", "LOOKUP: cột khoá mang nhãn dữ liệu");
     assert(lookup.labels.from_value === undefined, "LOOKUP ⛔ có cột 'Từ'");
     eq(lookup.hidden, { result_value: true, result_item: false }, "LOOKUP ITEM ⇒ ẩn cột số");
 
     const lookupNoLabel = api.columnLabels("", "", "NUMBER", "LOOKUP");
-    eq(lookupNoLabel.labels.key_field, "Giá trị", "LOOKUP thiếu nhãn ⇒ 'Giá trị'");
+    eq(lookupNoLabel.labels.key_field, "Giá trị cần tra", "LOOKUP thiếu nhãn ⇒ 'Giá trị cần tra'");
 
     // UX1 vòng 4 — dữ liệu CŨ đã lưu `input_label = total_thick_mm`: nhãn
     // TRÙNG tên biến ⇒ "dữ liệu quy tắc đọc", ⛔ nhét mã biến vào tiêu đề cột.
@@ -645,6 +645,293 @@ check("ĐỐI CHỨNG ÂM — lastRangeOpen (chỉ nhìn dòng CUỐI trong bả
         },
     };
     mustFail(() => testLastRangeOpen(broken), "chỉ nhìn dòng cuối theo thứ tự khai");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 8. clearUnusedResultColumns — dọn cột kết quả thừa theo Loại kết quả
+// ═══════════════════════════════════════════════════════════════════════════
+function testClearUnusedResultColumns(api) {
+    const itemRows = [
+        { result_value: 5, result_item: "NEP-01" },
+        { result_value: 0, result_item: "" },
+        { result_value: "0", result_item: "NEP-02" },
+        { result_value: "", result_item: null },
+    ];
+    eq(api.clearUnusedResultColumns(itemRows, "ITEM"), 3,
+        "ITEM ⇒ dọn cả số 0, chuỗi '0', giá trị khác rỗng");
+    eq(itemRows.map((r) => r.result_value), ["", "", "", ""],
+        "ITEM ⇒ result_value trống hết");
+    eq(itemRows.map((r) => r.result_item), ["NEP-01", "", "NEP-02", null],
+        "ITEM ⇒ giữ nguyên result_item");
+    eq(api.clearUnusedResultColumns(itemRows, "ITEM"), 0,
+        "idempotent: lượt sau không dọn gì");
+
+    const numberRows = [
+        { result_value: 0, result_item: "NEP-01" },
+        { result_value: 7.5, result_item: "NEP-02" },
+        { result_value: 2, result_item: "" },
+    ];
+    eq(api.clearUnusedResultColumns(numberRows, "NUMBER"), 2,
+        "NUMBER ⇒ dọn result_item khác rỗng");
+    eq(numberRows.map((r) => r.result_item), ["", "", ""],
+        "NUMBER ⇒ result_item trống hết");
+    eq(numberRows.map((r) => r.result_value), [0, 7.5, 2],
+        "NUMBER ⇒ GIỮ số 0 hợp lệ");
+    eq(api.clearUnusedResultColumns(numberRows, "NUMBER"), 0,
+        "idempotent cho NUMBER");
+
+    const untouched = [{ result_value: 1, result_item: "X" }];
+    eq(api.clearUnusedResultColumns(untouched, ""), 0,
+        "chưa chọn Loại kết quả ⇒ không dọn");
+    eq(untouched[0], { result_value: 1, result_item: "X" },
+        "không đổi dữ liệu khi chưa rõ loại");
+    eq(api.clearUnusedResultColumns(null, "ITEM"), 0);
+    eq(api.clearUnusedResultColumns(undefined, "NUMBER"), 0);
+    eq(api.clearUnusedResultColumns([null, {}], "ITEM"), 0,
+        "dòng rỗng/thiếu field ⇒ không dọn, không lỗi");
+}
+
+check("clearUnusedResultColumns — ITEM dọn result_value (cả 0), NUMBER dọn result_item", () => {
+    testClearUnusedResultColumns(conditions);
+});
+
+check("ĐỐI CHỨNG ÂM — clearUnusedResultColumns chỉ dọn chuỗi rỗng hoặc không biết số 0", () => {
+    // Bản hỏng giống lỗi cũ: chỉ xét truthy ⇒ result_value = 0 còn sót.
+    const broken = {
+        clearUnusedResultColumns(rows, resultType) {
+            const field = String(resultType || "").toUpperCase() === "ITEM"
+                ? "result_value" : "result_item";
+            let cleared = 0;
+            (rows || []).forEach((row) => {
+                if (row && row[field]) { row[field] = ""; cleared += 1; }
+            });
+            return cleared;
+        },
+    };
+    mustFail(() => testClearUnusedResultColumns(broken), "bỏ sót số 0 ở cột thừa");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 9. LOOKUP tổng quát — toán tử + recap/columnLabels theo metadata
+// ═══════════════════════════════════════════════════════════════════════════
+check("lookupOperatorOptions — 15 toán tử, giá trị tiếng Anh, nhãn tiếng Việt", () => {
+    const options = conditions.lookupOperatorOptions();
+    eq(options.map((o) => o.value), [
+        "=", "!=", ">", ">=", "<", "<=", "between", "contains",
+        "not_contains", "starts_with", "ends_with", "is_empty",
+        "is_not_empty", "in", "not_in",
+    ], "đủ 15 toán tử đúng thứ tự");
+    options.forEach((option) => {
+        assert(option.label && option.label !== option.value,
+            "nhãn tiếng Việt cho " + option.value);
+    });
+    eq(conditions.lookupOperatorLabel("between"), "trong khoảng");
+    eq(conditions.lookupOperatorLabel("not_in"), "không thuộc danh sách");
+    eq(conditions.lookupOperatorLabel("=="), "==",
+        "bản dự phòng không tự đổi alias lạ — server đã chuẩn hoá");
+});
+
+check("conditionRecap — điều kiện tổng quát dùng nhãn field/variable metadata", () => {
+    // Trên Desk form AL Rule luôn nạp helper chung; bật lại helper cho ca này
+    // (test uỷ quyền phía trên đã xoá tạm để thử bản dự phòng).
+    global.window.AlumGlassRuleHelper = helperApi;
+    const opts = {
+        resultType: "NUMBER",
+        field_meta: [
+            { fieldname: "custom_color", label: "Màu thực tế" },
+            { fieldname: "custom_width", label: "Rộng thực tế" },
+        ],
+        variables: [
+            { name: "vat_code", var_label: "Mã thuế", source_field: "vat_code" },
+        ],
+    };
+    try {
+        eq(conditions.conditionRecap([
+            { condition_field: "custom_color", operator: "contains",
+              key_field: "lowe", result_value: 11 },
+            { condition_field: "custom_width", operator: "between",
+              key_field: 10, value_to: 20, result_value: 22 },
+            { condition_field: "vat_code", operator: "is_empty", result_value: 33 },
+            { condition_expr: "qty >= 2 and is_not_empty(custom_color)",
+              result_value: 44 },
+        ], opts), [
+            "Màu thực tế chứa lowe → 11",
+            "Rộng thực tế trong khoảng 10 – 20 → 22",
+            "Mã thuế đang trống → 33",
+            "Nếu qty >= 2 and is_not_empty(Màu thực tế) → 44",
+        ], "recap đọc được mọi toán tử + biểu thức");
+    } finally {
+        delete global.window.AlumGlassRuleHelper;
+    }
+});
+
+check("columnLabels — LOOKUP có cột điều kiện tổng quát", () => {
+    const out = conditions.columnLabels("Chiều rộng", "Hệ số", "NUMBER", "LOOKUP");
+    eq(out.labels.condition_field, "Trường dữ liệu so sánh");
+    eq(out.labels.operator, "Toán tử so sánh");
+    eq(out.labels.value_to, "Đến (cho 'trong khoảng')");
+    eq(out.labels.condition_expr, "Biểu thức điều kiện (nâng cao)");
+    eq(out.labels.key_field, "Giá trị cần tra (Chiều rộng)");
+});
+
+check("ĐỐI CHỨNG ÂM — recap điều kiện tổng quát không đọc metadata", () => {
+    const broken = {
+        conditionRecap(rows, opts) {
+            return (rows || []).map((row) => {
+                const field = row.condition_field || "";
+                return field + " = " + (row.key_field || "") + " → " + row.result_value;
+            });
+        },
+    };
+    mustFail(() => {
+        eq(broken.conditionRecap([
+            { condition_field: "custom_color", operator: "contains",
+              key_field: "lowe", result_value: 11 },
+        ], { field_meta: [{ fieldname: "custom_color", label: "Màu thực tế" }] }),
+        ["Màu thực tế chứa lowe → 11"]);
+    }, "recap vẫn phơi tên field kỹ thuật");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 10. Ngưỡng CHỮ/NGÀY — hiện điều kiện, khe/chồng/câu đọc hỗ trợ mốc chữ/ngày
+// ═══════════════════════════════════════════════════════════════════════════
+check("ngưỡng chữ/ngày — khe/chồng/phạm vi/câu điều kiện dùng mốc chữ/ngày", () => {
+    const rows = [
+        { from_value_text: "2026-01-01", to_value_text: "2026-06-30",
+          result_value: 1 },
+        { from_value_text: "2026-06-30", to_value_text: "",
+          result_value: 2 },
+    ];
+    eq(conditions.findGaps(rows), [], "hai khoảng chạm biên 30/06 ⇒ liền nhau");
+    eq(conditions.findOverlaps(rows), [], "chạm biên ⇒ không chồng lấn");
+    eq(conditions.summarizeThresholds(rows, ""), {
+        count: 2, from: "2026-01-01", to: "2026-06-30", openEnded: true,
+        rangeText: "2026-01-01 trở lên",
+    }, "thống kê nhận mốc chữ/ngày, đếm đủ 2 điều kiện");
+    eq(conditions.conditionRecap(rows, { resultType: "NUMBER" }), [
+        "2026-01-01 – 2026-06-30 → 1",
+        "2026-06-30 trở lên → 2",
+    ], "câu điều kiện hiện mốc chữ/ngày, ⛔ 'chưa có điều kiện'");
+
+    const gapRows = [
+        { from_value_text: "2026-01-01", to_value_text: "2026-03-01",
+          result_value: 1 },
+        { from_value_text: "2026-04-01", to_value_text: "",
+          result_value: 2 },
+    ];
+    eq(conditions.findGaps(gapRows),
+        [{ from: "2026-03-01", to: "2026-04-01" }],
+        "báo khe giữa hai mốc ngày");
+    eq(conditions.findOverlaps([
+        { from_value_text: "2026-01-01", to_value_text: "2026-04-01",
+          result_value: 1 },
+        { from_value_text: "2026-03-01", to_value_text: "2026-05-01",
+          result_value: 2 },
+    ]).length, 1, "báo chồng lấn mốc ngày");
+
+    // Dữ liệu dd/mm/yyyy cũng đọc được theo thứ tự ngày.
+    eq(conditions.findGaps([
+        { from_value_text: "01/01/2026", to_value_text: "01/03/2026" },
+        { from_value_text: "01/04/2026", to_value_text: "" },
+    ]), [{ from: "01/03/2026", to: "01/04/2026" }],
+        "dd/mm/yyyy vẫn so như ngày");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 11. findDuplicateKeys — dòng điều kiện tổng quát so cả bộ, ⛔ oan
+// ═══════════════════════════════════════════════════════════════════════════
+check("findDuplicateKeys — điều kiện tổng quát khác field/op/value_to không phải trùng", () => {
+    eq(conditions.findDuplicateKeys([
+        { condition_field: "width", operator: ">", key_field: "8",
+          result_value: 1 },
+        { condition_field: "height", operator: ">", key_field: "8",
+          result_value: 2 },
+        { condition_field: "width", operator: "between", key_field: "8",
+          value_to: "10", result_value: 3 },
+        { condition_field: "width", operator: "between", key_field: "8",
+          value_to: "20", result_value: 4 },
+        { condition_expr: "qty >= 2", result_value: 5 },
+        { condition_expr: "qty >= 5", result_value: 6 },
+    ]), [], "cùng key_field nhưng khác điều kiện ⇒ ⛔ báo 'Giá trị 8 bị lặp'");
+
+    eq(conditions.findDuplicateKeys([
+        { condition_field: "width", operator: ">", key_field: "8",
+          result_value: 1 },
+        { condition_field: "width", operator: ">", key_field: "8",
+          result_value: 2 },
+    ]), ["8"], "trùng đúng bộ điều kiện ⇒ vẫn báo");
+
+    eq(conditions.findDuplicateKeys([
+        { condition_field: "width", operator: "between", key_field: "8",
+          value_to: "10", result_value: 1 },
+        { condition_field: "width", operator: "between", key_field: "8",
+          value_to: "10", result_value: 2 },
+    ]), ["8"], "trùng cả value_to ⇒ báo");
+
+    // Dòng khoá cũ (không field/expr/op khác '/') vẫn báo trùng như trước.
+    eq(conditions.findDuplicateKeys([
+        { key_field: "LOWE" }, { key_field: "LOWE" },
+    ]), ["LOWE"], "dòng khoá cũ vẫn báo trùng");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 12. Nhãn cột khớp JSON child + nhãn toán tử tiếng Việt (formatter)
+// ═══════════════════════════════════════════════════════════════════════════
+check("nhãn cột LOOKUP khớp al_rule_lookup_row.json + operators có nhãn Việt", () => {
+    const fs = require("fs");
+    const jsonPath = path.join(
+        __dirname, "..", "..", "al_formula_rules", "doctype",
+        "al_rule_lookup_row", "al_rule_lookup_row.json");
+    const child = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
+    const labels = {};
+    (child.fields || []).forEach((df) => { labels[df.fieldname] = df.label; });
+    const out = conditions.columnLabels("Độ dày kính", "Mã keo", "ITEM", "LOOKUP");
+    ["condition_field", "operator", "value_to", "condition_expr"].forEach((name) => {
+        eq(out.labels[name], labels[name], "nhãn cột " + name + " khớp JSON child");
+    });
+    assert(out.labels.key_field.indexOf(labels.key_field) === 0,
+        "cột khoá bắt đầu bằng nhãn JSON: " + out.labels.key_field);
+    // Formatter cột toán tử dùng lookupOperatorLabel — ⛔ trả mã tiếng Anh.
+    conditions.lookupOperatorOptions().forEach((option) => {
+        const shown = conditions.lookupOperatorLabel(option.value);
+        eq(shown, option.label, "nhãn hiển thị của " + option.value);
+        assert(shown !== option.value || option.value === "=",
+            "cột toán tử ⛔ phơi mã tiếng Anh: " + option.value);
+    });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 13. UX1 2026-12-21 vòng 2 — Ô mốc chữ/ngày + ô Thử ngay với quy tắc công thức
+// ═══════════════════════════════════════════════════════════════════════════
+check("handler đổi mốc from_value_text/to_value_text đã gắn trên form AL Rule", () => {
+    const fs = require("fs");
+    const source = fs.readFileSync(MODULE_PATH, "utf8");
+    const start = source.indexOf('frappe.ui.form.on("AL Rule Threshold Row"');
+    assert(start !== -1, "thiếu đăng ký handler AL Rule Threshold Row");
+    const end = source.indexOf("});", start);
+    const block = source.slice(start, end);
+    ["from_value:", "to_value:", "from_value_text:", "to_value_text:"].forEach((name) => {
+        assert(block.indexOf(name + " _al_rule_on_threshold_range_change") !== -1,
+            "thiếu handler " + name + " → cập nhật cảnh báo/phạm vi/nút Thêm ngưỡng");
+    });
+});
+
+check("ô Thử ngay — quy tắc công thức dùng placeholder/ghi chú giả định", () => {
+    const fs = require("fs");
+    const source = fs.readFileSync(MODULE_PATH, "utf8");
+    const start = source.indexOf("function _al_rule_attach_try_panel");
+    const end = source.indexOf("function _al_rule_try_result", start);
+    const body = source.slice(start, end);
+    assert(body.indexOf("input_expression") !== -1,
+        "ô Thử ngay phải đọc input_expression của quy tắc");
+    assert(body.indexOf('_t("VD: 6.52")') !== -1,
+        "placeholder quy tắc công thức phải là «VD: 6.52»");
+    assert(body.indexOf("previewExpressionNote") !== -1,
+        "phải chèn ghi chú công thức giả định như hộp Thử tra");
+    const runStart = source.indexOf("function _al_rule_run_try");
+    const runBody = source.slice(runStart, source.indexOf("function _al_rule_call_preview", runStart));
+    assert(runBody.indexOf("Nhập giá trị giả định sau công thức để thử.") !== -1,
+        "thiếu câu hướng dẫn giả định khi ô trống");
 });
 
 console.log("\n" + "=".repeat(60));

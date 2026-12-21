@@ -103,7 +103,11 @@ app_include_js = [
     # variable_roles, zone…), nút thu gọn đồng nhất Pricing Center.
     # v1.0.12 (2026-12-21b): cờ _calc_attempted — chỉ cảnh báo thiếu biến /
     # chưa chọn kính / thiếu lựa chọn phụ kiện khi người dùng bấm tính/áp dụng.
-    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.12",
+    # v1.0.13 (2026-12-21c): lỗi mạng/API tự preview giữ trung tính tới khi
+    # bấm tính/áp dụng; ô màu Link đọc DocType/query màu động từ máy chủ.
+    # v1.0.14 (2026-12-21d): mọi lỗi đã lưu/tự preview (kể cả cấu hình, hệ
+    # thống) giữ trung tính tới khi bấm Preview/Áp dụng.
+    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.14",
     # Đèn báo mã cũ: so dấu build của quotation.js với bản mong đợi — trình
     # duyệt còn cache doctype_js cũ thì báo người dùng (xem tệp + docs/ops).
     # v0.0.7 (2026-11-25c): dấu build mong đợi đổi theo quotation.js.
@@ -122,7 +126,9 @@ app_include_js = [
     # v0.0.18 (2026-12-19b): dấu build mới theo quotation_dialog_core v1.0.10.
     # v0.0.19 (2026-12-21a): dấu build mới theo quotation_dialog_core v1.0.11.
     # v0.0.20 (2026-12-21b): dấu build mới theo quotation_dialog_core v1.0.12.
-    "/assets/alumglass/js/build_beacon.js?v=0.0.20",
+    # v0.0.21 (2026-12-21c): dấu build mới theo quotation_dialog_core v1.0.13.
+    # v0.0.22 (2026-12-21d): dấu build mới theo quotation_dialog_core v1.0.14.
+    "/assets/alumglass/js/build_beacon.js?v=0.0.22",
 ]
 app_include_css = [
     "/assets/alumglass/css/formula_fix.css?v=1.0.0",

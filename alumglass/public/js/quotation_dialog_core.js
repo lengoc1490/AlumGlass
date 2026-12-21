@@ -16,7 +16,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-21b";
+alumglass.__build__ = "2026-12-21d";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -3749,13 +3749,17 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                         || globalColor || g.default || "";
                     const colorLabel = String(g.label || g.category_label
                         || __("Màu {0}", [colorIndex + 1]));
+                    const colorDoctype = String((this._bom_meta && this._bom_meta.color_doctype)
+                        || "AL Color Standard");
+                    const colorQuery = String((this._bom_meta && this._bom_meta.color_query) || "");
                     const df = {
                         fieldname: "al_color_" + String(rep).replace(/[^A-Za-z0-9_]/g, "_"),
                         fieldtype: "Link",
-                        options: "AL Color Standard",
+                        options: colorDoctype,
                         label: colorLabel,
                         default: current,
                     };
+                    if (colorQuery) df.get_query = () => ({ query: colorQuery });
                     const $cell = $('<div style="min-width:0;"></div>');
                     $subGrid.append($cell);
                     const ctrl = frappe.ui.form.make_control({ df, parent: $cell[0], only_input: false });
@@ -4108,15 +4112,20 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             } else if (info.has_price === false) {
                 color = "#b45309";
             }
-            // Mã kính sai (state=invalid) là cảnh báo thiếu dữ liệu ⇒ ẩn cho
-            // tới khi bấm tính/áp dụng. Lỗi API/mạng (state=error) VẪN hiện.
-            const hideInvalid = !warningsAllowed && info.state === "invalid";
-            entry.$price.text(hideInvalid ? "" : pick.price_text(info))
-                .css("color", hideInvalid ? "#64748b" : color);
+            // Trước khi bấm tính/áp dụng: giấu cảnh báo/giá lỗi (mã sai, lỗi
+            // API/mạng, kính chưa có giá) — chỉ hiện giá hợp lệ/trạng thái
+            // trung tính; sau khi bấm mới hiện đầy đủ.
+            const hidePrice = !warningsAllowed && (
+                info.state === "invalid"
+                || info.state === "error"
+                || info.has_price === false
+            );
+            entry.$price.text(hidePrice ? "" : pick.price_text(info))
+                .css("color", hidePrice ? "#64748b" : color);
             // Lỗi → dòng giá BẤM ĐƯỢC để thử lại (chọn lại đúng mã cũ không
             // bắn `change`, nên không có chỗ nào khác để thử).
             entry.$price.off("click.al_glassretry");
-            if (info.state === "error") {
+            if (info.state === "error" && !hidePrice) {
                 entry.$price
                     .css({ cursor: "pointer", "text-decoration": "underline" })
                     .attr("title", __("Bấm để thử lại"))
@@ -5608,16 +5617,16 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         }
 
         if (status === "Failed") {
-            // Chưa bấm tính/áp dụng mà lỗi chỉ vì thiếu dữ liệu (chưa chọn
-            // kính, thiếu biến, thiếu lựa chọn phụ kiện…) ⇒ giữ trạng thái
-            // trung tính, KHÔNG dội khung đỏ/cảnh báo khi mở dialog.
-            if (!this._calc_attempted && this._saved_failure_is_missing_data()) {
+            // Chưa bấm tính/áp dụng ⇒ MỌI lỗi đã lưu (thiếu dữ liệu, cấu hình
+            // bộ phụ kiện hay lỗi hệ thống) đều giữ panel trung tính: không
+            // khung đỏ, không câu lỗi, không toast. Trạng thái Failed/câu lỗi
+            // trên dòng vẫn giữ nguyên để guard lưu/áp dụng chặn khi cần.
+            if (this._calc_attempted !== true) {
                 $container.html(this._idle_preview_html());
                 return;
             }
-            // Lỗi đã lưu chỉ vì thiếu lựa chọn phụ kiện ⇒ mở dialog hiện lời
-            // nhắc TRUNG TÍNH thay khung đỏ; trạng thái Failed/câu lỗi trên
-            // dòng GIỮ NGUYÊN để guard áp dụng/lưu vẫn chặn nếu chưa chọn.
+            // Đã bấm tính/áp dụng: lỗi thiếu lựa chọn phụ kiện hiện lời nhắc
+            // TRUNG TÍNH thay khung đỏ; lỗi khác hiện khung đỏ như cũ.
             if (this._saved_missing_selection_failure()) {
                 $container.html(this._missing_accessory_hint_html(
                     this._saved_missing_selection_text()));
@@ -5693,7 +5702,9 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 self._write_result_to_row(null, {
                     status: "Failed", error: data.error || "", job_id: job_id,
                 });
-                $container.html(self._preview_error_html(data.error || ""));
+                $container.html(self._calc_attempted === true
+                    ? self._preview_error_html(data.error || "")
+                    : self._idle_preview_html());
                 self._finish_preview_waiters();
                 self._clear_primary_busy_if_idle();
             }
@@ -5952,9 +5963,15 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                     return;
                 }
                 if ($container.length) {
-                    // Đưa nguyên err (không String() trước) để sanitize rút câu
-                    // người-đọc-được từ object response lỗi.
-                    $container.html(self._preview_error_html(err));
+                    // Lỗi mạng/hệ thống lúc tự preview (chưa bấm tính/áp dụng)
+                    // ⇒ giữ trung tính, ⛔ dội khung đỏ; bấm Preview mới báo.
+                    if (manual === true || self._calc_attempted === true) {
+                        // Đưa nguyên err (không String() trước) để sanitize rút câu
+                        // người-đọc-được từ object response lỗi.
+                        $container.html(self._preview_error_html(err));
+                    } else {
+                        $container.html(self._idle_preview_html());
+                    }
                 }
                 self._finish_preview_waiters();
                 self._clear_primary_busy_if_idle();
@@ -5962,20 +5979,15 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         });
     }
 
-    // Mở lại dialog / hiển thị kết quả cũ (⛔ force_notify) ⇒ giấu nhóm lỗi
-    // THIẾU LỰA CHỌN phụ kiện (thay bằng lời nhắc trung tính); mọi lỗi khác —
-    // kể cả lỗi cấu hình bộ phụ kiện — vẫn hiện như cũ. Vừa tính xong / bấm
-    // «Preview tính giá» (`force_notify=true`) ⇒ giữ cảnh báo như cũ.
-    // Trước khi người dùng bấm tính/áp dụng (`_calc_attempted` chưa bật) ⇒
-    // ẩn TOÀN BỘ lỗi thiếu dữ liệu (thiếu biến, chưa chọn kính, mã kính sai,
-    // thiếu lựa chọn phụ kiện) và ⛔ hiện lời nhắc; lỗi cấu hình/hệ thống vẫn
-    // giữ nguyên.
+    // Mở lại dialog / hiển thị kết quả cũ (⛔ force_notify) ⇒ chưa bấm tính/
+    // áp dụng thì ẩn TOÀN BỘ lỗi/cảnh báo (thiếu dữ liệu, cấu hình bộ phụ
+    // kiện, kính vượt khổ, lỗi công thức…) khỏi banner/popup; chỉ trả bảng
+    // kết quả trung tính. Vừa tính xong / bấm «Preview tính giá»
+    // (`force_notify=true`) hoặc đã bật cờ (`_calc_attempted`) ⇒ hiện đầy đủ
+    // (riêng nhóm thiếu lựa chọn phụ kiện thay bằng lời nhắc trung tính).
     _split_calc_errors_for_display(errors, force_notify) {
-        const allowMissing = force_notify === true || this._calc_attempted === true;
-        if (!allowMissing) {
-            const stripped = alumglass.quotation.split_missing_data_errors(errors);
-            return { errors: stripped.errors, hint: "" };
-        }
+        const allow = force_notify === true || this._calc_attempted === true;
+        if (!allow) return { errors: [], hint: "" };
         if (force_notify) return { errors: errors, hint: "" };
         const split = alumglass.quotation.split_accessory_missing_selection_errors(errors);
         if (!split.removed) return { errors: errors, hint: "" };
@@ -6046,7 +6058,13 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             },
             error: (err) => {
                 if ($container && $container.length) {
-                    $container.html(self._preview_error_html(err));
+                    // Lỗi nạp bảng kết quả lúc tự preview (chưa bấm tính) ⇒
+                    // trung tính; bấm Preview mới hiện lỗi đỏ.
+                    if (force_notify === true || self._calc_attempted === true) {
+                        $container.html(self._preview_error_html(err));
+                    } else {
+                        $container.html(self._idle_preview_html());
+                    }
                 }
             },
         });

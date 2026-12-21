@@ -66,7 +66,9 @@ def test_cdmq_2c():
     print("  TEST 1: CDMQ-2C — Cửa đi 2 cánh mở quay + ô kính")
     print("="*60)
 
-    qi_name = _create_quotation_item("BOM-CDMQ-2C", "CDMQ-2C", "Cửa đi 2 cánh mở quay", {
+    qi_name = _create_quotation_item(
+        "BOM-CDMQ-2C", "CDMQ-2C + FIX",
+        "Cửa đi mở quay 2 cánh + Vách kính cố định", {
         "W_mm": 2400, "H_mm": 2600, "n_panel": 2,
         "TransomHeight_mm": 600, "aluminum_color": "WHITE",
         "aluminum_origin": "IMPORT", "aluminum_thickness": 20,
@@ -88,7 +90,9 @@ def test_cdmq_4c():
     print("  ★ Demo TOÀN BỘ tính năng v28.7.1")
     print("="*60)
 
-    qi_name = _create_quotation_item("BOM-CDMQ-4C", "CDMQ-4C", "Cửa đi 4 cánh mở quay + vách kính", {
+    qi_name = _create_quotation_item(
+        "BOM-CDMQ-4C", "CDMQ-4C + FIX",
+        "Cửa đi mở quay 4 cánh + Vách kính cố định", {
         "W_mm": 3600, "H_mm": 3200, "n_panel": 4,
         "TransomHeightTop": 600, "TransomHeightBottom": 400,
         "SideLiteWidth": 800, "SideLiteHeight": 2800,

@@ -11,6 +11,7 @@ VỊ TRÍ: file MỚI cạnh `api/__init__.py` — không sửa file dùng chung
 agent khác giữ. Mọi hàm đều kiểm quyền và trả lỗi tiếng Việt có lối xử lý.
 """
 
+import copy
 import csv
 import html as html_lib
 import json
@@ -36,6 +37,60 @@ def _parse_json_arg(value, default=None, label="dữ liệu"):
         return json.loads(value)
     except (TypeError, ValueError):
         frappe.throw(_("{0} gửi lên không hợp lệ. Vui lòng tải lại trang rồi thử lại.").format(label))
+
+
+def _request_cache_get(namespace, key, builder):
+    """Cache metadata tĩnh TRONG PHẠM VI 1 REQUEST (treo ở `frappe.local`).
+
+    Chỉ dùng khi có `frappe.local` (môi trường Frappe thật); stub test không có
+    `frappe.local` ⇒ luôn gọi thẳng `builder` (không dính cache, không rò giữa
+    các lượt test). Khoá tách theo không gian tên; trả bản sao để nơi dùng
+    sửa kết quả cũng ⛔ làm bẩn cache. Dữ liệu cache toàn là metadata công
+    khai (nhãn/mẫu/bucket) — ⛔ chứa dữ liệu theo quyền người dùng; quyền vẫn
+    được kiểm ở từng hàm gọi trước khi tra cache.
+    """
+    local = getattr(frappe, "local", None)
+    if local is None:
+        return builder()
+    try:
+        cache = getattr(local, "_alumglass_pc_request_cache", None)
+        if cache is None:
+            cache = {}
+            local._alumglass_pc_request_cache = cache
+    except Exception:
+        return builder()
+    try:
+        bucket = cache.setdefault(str(namespace), {})
+        ckey = key if isinstance(key, (str, int, float, bool, tuple)) else json.dumps(
+            key, sort_keys=True, ensure_ascii=False, default=str)
+        if ckey not in bucket:
+            bucket[ckey] = builder()
+        return copy.deepcopy(bucket[ckey])
+    except Exception:
+        return builder()
+
+
+
+def _request_cache_obj(namespace, key, builder):
+    """Như `_request_cache_get` nhưng trả nguyên object (⛔ deepcopy) — chỉ
+    dùng cho đối tượng CHỈ ĐỌC nội bộ (document Frappe) trong cùng request.
+    """
+    local = getattr(frappe, "local", None)
+    if local is None:
+        return builder()
+    try:
+        cache = getattr(local, "_alumglass_pc_request_cache", None)
+        if cache is None:
+            cache = {}
+            local._alumglass_pc_request_cache = cache
+        bucket = cache.setdefault(str(namespace), {})
+        ckey = key if isinstance(key, (str, int, float, bool, tuple)) else json.dumps(
+            key, sort_keys=True, ensure_ascii=False, default=str)
+        if ckey not in bucket:
+            bucket[ckey] = builder()
+        return bucket[ckey]
+    except Exception:
+        return builder()
 
 
 def _as_number(value):
@@ -240,6 +295,10 @@ def _collect_select_option_codes():
 
 def enum_label_catalog():
     """Map mã lựa chọn → nhãn tiếng Việt, dựng động từ metadata + vi.csv."""
+    return _request_cache_get("enum_label_catalog", "all", _enum_label_catalog_build)
+
+
+def _enum_label_catalog_build():
     trans = _translation_catalog()
     out = {}
 
@@ -288,6 +347,10 @@ def _meta_field_description(doctype, fieldname):
 
 
 def supplier_location_options():
+    return _request_cache_get("supplier_location_options", "all", _supplier_location_options_build)
+
+
+def _supplier_location_options_build():
     """Lựa chọn «Nơi cấp» đọc động từ Select options của AL Bom Item (ưu tiên)
     rồi AL Accessory Item. Giá trị viết tắt CT/NM hiển thị ĐÚNG CT/NM (nhãn =
     chính giá trị); mô tả người đọc (CT = Công trình, NM = Nhà máy) lấy từ
@@ -320,6 +383,10 @@ def supplier_location_options():
 
 
 def _config_link_doctypes():
+    return _request_cache_get("config_link_doctypes", "all", _config_link_doctypes_build)
+
+
+def _config_link_doctypes_build():
     """DocType đích của các ô Link cấu hình trên BOM/dòng BOM/bộ phụ kiện."""
     out = set()
     for doctype in ("AL BOM", "AL Bom Item", "AL Accessory Set"):
@@ -527,6 +594,10 @@ def variable_ui_flags(
 
 
 def technical_param_keys():
+    return _request_cache_get("technical_param_keys", "all", _technical_param_keys_build)
+
+
+def _technical_param_keys_build():
     """Khoá tham số kỹ thuật/ẩn để lọc khỏi mô tả in khách."""
     keys = set(_INTERNAL_PARAM_KEYS)
     config_links = _config_link_doctypes()
@@ -777,6 +848,10 @@ def _template_tax_rate(name):
 
 def _tax_template_options(company):
     """Danh sách mẫu VAT bán hàng của công ty kèm thuế suất động."""
+    return _request_cache_get('tax_template_options', str(company or ""), lambda: __tax_template_options_build(company))
+
+
+def __tax_template_options_build(company):
     filters = {"disabled": 0}
     if company:
         filters["company"] = company
@@ -878,6 +953,10 @@ def _payment_terms_template_text(name):
 
 def _payment_terms_template_options():
     """Danh sách mẫu điều khoản thanh toán (tên + nội dung đọc được)."""
+    return _request_cache_get('payment_terms_template_options', "all", lambda: __payment_terms_template_options_build())
+
+
+def __payment_terms_template_options_build():
     try:
         rows = frappe.get_all(
             "Payment Terms Template",
@@ -952,6 +1031,10 @@ def _summary_role_from_text(text, is_final=False, is_pre_vat=False):
 
 def _material_bucket_flags():
     """Cờ nhôm/kính của từng bucket lấy từ AL Material Category (metadata)."""
+    return _request_cache_get('material_bucket_flags', "all", lambda: __material_bucket_flags_build())
+
+
+def __material_bucket_flags_build():
     out = {}
     rows = _safe_get_all(
         "AL Material Category",
@@ -980,6 +1063,10 @@ def _material_bucket_flags():
 
 def _bucket_meta():
     """Metadata đầy đủ + vai trò/cờ của AL Cost Bucket cho phân tích động."""
+    return _request_cache_get('bucket_meta', "all", lambda: __bucket_meta_build())
+
+
+def __bucket_meta_build():
     meta = frappe.get_meta("AL Cost Bucket")
     wanted = [
         "bucket_code", "bucket_name", "bucket_role", "parent_bucket",
@@ -1071,6 +1158,10 @@ def _bucket_meta():
 
 
 def _bucket_meta_by_code():
+    return _request_cache_get('bucket_meta_by_code', "all", lambda: __bucket_meta_by_code_build())
+
+
+def __bucket_meta_by_code_build():
     return {str(b.get("code") or ""): b for b in _bucket_meta() if b.get("code")}
 
 
@@ -1107,6 +1198,10 @@ def _version_names_map(version_docnames):
 
 def _cost_line_labels():
     """Nhãn khoản mục chi phí động: chỉ từ AL Cost Template Item (⛔ bảng cứng)."""
+    return _request_cache_get('cost_line_labels', "all", lambda: __cost_line_labels_build())
+
+
+def __cost_line_labels_build():
     out = {}
     rows = _safe_get_all(
         "AL Cost Template Item",
@@ -1125,6 +1220,10 @@ def _cost_line_labels():
 
 def _cost_summary_roles():
     """Map line_code → vai trò phân tích, dựng từ mẫu tính giá + bucket metadata."""
+    return _request_cache_get('cost_summary_roles', "all", lambda: __cost_summary_roles_build())
+
+
+def __cost_summary_roles_build():
     bucket_meta = _bucket_meta_by_code()
     doc_to_code = {}
     for info in bucket_meta.values():
@@ -2529,7 +2628,8 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
             _("Không tìm thấy BOM '{0}'. Sản phẩm có thể đã bị xoá hoặc đổi mã — chọn lại sản phẩm.").format(bom_code)
         )
     _require_doc_read("AL BOM", bom_code, "xem cấu hình BOM này")
-    bom = frappe.get_doc("AL BOM", bom_code)
+    bom = _request_cache_obj(
+        "bom_doc", bom_code, lambda: frappe.get_doc("AL BOM", bom_code))
 
     version_name = str(bom_version or "").strip() or (bom.get("current_version") or "")
     version_missing = not bool(version_name)
@@ -2539,7 +2639,9 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
             if not frappe.db.exists("AL BOM Version", version_name):
                 version_missing = True
             else:
-                ver = frappe.get_doc("AL BOM Version", version_name)
+                ver = _request_cache_obj(
+                    "bom_version_doc", version_name,
+                    lambda: frappe.get_doc("AL BOM Version", version_name))
                 if ver.get("bom") != bom_code:
                     version_missing = True
                 else:
@@ -2555,7 +2657,9 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
         current = bom.get("current_version") or ""
         if current and current != version_name and frappe.db.exists("AL BOM Version", current):
             try:
-                ver = frappe.get_doc("AL BOM Version", current)
+                ver = _request_cache_obj(
+                    "bom_version_doc", current,
+                    lambda: frappe.get_doc("AL BOM Version", current))
                 if ver.get("bom") == bom_code:
                     _require_doc_read("AL BOM Version", current, "xem cấu hình phiên bản BOM này")
                     version = ver
@@ -2716,7 +2820,12 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
     ct_code = ""
     ct_name = ""
     if version:
-        snap = _parse_json_arg_silent(version.get("cost_template_snapshot"), {})
+        _snap_raw = version.get("cost_template_snapshot")
+        snap = _request_cache_get(
+            "bom_version_snapshot",
+            str(version_name or version.get("name") or ""),
+            lambda: _parse_json_arg_silent(_snap_raw, {}),
+        )
         if isinstance(snap, dict):
             ct_code = snap.get("template_code") or ""
             ct_name = snap.get("template_name") or ""
@@ -2736,7 +2845,10 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
                 })
     if not ct_items and bom.get("default_cost_template"):
         try:
-            ct = frappe.get_doc("AL Cost Template", bom.get("default_cost_template"))
+            _ct_name = bom.get("default_cost_template")
+            ct = _request_cache_obj(
+                "cost_template_doc", _ct_name,
+                lambda: frappe.get_doc("AL Cost Template", _ct_name))
             ct_code = ct.get("template_code") or ""
             ct_name = ct.get("template_name") or ""
             buckets = _bucket_names()
@@ -2828,6 +2940,8 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
         "selection_variables": selection_variables,
         "variable_roles": enrich_variables_with_roles(selection_variables),
         "variable_keys": VARIABLE_KEYS,
+        "color_doctype": _color_doctype(),
+        "color_query": COLOR_STANDARD_QUERY,
     }
 
 
@@ -2918,6 +3032,8 @@ def get_quote_defaults():
         "technical_param_keys": technical_param_keys(),
         "variable_keys": VARIABLE_KEYS,
         "color_options": _color_options(),
+        "color_doctype": _color_doctype(),
+        "color_query": COLOR_STANDARD_QUERY,
     }
 
 
@@ -3397,9 +3513,407 @@ def preview_bom_pricing(params=None, price_list="", currency=""):
         frappe.throw(message, frappe.ValidationError)
 
 
+
+def _batch_error_text(exc, fallback=""):
+    """Câu lỗi người-đọc-được cho 1 dòng trong batch (⛔ traceback/mã thô)."""
+    text = ""
+    try:
+        text = str(exc or "").strip()
+    except Exception:
+        text = ""
+    if text:
+        text = re.sub(r"<[^>]+>", " ", text)
+        text = re.sub(r"\s+", " ", text).strip()
+        if len(text) > 800:
+            text = text[:800].rstrip() + "…"
+        return text
+    return fallback or _(
+        "Chưa xử lý được yêu cầu này. Tải lại trang rồi thử lại."
+    )
+
+
+def _preview_exception_message(exc, log_title="pricing_center: preview_bom_pricing lỗi"):
+    """Câu lỗi tiếng Việt từ exception engine/công thức (giữ hành vi cũ)."""
+    try:
+        frappe.log_error(
+            title=log_title,
+            message=frappe.get_traceback())
+    except Exception:
+        pass
+    message = ""
+    try:
+        from formula_builder.formula_utils.errors import FormulaBudgetExceeded, FormulaZeroDivisionError
+        if isinstance(exc, FormulaZeroDivisionError):
+            message = _(
+                "Công thức tính giá bị chia cho 0 — kiểm tra lại kích thước, "
+                "số lượng đầu vào rồi bấm «Tính lại»."
+            )
+        elif isinstance(exc, FormulaBudgetExceeded):
+            message = _(
+                "Công thức tính giá quá phức tạp nên chưa tính được. "
+                "Nhờ quản trị rút gọn công thức rồi thử lại."
+            )
+    except Exception:
+        message = ""
+    if not message:
+        try:
+            from alumglass.api import _bom_error_message
+            message = _bom_error_message(exc)
+        except Exception:
+            message = ""
+    if not message:
+        message = _(
+            "Chưa tính được giá. Kiểm tra lại kích thước, tham số đầu vào "
+            "rồi bấm «Tính lại»; nếu vẫn lỗi, báo quản trị."
+        )
+    return message
+
+
+def _load_variable_set_for_bom(**kwargs):
+    """Điểm nối mỏng tới `alumglass.api.get_variable_set_for_bom` (dễ chặn test)."""
+    from alumglass.api import get_variable_set_for_bom
+    return get_variable_set_for_bom(**kwargs)
+
+
+def _preview_api_deps():
+    from alumglass.api import (
+        _enqueue_preview,
+        _estimate_bom_line_count,
+        _get_async_threshold,
+        _normalize_bom_response,
+        _parse_preview_params,
+        _require_doc_read_permission,
+        _require_quotation_permission,
+    )
+    return {
+        "_enqueue_preview": _enqueue_preview,
+        "_estimate_bom_line_count": _estimate_bom_line_count,
+        "_get_async_threshold": _get_async_threshold,
+        "_normalize_bom_response": _normalize_bom_response,
+        "_parse_preview_params": _parse_preview_params,
+        "_require_doc_read_permission": _require_doc_read_permission,
+        "_require_quotation_permission": _require_quotation_permission,
+    }
+
+
+def _run_preview_engine(engine_params, deps):
+    """Chạy engine preview đồng bộ hoặc xếp hàng nền theo số dòng BOM."""
+    line_count = deps["_estimate_bom_line_count"](engine_params)
+    threshold = deps["_get_async_threshold"]()
+    if line_count <= threshold:
+        from alumglass.engine.bom_orchestrator import BomOrchestrator
+        result = BomOrchestrator(
+            quotation_item_name=None, params=engine_params, persist=False,
+        ).run()
+        return deps["_normalize_bom_response"](result)
+    return deps["_enqueue_preview"](engine_params, line_count)
+
+
+#: Số dòng tối đa nhận trong 1 request batch (chặn lạm dụng payload).
+_PRICING_BATCH_MAX_ROWS = 100
+
+
+@frappe.whitelist()
+def get_pricing_rows_meta(rows=None):
+    """Nạp meta/config/tham số hiển thị cho NHIỀU dòng trong 1 request.
+
+    Mỗi phần tử đầu vào: `{key, al_bom, al_bom_version, al_bom_vars,
+    item_code, item_name, profile_system, accessory_set, accessory_brand}`.
+    Gọi lại đúng các hàm đơn (`get_variable_set_for_bom`, `get_bom_config`,
+    `get_variable_groups`) để giữ nguyên cổng quyền + câu lỗi; gộp trùng theo
+    cấu hình BOM và theo tập tên biến. Lỗi 1 dòng ⛔ làm hỏng cả batch — trả
+    `error` riêng cho dòng đó để client thử lại đơn lẻ.
+    """
+    raw = _parse_json_arg(rows, [], _("Danh sách dòng"))
+    if raw is None:
+        raw = []
+    if not isinstance(raw, list):
+        frappe.throw(_("Danh sách dòng gửi lên không hợp lệ. Tải lại trang rồi thử lại."))
+    if len(raw) > _PRICING_BATCH_MAX_ROWS:
+        frappe.throw(_(
+            "Chỉ nạp được tối đa {0} dòng một lượt. Chia nhỏ rồi thử lại."
+        ).format(_PRICING_BATCH_MAX_ROWS))
+
+    items = []
+    metas = {}
+    meta_errors = {}
+    configs = {}
+    var_meta = {}
+    for idx, spec in enumerate(raw):
+        if not isinstance(spec, dict):
+            items.append({
+                "key": str(idx),
+                "error": _("Dữ liệu dòng gửi lên không hợp lệ. Tải lại trang rồi thử lại."),
+            })
+            continue
+        key = str(spec.get("key") if spec.get("key") is not None else idx)
+        bom = str(spec.get("al_bom") or "").strip()[:140]
+        if not bom:
+            items.append({
+                "key": key,
+                "error": _("Sản phẩm chưa gắn BOM. Chọn lại sản phẩm trong danh mục rồi thử lại."),
+            })
+            continue
+        version = str(spec.get("al_bom_version") or "").strip()[:140]
+        item_code = str(spec.get("item_code") or "").strip()[:140]
+        item_name = str(spec.get("item_name") or "").strip()[:500]
+        vars_obj = spec.get("al_bom_vars")
+        if isinstance(vars_obj, str):
+            try:
+                vars_obj = json.loads(vars_obj) if vars_obj.strip() else {}
+            except (TypeError, ValueError):
+                vars_obj = {}
+        if not isinstance(vars_obj, dict):
+            vars_obj = {}
+        vars_json = json.dumps(vars_obj, sort_keys=True, ensure_ascii=False, default=str)
+        profile = str(
+            spec.get("profile_system")
+            or vars_obj.get(VARIABLE_KEYS.get("profile_system", ""))
+            or ""
+        ).strip()[:140]
+        accessory_set = str(
+            spec.get("accessory_set")
+            or vars_obj.get(VARIABLE_KEYS.get("accessory_set", ""))
+            or ""
+        ).strip()[:140]
+        accessory_brand = str(
+            spec.get("accessory_brand")
+            or vars_obj.get(VARIABLE_KEYS.get("accessory_brand", ""))
+            or ""
+        ).strip()[:140]
+
+        meta_sig = json.dumps(
+            [bom, version, vars_json, item_code, item_name], ensure_ascii=False)
+        if meta_sig in meta_errors:
+            items.append({"key": key, "error": meta_errors[meta_sig]})
+            continue
+        if meta_sig not in metas:
+            params = {
+                "al_bom": bom,
+                "al_bom_version": version,
+                "al_bom_vars": json.dumps(vars_obj, ensure_ascii=False, default=str),
+                "item_code": item_code,
+                "item_name": item_name,
+                "parent": "new-pricing-center",
+                "parenttype": "Quotation",
+            }
+            meta_res = None
+            first_error = None
+            try:
+                meta_res = _load_variable_set_for_bom(
+                    bom_code=bom,
+                    quotation_item_name="",
+                    params=json.dumps(params, ensure_ascii=False, default=str),
+                ) or {}
+            except Exception as exc:
+                first_error = exc
+                # Giữ đúng đường lùi của client: không có quyền tạo/tham số
+                # theo params ⇒ thử lại KHÔNG params để vẫn xem được BOM.
+                try:
+                    meta_res = _load_variable_set_for_bom(bom_code=bom) or {}
+                except Exception as exc2:
+                    msg = _batch_error_text(
+                        exc2,
+                        _batch_error_text(
+                            first_error,
+                            _("Không tải được tham số của BOM. Kiểm tra quyền xem BOM rồi thử lại."),
+                        ),
+                    )
+                    meta_errors[meta_sig] = msg
+                    items.append({"key": key, "error": msg})
+                    continue
+            metas[meta_sig] = meta_res
+
+        config_sig = json.dumps(
+            [bom, version, profile, accessory_set, accessory_brand],
+            ensure_ascii=False)
+        if config_sig not in configs:
+            try:
+                configs[config_sig] = get_bom_config(
+                    bom_code=bom,
+                    bom_version=version,
+                    profile_system=profile,
+                    accessory_set=accessory_set,
+                    accessory_brand=accessory_brand,
+                ) or {}
+            except Exception:
+                # Cùng hành vi client: lỗi cấu hình chi tiết không chặn meta.
+                configs[config_sig] = {}
+
+        meta_res = metas.get(meta_sig) or {}
+        config_res = configs.get(config_sig) or {}
+        names = []
+        seen_names = set()
+        for v in (meta_res.get("variables") if isinstance(meta_res, dict) else None) or []:
+            if isinstance(v, dict) and v.get("var_name"):
+                nm = str(v.get("var_name"))
+                if nm not in seen_names:
+                    seen_names.add(nm)
+                    names.append(nm)
+        for v in (config_res.get("selection_variables")
+                  if isinstance(config_res, dict) else None) or []:
+            if isinstance(v, dict) and v.get("var_name"):
+                nm = str(v.get("var_name"))
+                if nm not in seen_names:
+                    seen_names.add(nm)
+                    names.append(nm)
+        var_meta_key = ""
+        if names:
+            var_meta_key = json.dumps(sorted(names), ensure_ascii=False)
+            if var_meta_key not in var_meta:
+                try:
+                    var_meta[var_meta_key] = get_variable_groups(
+                        variable_names=json.dumps(names)) or {}
+                except Exception:
+                    var_meta[var_meta_key] = {}
+        items.append({
+            "key": key,
+            "error": "",
+            "meta_key": meta_sig,
+            "config_key": config_sig,
+            "var_meta_key": var_meta_key,
+        })
+
+    return {
+        "items": items,
+        "metas": metas,
+        "configs": configs,
+        "var_meta": var_meta,
+        "color_doctype": _color_doctype(),
+        "color_query": COLOR_STANDARD_QUERY,
+    }
+
+
+@frappe.whitelist()
+def preview_bom_pricing_batch(rows=None, price_list="", currency=""):
+    """Tính thử giá NHIỀU dòng trong 1 request (không ghi DB).
+
+    Mỗi phần tử: `{key, params}` (params giống `preview_bom_pricing`). Kiểm
+    quyền/bảng giá/loại tiền/công ty đúng như hàm đơn; trả `{results: [{key,
+    result}|{key, error}]}` — lỗi 1 dòng ⛔ làm hỏng kết quả các dòng khác.
+    """
+    try:
+        deps = _preview_api_deps()
+    except Exception:
+        frappe.throw(_("Chưa nạp được bộ tính giá. Tải lại trang rồi thử lại."))
+
+    raw = _parse_json_arg(rows, [], _("Danh sách dòng"))
+    if raw is None:
+        raw = []
+    if not isinstance(raw, list):
+        frappe.throw(_("Danh sách dòng gửi lên không hợp lệ. Tải lại trang rồi thử lại."))
+    if len(raw) > _PRICING_BATCH_MAX_ROWS:
+        frappe.throw(_(
+            "Chỉ tính được tối đa {0} dòng một lượt. Chia nhỏ rồi thử lại."
+        ).format(_PRICING_BATCH_MAX_ROWS))
+
+    price_list = str(price_list or "").strip()
+    currency = str(currency or "").strip()
+    if price_list and not frappe.db.exists("Price List", price_list):
+        frappe.throw(_("Không tìm thấy bảng giá '{0}'. Chọn lại bảng giá rồi thử lại.").format(price_list))
+    if currency and not frappe.db.exists("Currency", currency):
+        frappe.throw(_("Không tìm thấy loại tiền '{0}'. Chọn lại loại tiền rồi thử lại.").format(currency))
+    try:
+        company = _resolve_company()
+    except Exception:
+        company = ""
+
+    outcomes = {}
+    results = []
+    for idx, spec in enumerate(raw):
+        if not isinstance(spec, dict):
+            key = str(idx)
+            results.append({
+                "key": key,
+                "error": _("Dữ liệu dòng gửi lên không hợp lệ. Tải lại trang rồi thử lại."),
+            })
+            continue
+        key = str(spec.get("key") if spec.get("key") is not None else idx)
+        try:
+            parsed = deps["_parse_preview_params"](spec.get("params"))
+        except Exception as exc:
+            results.append({"key": key, "error": _batch_error_text(
+                exc, _("Tham số tính giá không hợp lệ. Tải lại trang rồi thử lại."))})
+            continue
+        if not isinstance(parsed, dict):
+            parsed = {}
+        canonical = json.dumps(
+            parsed, sort_keys=True, ensure_ascii=False, default=str)
+        if canonical in outcomes:
+            outcome = outcomes[canonical]
+            results.append({
+                "key": key,
+                "result": outcome.get("result"),
+                "error": outcome.get("error", ""),
+            })
+            continue
+        outcome = {}
+        try:
+            parent = str(parsed.get("parent") or "").strip()
+            deps["_require_quotation_permission"](parent, ptype="read")
+            try:
+                from alumglass.engine.bom_orchestrator import assert_parent_editable
+            except Exception:
+                assert_parent_editable = None
+            if assert_parent_editable:
+                assert_parent_editable(parent)
+            if "al_bom" in parsed:
+                deps["_require_doc_read_permission"](
+                    "AL BOM", parsed.get("al_bom"),
+                    " nên không xem trước được giá của mã BOM này")
+            if "al_bom_version" in parsed:
+                deps["_require_doc_read_permission"](
+                    "AL BOM Version", parsed.get("al_bom_version"),
+                    " nên không xem trước được giá của phiên bản BOM này")
+            engine_params = dict(parsed)
+            engine_params["parent"] = parent
+            engine_params["parenttype"] = "Quotation"
+            engine_params["name"] = "new-preview-item"
+            if price_list:
+                engine_params["_price_list"] = price_list
+            if currency:
+                engine_params["_currency"] = currency
+            if company:
+                engine_params["_company"] = company
+            outcome["result"] = _run_preview_engine(engine_params, deps)
+        except Exception as exc:
+            try:
+                pass_through = isinstance(
+                    exc, (frappe.PermissionError, frappe.ValidationError))
+            except Exception:
+                pass_through = False
+            if pass_through:
+                outcome["error"] = _batch_error_text(exc)
+            else:
+                outcome["error"] = _preview_exception_message(
+                    exc, "pricing_center: preview_bom_pricing_batch lỗi")
+        outcomes[canonical] = outcome
+        results.append({
+            "key": key,
+            "result": outcome.get("result"),
+            "error": outcome.get("error", ""),
+        })
+    return {"results": results}
+
+
+#: DocType màu chuẩn + endpoint tra cứu Link màu do máy chủ khai (client
+#: Pricing Center đọc động, ⛔ viết cứng tên DocType/query trong JS).
+COLOR_STANDARD_DOCTYPE = "AL Color Standard"
+COLOR_STANDARD_QUERY = "alumglass.api.pricing_center.color_standard_query"
+
+
+def _color_doctype():
+    """DocType đích cho ô Link màu (toàn bộ màu chuẩn, ⛔ lọc đại diện)."""
+    return COLOR_STANDARD_DOCTYPE
+
+
 def _color_options():
     """Toàn bộ màu trong AL Color Standard (⛔ lọc màu đại diện) để ô chọn màu
     hiển thị tên đọc được; người dùng vẫn được nhập màu ngoài danh mục."""
+    return _request_cache_get('color_options', "all", lambda: __color_options_build())
+
+
+def __color_options_build():
     try:
         if not frappe.has_permission("AL Color Standard", "read"):
             return []
@@ -3707,6 +4221,10 @@ def _parse_json_arg_silent(value, default):
 
 
 def _bucket_names():
+    return _request_cache_get('bucket_names', "all", lambda: __bucket_names_build())
+
+
+def __bucket_names_build():
     try:
         rows = frappe.get_all("AL Cost Bucket", fields=["name", "bucket_code", "bucket_name"], limit_page_length=1000)
     except Exception:
@@ -4755,6 +5273,66 @@ def glass_master_query(doctype, txt, searchfield, start, page_len, filters,
         label = str(row.get("glass_name") or row.get("glass_code")
                     or name).strip()
         code = str(row.get("glass_code") or name).strip()
+        haystack = " ".join([name, label, code]).lower()
+        if txt and txt not in haystack:
+            continue
+        seen.add(name)
+        filtered.append((name, label))
+    try:
+        start_n = max(0, int(start or 0))
+    except (TypeError, ValueError):
+        start_n = 0
+    try:
+        page_n = max(1, int(page_len or 20))
+    except (TypeError, ValueError):
+        page_n = 20
+    page = filtered[start_n:start_n + page_n]
+    if as_dict:
+        return [{"name": n, "label": l} for n, l in page]
+    return page
+
+
+@frappe.whitelist()
+@_sanitize_search_inputs
+def color_standard_query(doctype, txt, searchfield, start, page_len, filters,
+                         as_dict=False):
+    """Server-side query cho ô Link màu (toàn bộ AL Color Standard).
+
+    Trả `(mã màu, tên màu)` để control Link hiện tên đọc được; ⛔ lọc màu đại
+    diện, ⛔ dựng danh sách cứng phía JS. Tìm theo mã hoặc tên màu.
+    """
+    _require_read(COLOR_STANDARD_DOCTYPE)
+    txt = str(txt or "").strip().lower()
+    fields = ["name", "color_name"]
+    if _meta_has_field(COLOR_STANDARD_DOCTYPE, "color_code"):
+        fields.append("color_code")
+    try:
+        rows = frappe.get_all(
+            COLOR_STANDARD_DOCTYPE,
+            fields=fields,
+            order_by="color_name asc, name asc",
+            limit_page_length=2000,
+        ) or []
+    except Exception:
+        try:
+            rows = frappe.get_all(
+                COLOR_STANDARD_DOCTYPE,
+                fields=["name", "color_name"],
+                order_by="name asc",
+                limit_page_length=2000,
+            ) or []
+        except Exception:
+            rows = []
+    filtered = []
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or row.get("color_code") or "").strip()
+        if not name or name in seen:
+            continue
+        label = str(row.get("color_name") or row.get("color_code") or name).strip()
+        code = str(row.get("color_code") or name).strip()
         haystack = " ".join([name, label, code]).lower()
         if txt and txt not in haystack:
             continue

@@ -5,19 +5,52 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "condition_field",
+  "operator",
   "key_field",
+  "value_to",
+  "condition_expr",
   "result_value",
   "result_item"
  ],
  "fields": [
   {
+   "fieldname": "condition_field",
+   "fieldtype": "Data",
+   "label": "Trường dữ liệu so sánh",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Field/variable bất kỳ của dòng BOM, chứng từ, biến nguồn hoặc bản ghi liên kết dùng làm vế trái — ví dụ: total_thick_mm, loai_kinh, width, hoặc field tuỳ chỉnh. Bỏ trống ⇒ so với chính dữ liệu đem tra ở mục 2."
+  },
+  {
+   "fieldname": "operator",
+   "fieldtype": "Select",
+   "label": "Toán tử so sánh",
+   "options": "=\n!=\n>\n>=\n<\n<=\nbetween\ncontains\nnot_contains\nstarts_with\nends_with\nis_empty\nis_not_empty\nin\nnot_in",
+   "default": "=",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Cách so sánh: bằng (=), khác (!=), lớn/nhỏ hơn, trong khoảng (between — cần nhập 'Đến'), chứa (contains), không chứa (not_contains), bắt đầu/kết thúc bằng, rỗng/không rỗng, thuộc/không thuộc danh sách (phân tách bằng dấu ; hoặc ,). Dữ liệu cũ không chọn toán tử ⇒ coi là '='."
+  },
+  {
    "fieldname": "key_field",
    "fieldtype": "Data",
    "label": "Giá trị cần tra",
-   "reqd": 1,
    "in_list_view": 1,
    "columns": 2,
-   "description": "Giá trị của dữ liệu đem tra khớp đúng dòng này, vd \"LOWE\" hoặc \"8\"."
+   "description": "Giá trị so sánh (vế phải). Với toán tử mặc định '=' đây là giá trị khoá cần khớp, ví dụ \"LOWE\" hoặc \"8\"; với between nhập cận dưới vào đây và cận trên vào 'Đến'. Với is_empty/is_not_empty có thể để trống."
+  },
+  {
+   "fieldname": "value_to",
+   "fieldtype": "Data",
+   "label": "Đến (cho 'trong khoảng')",
+   "description": "Cận trên của toán tử 'trong khoảng' (between) — ví dụ nhập 8 ở 'Giá trị cần tra' và 10 ở đây để khớp 8 ≤ giá trị ≤ 10."
+  },
+  {
+   "fieldname": "condition_expr",
+   "fieldtype": "Small Text",
+   "label": "Biểu thức điều kiện (nâng cao)",
+   "description": "Biểu thức an toàn tuỳ chọn, kết hợp nhiều field với and/or, ví dụ: total_thick_mm >= 8 and loai_kinh == 'LOWE'. Dùng được các hàm abs, min, max, round, len, str, float, int, lower, upper, contains, not_contains, starts_with, ends_with, is_empty, is_not_empty. Nếu khai thì dòng chỉ khớp khi biểu thức đúng (và điều kiện ở trên cũng đúng nếu có)."
   },
   {
    "depends_on": "eval:!parent || !parent.result_type || parent.result_type=='NUMBER'",

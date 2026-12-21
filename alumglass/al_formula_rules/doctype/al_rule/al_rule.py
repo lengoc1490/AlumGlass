@@ -9,8 +9,9 @@ quả — nay cột kết quả do field `result_type` quyết định:
     result_type = ITEM   ⇒ `result_item`  (Link → Item)
 
 Hai bảng con DÙNG CHUNG (`AL Rule Threshold Row` và `AL Rule Lookup Row`)
-mỗi dòng mang CẢ HAI cột kết quả, nên `validate()` bắt buộc đúng MỘT cột có
-giá trị theo `result_type`.
+mỗi dòng mang CẢ HAI cột kết quả; `validate()` tự DỌN (đặt trống) cột không
+đúng `result_type` rồi mới đòi đúng MỘT cột kết quả có giá trị — nên dữ liệu
+cũ (vd ITEM còn `result_value = 0` do cột bị ẩn) lưu lại được, không kẹt.
 
 ⚠️ VERSIONING — CHỈ GIỮ PARITY, CHƯA CÓ MÃ:
     DocType `AL Rule Version` + Workflow "AL Rule Version Workflow" đã được
@@ -43,6 +44,27 @@ RULE_TYPES = ("CONSTANT", "THRESHOLD", "LOOKUP")
 def _missing(value):
     """Rỗng thật sự — `0` / `0.0` là GIÁ TRỊ HỢP LỆ cho cột kết quả."""
     return value is None or value == ""
+
+
+def _set_row_field(row, fieldname, value):
+    """Ghi 1 field của dòng con — chịu được cả Document, `_dict` và dict."""
+    if isinstance(row, dict):
+        row[fieldname] = value
+        return
+    setter = getattr(row, "set", None)
+    if callable(setter):
+        try:
+            setter(fieldname, value)
+            return
+        except Exception:  # noqa: BLE001 — object lạ chỉ để ghi
+            pass
+    try:
+        setattr(row, fieldname, value)
+    except Exception:  # noqa: BLE001 — bỏ qua, dòng vẫn còn giá trị cũ
+        try:
+            row[fieldname] = value
+        except Exception:
+            pass
 
 
 def _format_number_vi(value):
@@ -101,13 +123,20 @@ def _threshold_miss_message(rows, input_value, input_label):
     nêu dải trống, ⛔ màn hình trống).
     """
     label = input_label or "Giá trị"
+    rows = rule_engine.sorted_threshold_rows(rows)
+    has_text_rows = any(
+        rule_engine._threshold_row_is_text(row) for row in rows or [])
+    if has_text_rows:
+        # Dải mốc chữ/ngày: nêu câu chung, ⛔ đòi nhập số.
+        return ('%s "%s" không khớp dải nào của quy tắc — kiểm tra lại '
+                'các mốc chữ/ngày trong bảng ngưỡng.'
+                % (label, input_value))
     try:
         val = float(input_value)
     except (TypeError, ValueError):
         return ('%s "%s" không phải là số — quy tắc ngưỡng cần một giá trị số. '
                 'Nhập lại giá trị bằng số.' % (label, input_value))
 
-    rows = rule_engine.sorted_threshold_rows(rows)
     for index in range(len(rows) - 1):
         to_raw = rule_engine.row_field(rows[index], "to_value")
         # Dải để trống "Đến" là dải MỞ phía trên (+∞) ⇒ ⛔ có khe phía trên
@@ -150,13 +179,109 @@ def _threshold_miss_message(rows, input_value, input_label):
             'ngưỡng.' % (label, _format_number_vi(val)))
 
 
+def _rule_row_is_general(row):
+    """Dòng LOOKUP dùng điều kiện tổng quát (khác cặp khoá '=' cũ)."""
+    op = rule_engine.normalize_lookup_operator(
+        rule_engine.row_field(row, "operator"))
+    return bool(
+        op != "="
+        or str(rule_engine.row_field(row, "condition_field") or "").strip()
+        or str(rule_engine.row_field(row, "condition_expr") or "").strip()
+        or str(rule_engine.row_field(row, "value_to") or "").strip())
+
+
+def _lookup_field_labels():
+    """Map field/biến → nhãn người đọc (metadata Thư viện biến + field meta)."""
+    labels = {}
+    try:
+        catalog = rule_input.variable_catalog(active_only=False)
+    except Exception:  # noqa: BLE001 — chỉ để dựng câu, lỗi ⛔ chặn
+        catalog = []
+    source_doctypes = set()
+    for meta in catalog or []:
+        label = str(meta.get("var_label") or meta.get("label") or "").strip()
+        if not label:
+            continue
+        for key in ("name", "var_name", "source_field"):
+            name = str(meta.get(key) or "").strip()
+            if name:
+                labels.setdefault(name, label)
+        doctype = str(meta.get("source_doctype") or "").strip()
+        if doctype:
+            source_doctypes.add(doctype)
+    for doctype in ({"AL Bom Item", "AL Accessory Item"} | source_doctypes):
+        try:
+            meta = frappe.get_meta(doctype)
+        except Exception:  # noqa: BLE001
+            continue
+        fields = None
+        getter = getattr(meta, "get", None)
+        if callable(getter):
+            try:
+                fields = getter("fields")
+            except Exception:  # noqa: BLE001
+                fields = None
+        if fields is None:
+            fields = getattr(meta, "fields", None)
+        for field in fields or []:
+            if isinstance(field, dict):
+                name = field.get("fieldname")
+                label = str(field.get("label") or "").strip()
+            else:
+                name = getattr(field, "fieldname", None)
+                label = str(getattr(field, "label", "") or "").strip()
+            if name and label:
+                labels.setdefault(str(name), label)
+    return labels
+
+
+def _lookup_condition_text(row, field_labels=None):
+    """Câu điều kiện 1 dòng LOOKUP bằng lời (giống `lookupConditionText` JS)."""
+    expr = str(rule_engine.row_field(row, "condition_expr") or "").strip()
+    if expr:
+        return "Nếu " + expr
+    field = str(rule_engine.row_field(row, "condition_field") or "").strip()
+    operator = rule_engine.normalize_lookup_operator(
+        rule_engine.row_field(row, "operator"))
+    op_label = rule_engine.lookup_operator_label(operator)
+    right = str(rule_engine.row_field(row, "key_field") or "").strip()
+    upper = str(rule_engine.row_field(row, "value_to") or "").strip()
+    if field:
+        labels = field_labels if isinstance(field_labels, dict) else {}
+        field_text = labels.get(field) or field
+        if operator in ("is_empty", "is_not_empty"):
+            return "%s %s" % (field_text, op_label)
+        if operator == "between":
+            return "%s %s %s – %s" % (field_text, op_label, right, upper)
+        return "%s %s%s" % (field_text, op_label,
+                            (" " + right) if right else "")
+    return right
+
+
 def _lookup_miss_message(rows, input_value, input_label):
     """Câu người-đọc-được khi giá trị KHÔNG có trong bảng tra.
 
-    Nêu các khoá ĐANG CÓ để người cấu hình thấy ngay mình gõ sai hay bảng
-    còn thiếu dòng.
+    Tách theo loại dòng: bảng điều kiện tổng quát nói đúng trạng thái "chưa
+    khớp dòng điều kiện nào" + liệt kê điều kiện; bảng khoá thuần giữ câu
+    "không có trong bảng tra" kèm danh sách khoá.
     """
     label = input_label or "Giá trị"
+    general = [row for row in (rows or []) if _rule_row_is_general(row)]
+    if general:
+        labels = _lookup_field_labels()
+        texts = []
+        for row in general:
+            text = _lookup_condition_text(row, labels)
+            if text and text not in texts:
+                texts.append(text)
+        shown = "; ".join(texts[:10]) + (" …" if len(texts) > 10 else "")
+        message = (
+            'Chưa khớp dòng điều kiện nào — xem lại giá trị đem tra và các '
+            'điều kiện trong bảng (%s "%s").'
+            % (label, input_value))
+        if shown:
+            message += " Các điều kiện đang có: %s." % shown
+        return message
     keys = []
     for row in rows or []:
         key = rule_engine.row_field(row, "key_field")
@@ -220,43 +345,75 @@ class ALRule(Document):
                     % (DOCTYPE_LABEL, rule_engine.RULE_TYPE_LABELS["CONSTANT"]))
         elif self.rule_type == "THRESHOLD":
             self._require_rows(self.threshold_rows, "THRESHOLD")
+            # Dọn cột kết quả KHÔNG đúng Loại kết quả TRƯỚC khi kiểm: dữ liệu
+            # cũ (result_value=0 ở rule chọn mã, result_item ở rule số) từng
+            # bị field ẩn nên người dùng không xoá được; nay tự đặt trống —
+            # idempotent, chạy cả khi import/insert/save.
+            self._clear_unused_result_columns(self.threshold_rows)
             rule_engine.validate_threshold_rows(
                 self.threshold_rows, self.result_field, DOCTYPE_LABEL)
             self._validate_result_columns(self.threshold_rows)
         elif self.rule_type == "LOOKUP":
             self._require_rows(self.lookup_rows, "LOOKUP")
+            self._clear_unused_result_columns(self.lookup_rows)
             self._validate_result_columns(self.lookup_rows)
+            rule_engine.validate_lookup_rows(self.lookup_rows, DOCTYPE_LABEL)
+        # Biểu thức đầu vào (tuỳ chọn) phải là biểu thức an toàn — ⛔ eval thô.
+        expression = (self.get("input_expression") or "").strip()
+        if expression:
+            ok, reason = rule_engine.validate_condition_expression(expression)
+            if not ok:
+                frappe.throw(
+                    "%s: ô \"Công thức dữ liệu đem tra\" chưa hợp lệ — %s"
+                    % (DOCTYPE_LABEL, reason))
 
     def _sync_input_variable(self):
         """Suy `input_scope` từ nhóm của biến (`AL Variable Library.group_label`) + điền nhãn.
 
         Chặng 3 (§7.1): biến thuộc nhóm "Row Literals" ⇒ dữ liệu theo TỪNG
         DÒNG (`ROW`), còn lại ⇒ biến TOÀN CỤC (`GLOBAL`). `input_label` để
-        trống ⇒ lấy `var_label` của biến (vẫn sửa tay được). Chỉ đổi
-        metadata hiển thị — `resolve()`/engine giữ nguyên hành vi.
+        trống ⇒ lấy `var_label` của biến, hoặc nhãn gợi ý cho công thức
+        (vẫn sửa tay được). Chỉ đổi metadata hiển thị — `resolve()`/engine
+        giữ nguyên hành vi.
+
+        Quy tắc CHỈ khai `input_expression` (không có biến Tra theo) vẫn được
+        suy phạm vi từ chính công thức: công thức đọc field dòng ⇒ `ROW` để
+        giao diện còn cho chọn dòng nguồn (⛔ tự khoá `GLOBAL`).
 
         Không đọc được `AL Variable Library` (site chưa migrate, lỗi DB) ⇒
         coi như biến toàn cục, ⛔ chặn Lưu quy tắc.
         """
         var = (self.get("input_variable") or "").strip()
-        if not var:
+        expression = (self.get("input_expression") or "").strip()
+        if not var and not expression:
             if not (self.get("input_scope") or "").strip():
                 self.input_scope = rule_input.GLOBAL_SCOPE
             return
-        meta = rule_input.variable_meta(var)
-        self.input_scope = (
-            rule_input.ROW_SCOPE
-            if (meta.get("group_label") or "").strip()
-            == rule_input.ROW_LITERAL_CATEGORY
-            else rule_input.GLOBAL_SCOPE)
+        meta = rule_input.variable_meta(var) if var else {}
+        if var:
+            self.input_scope = rule_input.scope_of_variable(var, meta=meta)
+            if (expression and self.input_scope != rule_input.ROW_SCOPE
+                    and rule_input.infer_input_scope(expression)
+                    == rule_input.ROW_SCOPE):
+                self.input_scope = rule_input.ROW_SCOPE
+        else:
+            stored = (self.get("input_scope") or "").strip().upper()
+            inferred = rule_input.infer_input_scope(expression)
+            if stored not in (rule_input.ROW_SCOPE, rule_input.GLOBAL_SCOPE):
+                self.input_scope = inferred or rule_input.GLOBAL_SCOPE
+            elif (stored == rule_input.GLOBAL_SCOPE
+                    and inferred == rule_input.ROW_SCOPE):
+                self.input_scope = rule_input.ROW_SCOPE
         if not (self.get("input_label") or "").strip():
             # ⛔ Fallback về tên biến (`var`) — nhãn này hiện trên form và đi
             # vào câu cảnh báo; biến chưa có `var_label` thì dùng câu chung.
+            # Công thức không có biến ⇒ nhãn gợi ý đọc được.
             self.input_label = (
-                (meta.get("var_label") or "").strip()
+                rule_input.suggest_input_label(
+                    expression, var, meta=meta, variables=None)
                 or rule_engine.INPUT_LABEL_FALLBACK)
-        if (self.input_scope == rule_input.ROW_SCOPE
-                and not rule_input.is_row_variable_resolvable(var)):
+        if (var and self.input_scope == rule_input.ROW_SCOPE
+                and not rule_input.is_row_variable_resolvable(var, meta=meta)):
             # CẢNH BÁO, ⛔ throw: biến theo dòng nhưng engine KHÔNG nạp ở bước
             # chọn mã (vd `width`, `qty`, `total_qty`) ⇒ dòng hàng ra 0 âm
             # thầm. Dữ liệu cũ có thể đang ở trạng thái này nên chỉ cảnh báo.
@@ -288,16 +445,40 @@ class ALRule(Document):
                 % (DOCTYPE_LABEL, rule_engine.rule_type_label(rule_type).lower(),
                    section))
 
-    def _validate_result_columns(self, rows):
-        """Mỗi dòng đúng MỘT cột kết quả theo `result_type`.
+    def _clear_unused_result_columns(self, rows):
+        """Xoá cột kết quả KHÔNG dùng theo `result_type` (idempotent).
 
-        NUMBER ⇒ có `result_value`, KHÔNG có `result_item`.
-        ITEM   ⇒ có `result_item`, KHÔNG có `result_value`.
+        NUMBER ⇒ giữ `result_value`, đặt trống `result_item`.
+        ITEM   ⇒ giữ `result_item`, đặt trống `result_value` (kể cả giá trị
+        số `0` cũ vẫn còn trong dữ liệu/import).
+
+        Đây là thao tác DỌN, không phải nới kiểm: dòng thiếu đúng cột kết
+        quả theo Loại kết quả vẫn bị `_validate_result_columns` chặn.
         """
         field = self.result_field
+        if field not in RESULT_FIELD_BY_TYPE.values():
+            return 0
         other = "result_item" if field == "result_value" else "result_value"
+        cleared = 0
+        for row in rows or []:
+            if row is None:
+                continue
+            value = row.get(other) if hasattr(row, "get") else getattr(
+                row, other, None)
+            if _missing(value):
+                continue
+            _set_row_field(row, other, None)
+            cleared += 1
+        return cleared
+
+    def _validate_result_columns(self, rows):
+        """Mỗi dòng có đúng cột kết quả theo `result_type` (cột thừa đã dọn).
+
+        NUMBER ⇒ `result_value` phải có giá trị.
+        ITEM   ⇒ `result_item` phải có giá trị.
+        """
+        field = self.result_field
         field_label = rule_engine.RESULT_LABELS.get(field, field)
-        other_label = rule_engine.RESULT_LABELS.get(other, other)
         result_label = rule_engine.result_type_label(
             "NUMBER" if field == "result_value" else "ITEM")
 
@@ -308,15 +489,30 @@ class ALRule(Document):
                     "dòng này, hoặc đổi Loại kết quả của quy tắc (đang là "
                     "\"%s\") nếu chọn nhầm."
                     % (DOCTYPE_LABEL, index, field_label, result_label))
-            if not _missing(row.get(other)):
-                frappe.throw(
-                    "%s dòng %d: Loại kết quả của quy tắc đang là \"%s\" nên "
-                    "%s phải để trống (mỗi dòng chỉ dùng MỘT cột kết quả) — "
-                    "xoá giá trị thừa hoặc đổi Loại kết quả."
-                    % (DOCTYPE_LABEL, index, result_label, other_label))
 
-    def resolve(self, input_value):
-        """Trả giá trị (NUMBER) hoặc mã Item (ITEM); None khi rule TẮT."""
+    def _lookup_context(self, input_value, context=None):
+        """Ngữ cảnh cho điều kiện LOOKUP: field quy tắc + input hiện tại.
+
+        `context` do client gửi (tuỳ chọn) chỉ bổ sung field/variable để tính
+        thử; ⛔ được ghi đè `input`/`value`/tên biến của lượt tra — các khoá
+        đó luôn lấy từ `input_value` thật của lượt thử.
+        """
+        ctx = dict(context or {}) if isinstance(context, dict) else {}
+        vertical = self.get("input_variable") or ""
+        if vertical:
+            ctx["input_name"] = vertical
+            ctx[vertical] = input_value
+        ctx["input"] = input_value
+        ctx["value"] = input_value
+        return ctx
+
+    def resolve(self, input_value, context=None):
+        """Trả giá trị (NUMBER) hoặc mã Item (ITEM); None khi rule TẮT.
+
+        `context` (tuỳ chọn): ngữ cảnh field dòng/BOM/nguồn cho điều kiện
+        LOOKUP tổng quát (`condition_field`/`condition_expr`). Đường cũ một
+        tham số giữ nguyên hành vi.
+        """
         # Rule đã TẮT ⇒ không dùng; nơi gọi có trách nhiệm ghi cảnh báo (xem
         # chặng 1 ở `bom_orchestrator`), ⛔ được để lượt tính giá chết.
         if not rule_engine.rule_is_active(self):
@@ -339,13 +535,15 @@ class ALRule(Document):
                 self.threshold_rows, input_value, field)
 
         if self.rule_type == "LOOKUP":
-            row = rule_engine.match_lookup_row(self.lookup_rows, input_value)
+            row = rule_engine.match_lookup_row(
+                self.lookup_rows, input_value,
+                self._lookup_context(input_value, context))
             return row.get(field) if row is not None else None
 
         return None
 
     # ── "Thử tra" — hợp đồng chung cho form và API (`api.preview_rule`) ──
-    def preview(self, input_value=None):
+    def preview(self, input_value=None, context=None):
         """Thử tra 1 giá trị trên chính quy tắc này — KHÔNG ghi DB.
 
         Hợp đồng (thiết kế `docs/design/tra-cuu-quy-tac-de-hieu.md` §3.2)::
@@ -366,7 +564,14 @@ class ALRule(Document):
 
         Logic khớp dùng ĐÚNG `rule_engine` của đường tính giá
         (`match_threshold_row` / `match_lookup_row`) — ⛔ viết lại lần hai.
+
+        `context` (tuỳ chọn, client gửi): ngữ cảnh dòng/BOM để tính
+        `input_expression` khi `input_value` trống. Chỉ dùng cho phần tính
+        thử — ⛔ ghi DB, ⛔ dùng để ghi đè cấu hình/kết quả của quy tắc.
+        Có `input_value` ⇒ dùng nó làm giá trị giả định, ⛔ tính lại công thức.
         """
+        if not isinstance(context, dict):
+            context = None
         rule_type = self.get("rule_type") or ""
         result_type = self.get("result_type") or ""
         field = self.result_field
@@ -399,10 +604,28 @@ class ALRule(Document):
         else:
             rows = []
 
+        unknown_condition = (
+            rule_engine.find_unknown_condition_field(rows)
+            if rule_type == "LOOKUP" and rows else None)
         matched = None
         matched_row = None
         result = None
         message = ""
+
+        # Quy tắc khai `input_expression` ⇒ khi chưa nhập giá trị giả định,
+        # tự tính dữ liệu đem tra bằng biểu thức an toàn trên ngữ cảnh client
+        # gửi (dòng nguồn/BOM đang chọn). Lỗi biểu thức ⛔ throw; có ngữ cảnh
+        # ⇒ báo lỗi tính, không ngữ cảnh (form AL Rule) ⇒ hướng dẫn nhập giả định.
+        expression = (self.get("input_expression") or "").strip()
+        expression_error = ""
+        if (not has_input and expression and is_active and field
+                and rule_type in ("THRESHOLD", "LOOKUP")
+                and rows and not unknown_condition):
+            value, expression_error = rule_engine.evaluate_expression_value(
+                expression, context)
+            if not expression_error and value is not None and value != "":
+                input_value = value
+                has_input = True
 
         if not is_active:
             message = ('Quy tắc "%s" đang tắt nên chưa tra được — bật lại quy '
@@ -430,8 +653,21 @@ class ALRule(Document):
             else:
                 message = ('Quy tắc chưa có dòng tra bảng nào — mở mục '
                            '"Bảng tra" và thêm khoá.')
+        elif unknown_condition:
+            unknown_field, index = unknown_condition
+            message = (
+                "Không tìm thấy trường «%s» trên dòng/BOM hoặc Thư viện "
+                "biến — kiểm tra lại tên trường ở dòng %d của bảng tra."
+                % (unknown_field, index))
         elif not has_input:
-            if input_cfg.get("input_variable"):
+            if expression:
+                if expression_error and context:
+                    message = expression_error
+                else:
+                    message = (
+                        "Quy tắc tự tính dữ liệu đem tra từ công thức — nhập "
+                        "giá trị giả định sau công thức để thử.")
+            elif input_cfg.get("input_variable"):
                 # Quy tắc đã khai biến ⇒ câu nêu ĐÚNG dữ liệu đem tra để
                 # quản trị biết nhập gì, ⛔ throw (§7.3).
                 message = 'Quy tắc tra theo %s — nhập giá trị để thử.' % (
@@ -448,7 +684,12 @@ class ALRule(Document):
                     rows, lookup_value)
             else:
                 lookup_value = input_value
-                matched_row = rule_engine.match_lookup_row(rows, input_value)
+                lookup_context = dict(context or {})
+                lookup_context["input_variable"] = (
+                    self.get("input_variable") or "")
+                matched_row = rule_engine.match_lookup_row(
+                    rows, input_value,
+                    self._lookup_context(input_value, lookup_context))
             if matched_row is None:
                 if rule_type == "THRESHOLD":
                     message = _threshold_miss_message(
@@ -458,12 +699,14 @@ class ALRule(Document):
                         rows, input_value, message_input_label)
             else:
                 if rule_type == "THRESHOLD":
+                    from_val, to_val, is_text = rule_engine._threshold_bounds(
+                        matched_row)
                     matched = {
                         "kind": "range",
-                        "from": _num_or_none(
-                            rule_engine.row_field(matched_row, "from_value")),
-                        "to": _num_or_none(
-                            rule_engine.row_field(matched_row, "to_value")),
+                        "from": (from_val if is_text
+                                 else _num_or_none(from_val)),
+                        "to": (to_val if is_text
+                               else _num_or_none(to_val)),
                         "key": None,
                     }
                 else:
@@ -474,30 +717,56 @@ class ALRule(Document):
                         "key": str(rule_engine.row_field(
                             matched_row, "key_field") or ""),
                     }
+                    if self._lookup_row_is_general(matched_row):
+                        matched.update({
+                            "operator": rule_engine.normalize_lookup_operator(
+                                rule_engine.row_field(matched_row, "operator")),
+                            "condition_field": str(rule_engine.row_field(
+                                matched_row, "condition_field") or ""),
+                            "condition_expr": str(rule_engine.row_field(
+                                matched_row, "condition_expr") or ""),
+                            "value_to": str(rule_engine.row_field(
+                                matched_row, "value_to") or ""),
+                        })
                 result = self._preview_result(matched_row, field)
 
         item_names = self._preview_item_names(rows, field)
         rows_out = []
         for row in rows:
             if rule_type == "THRESHOLD":
-                row_from = _num_or_none(
-                    rule_engine.row_field(row, "from_value"))
-                row_to = _num_or_none(
-                    rule_engine.row_field(row, "to_value"))
+                from_val, to_val, is_text = rule_engine._threshold_bounds(row)
+                if is_text:
+                    row_from = from_val
+                    row_to = to_val
+                else:
+                    row_from = _num_or_none(from_val)
+                    row_to = _num_or_none(to_val)
                 row_key = None
             else:
                 row_from = None
                 row_to = None
                 row_key = str(
                     rule_engine.row_field(row, "key_field") or "")
-            rows_out.append({
+            row_out = {
                 "from": row_from,
                 "to": row_to,
                 "key": row_key,
                 "result_text": self._preview_result_text(
                     row, field, item_names),
                 "is_match": 1 if row is matched_row else 0,
-            })
+            }
+            if rule_type == "LOOKUP" and self._lookup_row_is_general(row):
+                row_out.update({
+                    "operator": rule_engine.normalize_lookup_operator(
+                        rule_engine.row_field(row, "operator")),
+                    "condition_field": str(rule_engine.row_field(
+                        row, "condition_field") or ""),
+                    "condition_expr": str(rule_engine.row_field(
+                        row, "condition_expr") or ""),
+                    "value_to": str(rule_engine.row_field(
+                        row, "value_to") or ""),
+                })
+            rows_out.append(row_out)
 
         return {
             "success": True,
@@ -509,6 +778,7 @@ class ALRule(Document):
             "input_label": input_label,
             "input_unit": self.get("input_unit") or "",
             "input_variable": self.get("input_variable") or "",
+            "input_expression": self.get("input_expression") or "",
             "input_scope": self.get("input_scope") or "",
             "input_resolvable": bool(input_resolvable),
             "output_label": self.get("output_label") or "",
@@ -519,6 +789,11 @@ class ALRule(Document):
             "rows": rows_out,
             "message": message,
         }
+
+    @staticmethod
+    def _lookup_row_is_general(row):
+        """Dòng LOOKUP dùng điều kiện tổng quát (khác cặp khoá '=' cũ)."""
+        return _rule_row_is_general(row)
 
     @staticmethod
     def _preview_result(row, field):
@@ -566,6 +841,52 @@ class ALRule(Document):
         if value is None or value == "":
             return ""
         return _format_number_vi(value)
+
+
+@frappe.whitelist()
+def get_input_variable_info(var_name):
+    """Thông tin 1 biến "Tra theo" để form hiện nguồn tường minh.
+
+    Trả `{name, var_label, group_label, source_doctype, source_field, scope,
+    canonical_name, legacy_alias}` — nguồn là 2 field `source_doctype` /
+    `source_field` trên `AL Variable Library` (vd `AL Glass Master` →
+    `total_thick_mm`). Chỉ để hiển thị; ⛔ đổi logic resolve.
+
+    Quyền: đọc `AL Rule` (cùng cổng với `preview`/danh mục biến tra cứu).
+    """
+    if not isinstance(var_name, str):
+        return {}
+    variable = var_name.strip()
+    if not variable:
+        return {}
+    allowed = False
+    try:
+        allowed = bool(frappe.has_permission("AL Rule", "read"))
+    except Exception:  # noqa: BLE001 — site/test thiếu API quyền
+        allowed = False
+    if not allowed:
+        frappe.throw(
+            "Bạn không có quyền đọc quy tắc nên không xem được thông tin "
+            "biến tra cứu.")
+    catalog = rule_input.variable_catalog()
+    meta = next((m for m in catalog if m.get("name") == variable), None) or {}
+    canonical = rule_input.canonical_variable_name(variable, catalog)
+    if not meta:
+        return {}
+    return {
+        "name": meta.get("name") or variable,
+        "var_label": meta.get("var_label") or "",
+        "group_label": meta.get("group_label") or "",
+        "usage": meta.get("usage") or "",
+        "var_type": meta.get("var_type") or "",
+        "source_doctype": meta.get("source_doctype") or "",
+        "source_field": meta.get("source_field") or "",
+        "source_link_field": meta.get("source_link_field") or "",
+        "scope": meta.get("scope") or rule_input.scope_of_variable(variable),
+        "resolvable": bool(meta.get("resolvable", True)),
+        "canonical_name": canonical,
+        "legacy_alias": bool(canonical != variable),
+    }
 
 
 @frappe.whitelist()

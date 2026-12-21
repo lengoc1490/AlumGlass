@@ -16,6 +16,7 @@
   "constant_value",
   "section_input",
   "input_variable",
+  "input_expression",
   "input_scope",
   "input_label",
   "column_input",
@@ -72,7 +73,7 @@
    "reqd": 1,
    "in_list_view": 1,
    "options": "CONSTANT\nTHRESHOLD\nLOOKUP",
-   "description": "Cách quy tắc trả kết quả. Hằng số: luôn trả một số cố định (ví dụ số bản lề mặc định = 3). Tra theo dải: chia khoảng số liên tiếp, mỗi khoảng một kết quả (ví dụ độ dày kính 0–8 mm → nẹp A, 8–10 mm → nẹp B). Tra theo bảng: khớp đúng một giá trị khoá (ví dụ loại kính LOWE → mã keo K-LOWE)."
+   "description": "Cách quy tắc trả kết quả. Hằng số: luôn trả một số cố định (ví dụ số bản lề mặc định = 3). Tra theo dải: chia khoảng số liên tiếp, mỗi khoảng một kết quả (ví dụ độ dày kính 0–8 mm → nẹp A, 8–10 mm → nẹp B). Tra theo bảng: mỗi dòng là một điều kiện (khoá cần tra, hoặc điều kiện trên field bất kỳ với toán tử bằng, lớn hơn, trong khoảng, chứa… hay biểu thức an toàn) → kết quả; dòng đầu tiên khớp thắng (ví dụ loại kính LOWE → mã keo K-LOWE)."
   },
   {
    "fieldname": "result_type",
@@ -102,7 +103,13 @@
    "fieldtype": "Link",
    "label": "Tra theo",
    "options": "AL Variable Library",
-   "description": "Biến quy tắc đọc để tra kết quả — chọn từ Thư viện biến. Ví dụ: chọn \"Độ dày kính\" để chọn nẹp theo độ dày; chọn \"Chiều cao\" để chọn số bản lề theo chiều cao. Danh sách chỉ mời những biến hệ thống đọc được ở bước chọn mã."
+   "description": "Biến quy tắc đọc để tra kết quả — chọn từ Thư viện biến, dùng tên chuẩn trùng field nguồn (ví dụ: chọn \"Độ dày kính\" — biến total_thick_mm, nguồn AL Glass Master → total_thick_mm — để chọn nẹp theo độ dày; chọn \"Chiều cao\" để chọn số bản lề theo chiều cao). Metadata biến (source_doctype/source_field/source_link_field) quyết định nguồn đọc, nên biến mới trỏ tới bất kỳ field/doctype nào cũng tra được mà không sửa mã. Quy tắc theo dòng BOM thì dòng BOM chọn dòng nguồn ở ô \"Lấy dữ liệu từ dòng\"."
+  },
+  {
+   "fieldname": "input_expression",
+   "fieldtype": "Small Text",
+   "label": "Công thức dữ liệu đem tra",
+   "description": "Công thức an toàn đọc field/variable để tính dữ liệu đem tra (ví dụ: total_thick_mm + 1.52, hoặc width * height / 1000000). Công thức đọc field của dòng nguồn chọn ở AL Bom Item (khi quy tắc tra theo dòng BOM) hoặc dữ liệu toàn lượt tính; chỉ khai công thức mà không chọn biến Tra theo thì vẫn chọn được dòng nguồn ở AL Bom Item. Khai cả biến Tra theo lẫn công thức thì công thức được dùng — ô Tra theo không có tác dụng. Dùng được các hàm abs, min, max, round, len, str, float, int, lower, upper, contains, not_contains, starts_with, ends_with, is_empty, is_not_empty."
   },
   {
    "fieldname": "input_scope",
@@ -112,7 +119,7 @@
    "default": "GLOBAL",
    "read_only": 1,
    "hidden": 1,
-   "description": "Máy tự suy từ nhóm của biến ở trên: biến theo dòng BOM thì dữ liệu lấy theo từng dòng, còn lại lấy theo cả lượt tính. Không sửa tay; dùng cho cảnh báo và kiểm công thức."
+   "description": "Máy tự suy từ metadata biến ở trên (usage/nhóm trong Thư viện biến): biến theo dòng BOM thì dữ liệu lấy theo từng dòng, còn lại lấy theo cả lượt tính. Không sửa tay; dùng cho cảnh báo và kiểm công thức."
   },
   {
    "fieldname": "input_label",
@@ -166,7 +173,7 @@
    "label": "Bảng ngưỡng",
    "options": "AL Rule Threshold Row",
    "depends_on": "eval:doc.rule_type=='THRESHOLD'",
-   "description": "Mỗi dòng là một dải: Từ là giá trị bắt đầu (tính vào dải), Đến là giá trị kết thúc (không tính vào dải; bỏ trống ở dòng cuối = trở lên). Ví dụ: 0–8 mm → nẹp A; 8–10 mm → nẹp B; 10 mm trở lên → nẹp C. Các dải phải liền nhau, không chồng lấn."
+   "description": "Mỗi dòng là một dải: Từ là giá trị bắt đầu (tính vào dải), Đến là giá trị kết thúc (không tính vào dải; bỏ trống ở dòng cuối = trở lên). Ví dụ: 0–8 mm → nẹp A; 8–10 mm → nẹp B; 10 mm trở lên → nẹp C. Dữ liệu chữ/ngày dùng mốc 'Từ (chữ/ngày)'/'Đến (chữ/ngày)' trên từng dòng. Các dải phải liền nhau, không chồng lấn. Chỉ hiện cột kết quả đúng Loại kết quả (Số hoặc Mã vật tư); cột còn lại tự đặt trống khi lưu."
   },
   {
    "fieldname": "section_2",
@@ -180,7 +187,7 @@
    "label": "Bảng tra",
    "options": "AL Rule Lookup Row",
    "depends_on": "eval:doc.rule_type=='LOOKUP'",
-   "description": "Mỗi dòng là một cặp giá trị cần tra → kết quả. Ví dụ: LOWE → mã keo K-LOWE; CLEAR → mã keo K-CLEAR. Giá trị của dữ liệu đem tra phải khớp đúng khoá của một dòng; nếu trùng khoá thì dòng đầu tiên khớp sẽ thắng."
+   "description": "Mỗi dòng là một điều kiện → kết quả. Ví dụ: LOWE → mã keo K-LOWE; CLEAR → mã keo K-CLEAR; hoặc điều kiện tổng quát trên bất kỳ field nào với toán tử bằng, khác, lớn hơn, lớn hơn hoặc bằng, nhỏ hơn, nhỏ hơn hoặc bằng, trong khoảng, chứa, bắt đầu bằng, kết thúc bằng, trống, không trống, thuộc danh sách… hoặc nhiều điều kiện and/or bằng biểu thức an toàn. Dòng đầu tiên khớp thắng. Chỉ hiện cột kết quả đúng Loại kết quả (Số hoặc Mã vật tư); cột còn lại tự đặt trống khi lưu."
   },
   {
    "fieldname": "section_admin",

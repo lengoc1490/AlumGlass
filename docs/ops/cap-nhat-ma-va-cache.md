@@ -5,6 +5,24 @@
 > **Tệp liên quan:** `alumglass/hooks.py`, `alumglass/setup/cache_bust.py`,
 > `alumglass/doctype/overrides/quotation.js`, `alumglass/public/js/quotation_dialog_core.js`
 >
+> **2026-12-21d (dấu build mới):** Pricing Center & dialog Tham số BOM —
+> màu sắc trong bảng Chi tiết vật tư trở lại ô Link tới toàn bộ danh mục màu
+> chuẩn (DocType/query màu do máy chủ khai `color_doctype`/`color_query`, hiện
+> `color_name`, lưu mã màu; ⛔ lọc màu đại diện, ⛔ ô nhập tự do/datalist).
+> Cảnh báo/lỗi chỉ hiện sau khi bấm tính/áp dụng: mọi trạng thái Failed/lỗi
+> đã lưu hoặc tự preview (thiếu dữ liệu, cấu hình bộ phụ kiện, hệ thống/mạng)
+> giữ panel trung tính khi mở dialog; chỉ bấm Preview/Áp dụng mới hiện khung
+> đỏ/cảnh báo. Tải báo giá/nháp vào Pricing Center bỏ ghi chú lỗi tính giá cũ
+> và giữ dòng trung tính tới khi bấm tính. Tối ưu tải/render/tính: API batch
+> `get_pricing_rows_meta` (1 request thay 3×N, gộp trùng cấu hình/tập biến,
+> cache metadata theo request) + `preview_bom_pricing_batch` (tự tính nền/tính
+> lại tất cả gộp 1 request); client cache nhóm biến, gộp `get_quote_defaults`,
+> chống tự tính lặp theo chữ ký tham số, sửa dòng chi tiết ⛔ dựng lại toàn bộ
+> form. Bump `quotation_dialog_core.js?v=1.0.14`, `build_beacon.js?v=0.0.22`;
+> dấu `__build__` / `alumglass_build_expected` = `2026-12-21d`. Sau khi kéo mã:
+> `bench build --app alumglass` + hard reload (không đổi schema DB, không
+> cần migrate thêm cho thay đổi này).
+>
 > **2026-12-21b (dấu build mới):** dialog Tham số BOM & dialog Kết quả tính
 > giá — chỉ cảnh báo thiếu dữ liệu đầu vào (biến bắt buộc chưa nhập, chưa chọn
 > kính thực tế, mã kính sai, thiếu lựa chọn phụ kiện) khi người dùng bấm nút

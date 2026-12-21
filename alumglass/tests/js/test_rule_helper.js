@@ -218,7 +218,7 @@ function makeItems() {
             slug: "kinh_tren", line_name: "Kính trên",
             default_glass_master: "KINH-LOWE-24",
             total_thick_mm: 10, glass_type: "LOWE",
-            width: 1200, height: 2000,
+            width: 1200, height: 2000, qty: 2,
         },
         {
             slug: "nep_tren", line_name: "Nẹp trên",
@@ -246,6 +246,33 @@ function makeVariables() {
     ];
 }
 
+// Metadata field + biến — nguồn duy nhất cho nhãn/đơn vị/alias.
+const FIELD_META = [
+    { fieldname: "total_thick_mm", label: "Độ dày kính", fieldtype: "Float", unit: "mm" },
+    { fieldname: "glass_thick", label: "Độ dày kính", fieldtype: "Float", unit: "mm" },
+    { fieldname: "glass_type", label: "Loại kính", fieldtype: "Data" },
+    { fieldname: "width", label: "Rộng", fieldtype: "Data", unit: "mm" },
+    { fieldname: "height", label: "Cao", fieldtype: "Data", unit: "mm" },
+    { fieldname: "default_glass_master", label: "Kính mặc định",
+      fieldtype: "Link", options: "AL Glass Master" },
+    { fieldname: "custom_finish", label: "Màu hoàn thiện", fieldtype: "Data" },
+];
+const VARIABLE_META = [
+    { name: "total_thick_mm", var_label: "Độ dày kính",
+      source_doctype: "AL Glass Master", source_field: "total_thick_mm" },
+    { name: "glass_thick", var_label: "Độ dày kính (tên cũ)",
+      source_doctype: "AL Glass Master", source_field: "total_thick_mm" },
+    { name: "glass_type", var_label: "Loại kính",
+      source_doctype: "AL Glass Master", source_field: "glass_type" },
+    { name: "max_area_m2", var_label: "Diện tích tối đa",
+      source_doctype: "AL Glass Master", source_field: "max_area_m2" },
+    { name: "width", var_label: "Chiều rộng" },
+    { name: "custom_finish", var_label: "Màu hoàn thiện",
+      source_doctype: "AL Bom Item", source_field: "custom_finish" },
+    { name: "H_mm", var_label: "Chiều cao" },
+    { name: "n_panel", var_label: "Số cánh" },
+];
+
 function byValue(options, value) {
     return options.filter((o) => o.value === value)[0] || null;
 }
@@ -253,6 +280,7 @@ function byValue(options, value) {
 function testOptions(api) {
     const options = api.buildInputOptions({
         items: makeItems(), variables: makeVariables(),
+        variable_meta: VARIABLE_META, field_meta: FIELD_META,
     });
 
     // ── Dòng kính: có độ dày + loại kính ──
@@ -282,9 +310,9 @@ function testOptions(api) {
     eq(nepWidth.sample_value, null, "công thức chữ ⇒ không làm mẫu thử");
     eq(nepWidth.label, "Nẹp trên — Rộng (mm)");
 
-    // ── Nhận dòng kính theo tên không dấu + alias glass_thick ──
+    // ── Dòng tuỳ ý + alias glass_thick suy từ metadata (source_field) ──
     const unaccented = byValue(options, "items.kinh_canh.total_thick_mm");
-    assert(unaccented, "tên 'Kinh canh' (không dấu) phải nhận là dòng kính");
+    assert(unaccented, "alias glass_thick → total_thick_mm theo metadata");
     eq(unaccented.sample_value, 8, "đọc alias glass_thick");
 
     // ── Biến chứng từ: nhãn + tên biến, không trùng ──
@@ -335,11 +363,13 @@ function testOptions(api) {
     const defaultOptions = api.buildInputOptions({ items: makeItems(), variables: [] });
     assert(byValue(defaultOptions, "items.kinh_tren.width"), "mặc định vẫn mời Rộng");
 
-    // qty tự tham chiếu ⇒ TUYỆT ĐỐI không mời kể cả khi caller xin.
+    // Đường chèn công thức số lượng: `qty` là ô đang sửa ⇒ không mời để
+    // tránh tự tham chiếu chính nó (chỉ đường công thức, xem test rule bên dưới).
     const withQty = api.buildInputOptions({
         items: makeItems(), variables: [], item_fields: ["width", "qty"],
     });
-    assert(withQty.every((o) => !/\.qty$/.test(o.value)), "⛔ được mời qty");
+    assert(withQty.every((o) => !/\.qty$/.test(o.value)),
+        "hộp chèn công thức qty ⛔ được mời qty tự tham chiếu");
 }
 
 check("buildInputOptions — dòng kính vs không kính, biến, nhãn, không trùng", () => {
@@ -410,44 +440,47 @@ check("ĐỐI CHỨNG ÂM — item_fields (để width/height lọt vào bảng 
 // 4b. buildRuleInputOptions — nguồn dữ liệu cho `rule_input_expr`
 // ═══════════════════════════════════════════════════════════════════════════
 function testRuleInputOptions(api) {
-    const items = makeItems();
-    const options = api.buildRuleInputOptions(items);
+    const items = makeItems().concat([
+        { slug: "custom_row", line_name: "Dòng tuỳ chỉnh",
+          custom_finish: "GOLD", total_thick_mm: 12 },
+    ]);
+    const options = api.buildRuleInputOptions(items, {
+        variable_meta: VARIABLE_META, field_meta: FIELD_META,
+        item_fields: ["total_thick_mm", "glass_type", "width", "custom_finish", "qty"],
+    });
     const values = options.map((o) => o.value);
 
-    // CHỈ dòng kính × {độ dày kính, loại kính} — đúng thứ tự khai.
-    eq(values, [
-        "items.kinh_tren.total_thick_mm",
-        "items.kinh_tren.glass_type",
-        "items.kinh_canh.total_thick_mm",
-        "items.kinh_canh.glass_type",
-    ], "danh sách nguồn dữ liệu");
+    // MỌI dòng × MỌI cột theo metadata — kể cả dòng nẹp/nhôm/field tuỳ chỉnh.
+    assert(values.indexOf("items.kinh_tren.total_thick_mm") !== -1, values);
+    assert(values.indexOf("items.kinh_tren.glass_type") !== -1, values);
+    assert(values.indexOf("items.nep_tren.width") !== -1,
+        "dòng nẹp vẫn mời được cột Rộng");
+    assert(values.indexOf("items.canh_doc.width") !== -1, values);
+    assert(values.indexOf("items.custom_row.custom_finish") !== -1,
+        "field tuỳ chỉnh phải được mời: " + JSON.stringify(values));
+    // `qty` phải được mời ở đường rule/lookup — chỉ ô công thức qty mới
+    // tự tham chiếu chính nó (xem buildInputOptions).
+    assert(values.indexOf("items.kinh_tren.qty") !== -1,
+        "rule tra theo qty của dòng phải đọc được: " + JSON.stringify(values));
 
-    // ĐÂY là lỗi nghiệp vụ phải chặn: engine KHÔNG đọc width/height/qty cho
-    // rule_input_expr ⇒ chọn "Rộng" ra 0 âm thầm, dòng không có mã.
-    assert(values.every((v) => !/\.(width|height|qty)$/.test(v)),
-        "⛔ được mời Rộng/Cao/Số lượng cho rule_input_expr");
-
-    // Dòng nẹp / nhôm / không phải kính ⇒ không sinh option nào.
-    assert(values.every((v) => v.indexOf("items.nep_tren.") !== 0),
-        "dòng nẹp ⛔ được sinh nguồn dữ liệu");
-    assert(values.every((v) => v.indexOf("items.canh_doc.") !== 0),
-        "dòng nhôm ⛔ được sinh nguồn dữ liệu");
-
-    // Nhãn + mẫu (dòng Kính trên có total_thick_mm = 10; dòng Kinh canh dùng alias).
-    eq(options[0].label, "Kính trên — Độ dày kính (mm)");
-    eq(options[0].group, "Dòng trong BOM");
-    eq(options[0].sample_value, 10);
-    eq(options[1].label, "Kính trên — Loại kính");
-    eq(options[1].sample_value, "LOWE");
-    eq(options[2].sample_value, 8, "đọc alias glass_thick");
-    eq(options[3].sample_value, null);
+    const thick = byValue(options, "items.kinh_tren.total_thick_mm");
+    eq(thick.label, "Kính trên — Độ dày kính (mm)");
+    eq(thick.group, "Dòng trong BOM");
+    eq(thick.sample_value, 10);
+    const type = byValue(options, "items.kinh_tren.glass_type");
+    eq(type.label, "Kính trên — Loại kính");
+    eq(type.sample_value, "LOWE");
+    // Alias glass_thick trên dòng kinh_canh suy từ metadata.
+    assert(byValue(options, "items.kinh_canh.total_thick_mm"),
+        "alias glass_thick → total_thick_mm");
+    const custom = byValue(options, "items.custom_row.custom_finish");
+    eq(custom.label, "Dòng tuỳ chỉnh — Màu hoàn thiện");
+    eq(custom.sample_value, "GOLD");
 
     eq(values.length, new Set(values).size, "danh sách nguồn dữ liệu bị trùng");
     eq(api.buildRuleInputOptions([]), []);
     eq(api.buildRuleInputOptions(null), []);
     eq(api.buildRuleInputOptions(undefined), []);
-    eq(api.buildRuleInputOptions(items.filter((r) => !api.isGlassRow(r))), [],
-        "bộ chỉ có dòng không phải kính ⇒ danh sách rỗng");
 
     options.forEach((o) => {
         assert("value" in o && "label" in o && "group" in o && "sample_value" in o,
@@ -455,68 +488,86 @@ function testRuleInputOptions(api) {
     });
 }
 
-check("buildRuleInputOptions — chỉ dòng kính × độ dày/loại kính", () => {
+check("buildRuleInputOptions — mọi dòng × mọi field theo metadata + field tuỳ chỉnh", () => {
     testRuleInputOptions(helper);
 });
 
-check("ĐỐI CHỨNG ÂM — buildRuleInputOptions (để Rộng/Cao lọt)", () => {
-    // Bản hỏng = hành vi CŨ: dùng chung buildInputOptions ⇒ mời cả Rộng/Cao.
+check("ĐỐI CHỨNG ÂM — buildRuleInputOptions (chỉ mời dòng kính × 2 cột kính)", () => {
+    // Bản hỏng: danh sách cứng dòng kính / 2 cột kính ⇒ mất dòng nẹp + field tuỳ chỉnh.
     const broken = {
         buildRuleInputOptions(items) {
             return helper.buildInputOptions({ items: items, variables: [] })
-                .filter((o) => String(o.value).indexOf("items.") === 0);
+                .filter((o) => String(o.value).indexOf("items.") === 0)
+                .filter((o) => /\.(total_thick_mm|glass_type)$/.test(o.value));
         },
-        isGlassRow: helper.isGlassRow,
+        buildInputOptions: helper.buildInputOptions,
     };
-    mustFail(() => testRuleInputOptions(broken), "mời Rộng/Cao cho rule_input_expr");
+    mustFail(() => testRuleInputOptions(broken), "bỏ dòng nẹp/field tuỳ chỉnh");
 });
 
-check("validateRuleInput — chặn cột ngoài allowlist / dòng không phải kính", () => {
+check("validateRuleInput — mọi field có trên dòng / theo metadata nguồn", () => {
     const items = makeItems();
-    assert(helper.validateRuleInput("items.kinh_tren.total_thick_mm", items).ok);
-    assert(helper.validateRuleInput("items.kinh_tren.glass_thick", items).ok, "alias cũ vẫn nhận");
-    assert(helper.validateRuleInput("items.kinh_tren.glass_type", items).ok);
+    const opts = { variables: VARIABLE_META, field_meta: FIELD_META };
+    assert(helper.validateRuleInput("items.kinh_tren.total_thick_mm", items, opts).ok);
+    assert(helper.validateRuleInput("items.kinh_tren.glass_thick", items, opts).ok,
+        "alias cũ vẫn nhận qua metadata");
+    assert(helper.validateRuleInput("items.kinh_tren.glass_type", items, opts).ok);
+    assert(helper.validateRuleInput("items.kinh_tren.width", items, opts).ok,
+        "Rộng là field của dòng ⇒ đọc được");
+    assert(helper.validateRuleInput("items.kinh_tren.qty", items, opts).ok,
+        "qty là field của dòng ⇒ rule/lookup đọc được");
+    assert(helper.isRuleInputReadable("items.kinh_tren.qty", items, opts),
+        "điều kiện/tra theo qty ⛔ bị chặn oan");
+    assert(helper.validateRuleInput("items.nep_tren.width", items, opts).ok);
+    assert(helper.validateRuleInput("items.canh_doc.custom_missing", items, {
+        variables: VARIABLE_META, field_meta: [{ fieldname: "custom_missing", label: "Tuỳ ý" }],
+    }).ok, "field khai trong metadata vẫn nhận");
 
-    const width = helper.validateRuleInput("items.kinh_tren.width", items);
-    assert(!width.ok, "Rộng phải bị chặn");
-    assert(width.message && width.message.length > 0, "chặn phải kèm câu giải thích");
-
-    assert(!helper.validateRuleInput("items.nep_tren.total_thick_mm", items).ok,
-        "dòng nẹp không đọc được");
-    const gone = helper.validateRuleInput("items.khong_co.width", items);
+    assert(!helper.validateRuleInput("items.nep_tren.total_thick_mm", items, opts).ok,
+        "dòng nẹp không có nguồn kính ⇒ chặn");
+    const gone = helper.validateRuleInput("items.khong_co.width", items, opts);
     assert(!gone.ok && gone.message.indexOf("khong_co") < 0,
         "câu lỗi ⛔ được nêu slug kỹ thuật");
-    assert(!helper.validateRuleInput("H_mm", items).ok);
-    assert(!helper.validateRuleInput("items[0].glass_thick", items).ok);
-    assert(!helper.validateRuleInput("", items).ok);
+    assert(!helper.validateRuleInput("H_mm", items, opts).ok);
+    assert(!helper.validateRuleInput("items[0].glass_thick", items, opts).ok);
+    assert(!helper.validateRuleInput("", items, opts).ok);
 
-    assert(helper.isRuleInputReadable("items.kinh_tren.total_thick_mm", items));
-    assert(helper.isRuleInputReadable("items.kinh_tren.max_area_m2", items),
-        "max_area_m2 engine vẫn đọc (dữ liệu cũ)");
-    assert(!helper.isRuleInputReadable("items.kinh_tren.width", items));
-    assert(!helper.isRuleInputReadable("items.canh_doc.total_thick_mm", items),
-        "dòng nhôm không đọc được");
+    assert(helper.isRuleInputReadable("items.kinh_tren.total_thick_mm", items, opts));
+    assert(helper.isRuleInputReadable("items.kinh_tren.max_area_m2", items, opts),
+        "max_area_m2 theo metadata nguồn đọc được");
+    assert(helper.isRuleInputReadable("items.kinh_tren.width", items, opts));
+    assert(!helper.isRuleInputReadable("items.canh_doc.total_thick_mm", items, opts),
+        "dòng nhôm không có nguồn kính ⇒ không đọc được");
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 4c. findEquivalentOption — alias `glass_thick` ↔ `total_thick_mm`
 // ═══════════════════════════════════════════════════════════════════════════
 function testAliasOption(api) {
-    const options = helper.buildRuleInputOptions(makeItems());
-    const exact = api.findEquivalentOption(options, "items.kinh_tren.total_thick_mm");
+    const options = helper.buildRuleInputOptions(makeItems(), {
+        variable_meta: VARIABLE_META,
+        field_meta: FIELD_META,
+        item_fields: ["total_thick_mm", "width"],
+    });
+    const exact = api.findEquivalentOption(options, "items.kinh_tren.total_thick_mm",
+        VARIABLE_META);
     assert(exact, "tên chuẩn phải khớp");
     eq(exact.value, "items.kinh_tren.total_thick_mm");
 
-    const alias = api.findEquivalentOption(options, "items.kinh_tren.glass_thick");
+    const alias = api.findEquivalentOption(options, "items.kinh_tren.glass_thick",
+        VARIABLE_META);
     assert(alias, "quy tắc cũ dùng glass_thick phải khớp option tên chuẩn");
     eq(alias.value, "items.kinh_tren.total_thick_mm",
         "alias phải trỏ về option đang có trong danh sách");
 
-    eq(api.findEquivalentOption(options, "items.kinh_tren.width"), null,
-        "Rộng ⛔ được coi là khớp");
-    eq(api.findEquivalentOption(options, "H_mm"), null, "biến không phải alias");
-    eq(api.findEquivalentOption(options, ""), null);
-    eq(api.findEquivalentOption(null, "items.kinh_tren.glass_thick"), null);
+    eq(api.findEquivalentOption(options, "items.kinh_tren.khong_co", VARIABLE_META),
+        null, "field lạ không khớp");
+    eq(api.findEquivalentOption(options, "H_mm", VARIABLE_META), null,
+        "biến không phải alias");
+    eq(api.findEquivalentOption(options, "", VARIABLE_META), null);
+    eq(api.findEquivalentOption(null, "items.kinh_tren.glass_thick", VARIABLE_META), null);
+    // Không có metadata ⇒ không đoán alias cứng.
+    eq(api.findEquivalentOption(options, "items.kinh_tren.glass_thick", null), null);
 }
 
 check("findEquivalentOption — glass_thick là alias của total_thick_mm", () => {
@@ -776,15 +827,16 @@ check("ĐỐI CHỨNG ÂM — buildSnippet single_arg (quên cờ ⇒ GLOBAL kh�
 function testRuleRowOptions(api) {
     const items = makeItems();
 
-    // Biến kính ⇒ chỉ dòng kính, nhãn "dòng — nhãn biến (đơn vị)".
-    const options = api.buildRuleRowOptions(ROW_RULE, items);
+    // Biến kính (alias theo metadata) ⇒ dòng THẬT SỰ có dữ liệu.
+    const rowOpts = { variables: VARIABLE_META };
+    const options = api.buildRuleRowOptions(ROW_RULE, items, rowOpts);
     eq(options.map((o) => o.slug), ["kinh_tren", "kinh_canh"],
-        "chỉ dòng kính (⛔ mời dòng nẹp/nhôm)");
+        "dòng nào có giá trị biến mới mời");
     eq(options[0].label, "Kính trên — Độ dày kính (mm)");
     eq(options[0].value, "items.kinh_tren.total_thick_mm");
     eq(options[0].line_name, "Kính trên");
     eq(options[0].sample_value, 10);
-    eq(options[1].sample_value, 8, "đọc alias glass_thick của dòng kính");
+    eq(options[1].sample_value, 8, "đọc alias glass_thick theo metadata");
     eq(options[0].group, "Dòng trong BOM");
 
     // Biến KHÁC (không phải dữ liệu kính): chỉ dòng THẬT SỰ có giá trị.
@@ -792,18 +844,18 @@ function testRuleRowOptions(api) {
         rule_code: "R-W", input_variable: "width", input_scope: "ROW",
         input_label: "Rộng", input_unit: "mm", result_type: "NUMBER",
     };
-    const widths = api.buildRuleRowOptions(widthRule, items);
+    const widths = api.buildRuleRowOptions(widthRule, items, rowOpts);
     eq(widths.map((o) => o.slug), ["kinh_tren", "nep_tren", "canh_doc"],
         "bỏ dòng không có số Rộng (kinh_canh)");
     eq(widths[0].label, "Kính trên — Rộng (mm)");
     eq(widths[1].sample_value, "W_mm / n_panel", "ô đang giữ công thức ⇒ giữ nguyên chữ");
 
-    // Biến loại kính: dòng kính thiếu loại vẫn mời (engine đọc từ kính mặc định).
+    // Biến loại kính: chỉ dòng có giá trị theo dữ liệu (alias metadata).
     const typeRule = Object.assign({}, ROW_RULE, {
         input_variable: "glass_type", input_label: "Loại kính", input_unit: "",
     });
-    eq(api.buildRuleRowOptions(typeRule, items).map((o) => o.slug),
-        ["kinh_tren", "kinh_canh"]);
+    eq(api.buildRuleRowOptions(typeRule, items, rowOpts).map((o) => o.slug),
+        ["kinh_tren"]);
 
     // Chưa khai biến ⇒ không có "dòng nguồn".
     eq(api.buildRuleRowOptions(LEGACY_RULE, items), []);
@@ -818,13 +870,14 @@ function testRuleRowOptions(api) {
     eq(api.ruleRowOptionExpr("a b", "x"), "", "slug không dựng được biểu thức");
     eq(api.ruleRowOptionExpr("kinh", ""), "");
 
-    // rowVariableValue / rowSupportsVariable
-    eq(api.rowVariableValue(items[0], "glass_thick"), 10, "alias độ dày");
-    eq(api.rowVariableValue(items[3], "total_thick_mm"), null);
-    assert(api.rowSupportsVariable(items[0], "total_thick_mm"));
-    assert(!api.rowSupportsVariable(items[1], "total_thick_mm"),
+    // rowVariableValue / rowSupportsVariable — alias theo metadata
+    eq(api.rowVariableValue(items[0], "glass_thick", rowOpts), 10,
+        "alias độ dày theo metadata");
+    eq(api.rowVariableValue(items[3], "total_thick_mm", rowOpts), null);
+    assert(api.rowSupportsVariable(items[0], "total_thick_mm", rowOpts));
+    assert(!api.rowSupportsVariable(items[1], "total_thick_mm", rowOpts),
         "dòng nẹp ⛔ cung cấp được độ dày kính");
-    assert(api.rowSupportsVariable(items[1], "width"));
+    assert(api.rowSupportsVariable(items[1], "width", rowOpts));
 
     // findRuleRowOption
     eq(api.findRuleRowOption(options, "kinh_canh").slug, "kinh_canh");
@@ -834,7 +887,8 @@ function testRuleRowOptions(api) {
     // buildRuleInsertOptions phân nhánh theo quy tắc
     const vars = makeVariables();
     const rowInsert = api.buildRuleInsertOptions({
-        rule: ROW_RULE, items: items, variables: vars, item_fields: ["width", "height"],
+        rule: ROW_RULE, items: items, variables: vars,
+        input_variables: VARIABLE_META, item_fields: ["width", "height"],
     });
     eq(rowInsert.map((o) => o.value),
         ["items.kinh_tren.total_thick_mm", "items.kinh_canh.total_thick_mm"],
@@ -844,7 +898,9 @@ function testRuleRowOptions(api) {
     }), [], "GLOBAL: ⛔ mời dữ liệu");
 
     const legacyInsert = api.buildRuleInsertOptions({
-        rule: LEGACY_RULE, items: items, variables: vars, item_fields: ["width", "height"],
+        rule: LEGACY_RULE, items: items, variables: vars,
+        input_variables: VARIABLE_META, item_fields: ["width", "height"],
+        field_meta: FIELD_META,
     });
     assert(byValue(legacyInsert, "H_mm"), "legacy vẫn mời biến chứng từ");
     assert(byValue(legacyInsert, "items.kinh_tren.width"), "legacy vẫn mời Rộng");
@@ -949,6 +1005,216 @@ check("ĐỐI CHỨNG ÂM — ruleInputResolvableNames (bỏ qua cờ resolvable
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
+// 4e. Alias tên cũ `glass_thick` — chỉ đọc tương thích, ⛔ mời như biến riêng
+// ═══════════════════════════════════════════════════════════════════════════
+function testLegacyVariableAlias(api) {
+    // Alias suy từ metadata `source_doctype`/`source_field` — không bảng cứng.
+    eq(api.canonicalVariableName("glass_thick", VARIABLE_META), "total_thick_mm",
+        "alias tên cũ quy về field chuẩn theo metadata");
+    eq(api.canonicalVariableName("  glass_thick  ", VARIABLE_META), "total_thick_mm");
+    eq(api.canonicalVariableName("total_thick_mm", VARIABLE_META), "total_thick_mm",
+        "tên chuẩn giữ nguyên");
+    eq(api.canonicalVariableName("glass_thick"), "glass_thick",
+        "không metadata ⇒ không đoán alias cứng");
+    eq(api.canonicalVariableName(""), "");
+    eq(api.canonicalVariableName(null), "");
+    assert(api.isLegacyVariableAlias("glass_thick", VARIABLE_META),
+        "phải nhận là alias theo metadata");
+    assert(!api.isLegacyVariableAlias("total_thick_mm", VARIABLE_META),
+        "tên chuẩn ⛔ là alias");
+    assert(!api.isLegacyVariableAlias("glass_thick"), "không metadata ⇒ false");
+    assert(!api.isLegacyVariableAlias(""), "rỗng ⛔ là alias");
+
+    const vars = [
+        { name: "glass_thick", label: "Độ dày kính (tên cũ)", resolvable: 1,
+          source_doctype: "AL Glass Master", source_field: "total_thick_mm" },
+        { name: "total_thick_mm", label: "Độ dày kính", resolvable: 1,
+          source_doctype: "AL Glass Master", source_field: "total_thick_mm" },
+        { name: " total_thick_mm ", label: "Trùng", resolvable: 1 },
+        { name: "glass_type", label: "Loại kính", resolvable: true },
+        { name: "", label: "Không tên", resolvable: 1 },
+    ];
+    eq(api.filterInputVariableEntries(vars).map((v) => v.name),
+        ["total_thick_mm", "glass_type"], "lọc alias theo metadata + bỏ trùng/rỗng");
+    eq(api.filterInputVariableEntries(null), []);
+
+    eq(api.ruleInputResolvableNames(vars), ["total_thick_mm", "glass_type"],
+        "danh sách biến mời chọn ⛔ có glass_thick");
+    assert(api.isRuleInputResolvable(vars, "glass_thick"),
+        "dữ liệu cũ dùng alias vẫn hợp lệ nhờ metadata");
+    assert(api.isRuleInputResolvable(vars, "total_thick_mm"));
+    // Chỉ có alias trong thư viện ⇒ vẫn mời được (mọi biến thư viện), ⛔ mất.
+    const aliasOnly = [{ name: "glass_thick", resolvable: 1,
+        source_doctype: "AL Glass Master", source_field: "total_thick_mm" }];
+    eq(api.ruleInputResolvableNames(aliasOnly), ["glass_thick"],
+        "chỉ có alias ⇒ vẫn mời biến đó");
+    assert(api.isRuleInputResolvable(aliasOnly, "glass_thick"));
+
+    // buildInputOptions / buildVariableOptions không mời trùng alias.
+    const options = api.buildInputOptions({ items: [], variables: vars });
+    const optionValues = options.map((o) => o.value);
+    assert(optionValues.indexOf("glass_thick") === -1,
+        "option biến còn mời glass_thick: " + JSON.stringify(optionValues));
+    assert(optionValues.indexOf("total_thick_mm") !== -1,
+        "phải mời total_thick_mm");
+
+    // Nhãn TRÙNG tên chuẩn của alias cũng phải làm sạch (⛔ lọt mã kỹ thuật).
+    eq(api.ruleInputLabel({ input_variable: "glass_thick", input_label: "glass_thick" },
+        VARIABLE_META), "dữ liệu quy tắc đọc", "nhãn trùng alias phải làm sạch");
+    eq(api.ruleInputLabel({ input_variable: "glass_thick", input_label: "total_thick_mm" },
+        VARIABLE_META), "dữ liệu quy tắc đọc",
+        "nhãn trùng tên chuẩn của alias phải làm sạch");
+    eq(api.ruleInputLabel({
+        input_variable: "total_thick_mm", input_label: "Độ dày kính", input_unit: "mm",
+    }, VARIABLE_META), "Độ dày kính (mm)", "nhãn thật giữ nguyên");
+}
+
+check("alias tên cũ glass_thick — quy tên chuẩn, lọc khỏi option/nhãn", () => {
+    testLegacyVariableAlias(helper);
+});
+
+check("ĐỐI CHỨNG ÂM — alias glass_thick vẫn bị mời như biến riêng", () => {
+    // Bản hỏng: danh mục biến không lọc alias ⇒ form mời 2 biến cùng nghĩa.
+    const broken = {
+        canonicalVariableName(name) { return String(name || "").trim(); },
+        isLegacyVariableAlias() { return false; },
+        filterInputVariableEntries(variables) { return variables || []; },
+        ruleInputResolvableNames(variables) {
+            return (variables || []).filter((v) => v && v.name).map((v) => v.name);
+        },
+        isRuleInputResolvable() { return true; },
+        buildInputOptions(input) {
+            return (input.variables || []).map((v) => ({ value: v.name }));
+        },
+        ruleInputLabel() { return "Độ dày kính"; },
+    };
+    mustFail(() => testLegacyVariableAlias(broken), "mời glass_thick riêng");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 4f. Câu tham chiếu tường minh: nguồn biến · dòng BOM · kết quả
+// ═══════════════════════════════════════════════════════════════════════════
+const ROW_RULE_META = {
+    name: "RULE-NEP-10",
+    rule_code: "RULE-NEP-10",
+    rule_name: "Nẹp kính theo độ dày",
+    input_variable: "total_thick_mm",
+    input_scope: "ROW",
+    input_label: "Độ dày kính",
+    input_unit: "mm",
+    result_type: "ITEM",
+};
+const VAR_META = {
+    name: "total_thick_mm",
+    var_label: "Độ dày kính",
+    source_doctype: "AL Glass Master",
+    source_field: "total_thick_mm",
+};
+
+function testDetailedReference(api) {
+    eq(api.ruleSummaryDetailed(ROW_RULE_META),
+        "Tra theo: Độ dày kính (mm) — đọc từ dòng BOM chọn ở AL Bom Item; Kết quả: Mã vật tư",
+        "tóm tắt quy tắc ROW: nói rõ dòng BOM + kết quả");
+    eq(api.ruleSummaryDetailed(ROW_RULE_META, {
+        source_text: api.variableSourceText(VAR_META),
+    }),
+        "Tra theo: Độ dày kính (mm) — đọc từ dòng BOM chọn ở AL Bom Item"
+        + " (nguồn: AL Glass Master → total_thick_mm); Kết quả: Mã vật tư",
+        "có nguồn biến thì ghép trong ngoặc");
+    eq(api.ruleSummaryDetailed({
+        input_scope: "GLOBAL", input_variable: "n_panel",
+        input_label: "Số cánh", result_type: "NUMBER",
+    }), "Tra theo: Số cánh — đọc từ thông số của lượt tính; Kết quả: Số",
+        "quy tắc GLOBAL: nói rõ thông số lượt tính");
+    eq(api.ruleSummaryDetailed(null), "");
+    eq(api.ruleInputOwnerText({ input_scope: "ROW" }),
+        "đọc từ dòng BOM chọn ở AL Bom Item");
+    eq(api.ruleInputOwnerText({ input_scope: "GLOBAL" }),
+        "đọc từ thông số của lượt tính");
+
+    eq(api.variableSourceText(VAR_META), "AL Glass Master → total_thick_mm");
+    eq(api.variableSourceText({ source_doctype: "AL Glass Master" }), "AL Glass Master");
+    eq(api.variableSourceText({ source_field: "total_thick_mm" }), "total_thick_mm");
+    eq(api.variableSourceText({}), "");
+    eq(api.variableSourceText(null), "");
+
+    eq(api.variableInfoText(ROW_RULE_META, VAR_META),
+        "Biến: total_thick_mm · Nguồn: AL Glass Master",
+        "không lặp nhãn trùng tên biến / field trùng tên biến");
+    eq(api.variableInfoText({
+        input_variable: "glass_thick", input_label: "Độ dày kính",
+    }, VAR_META, VARIABLE_META),
+        "Biến: glass_thick (tên cũ → total_thick_mm) · Nguồn: AL Glass Master",
+        "alias tên cũ phải nêu tên chuẩn, nguồn bỏ field trùng tên chuẩn");
+    eq(api.variableInfoText({ input_variable: "total_thick_mm" }, null),
+        "Biến: total_thick_mm", "chưa có metadata nguồn vẫn nêu biến");
+    eq(api.variableInfoText({}, VAR_META), "", "chưa chọn biến ⇒ rỗng");
+
+    eq(api.legacyInputAliasNotice({ input_variable: "glass_thick" }, VARIABLE_META),
+        'Biến "glass_thick" là tên cũ — nên đổi sang "total_thick_mm" '
+        + "(trùng field nguồn).");
+    eq(api.legacyInputAliasNotice({ input_variable: "total_thick_mm" }, VARIABLE_META), "");
+    eq(api.legacyInputAliasNotice({ input_variable: "glass_thick" }), "",
+        "không metadata ⇒ không đoán alias cứng");
+
+    const rowHtml = api.ruleReferenceHtml(ROW_RULE_META, {
+        line_name: "Kính trên <1>",
+        variable_meta: VAR_META,
+    });
+    assert(rowHtml.indexOf("Quy tắc: <b>Nẹp kính theo độ dày</b>") !== -1, rowHtml);
+    assert(rowHtml.indexOf("Tra theo: <b>Độ dày kính (mm)</b>") !== -1, rowHtml);
+    assert(rowHtml.indexOf("Biến: <code>total_thick_mm</code>") !== -1, rowHtml);
+    assert(rowHtml.indexOf("Nguồn: <b>AL Glass Master → total_thick_mm</b>") !== -1, rowHtml);
+    assert(rowHtml.indexOf("Lấy từ dòng: <b>Kính trên &lt;1&gt;</b>") !== -1,
+        "tên dòng phải escape HTML: " + rowHtml);
+    assert(rowHtml.indexOf("Kết quả: <b>Mã vật tư</b>") !== -1, rowHtml);
+    assert(rowHtml.indexOf("rule_input_expr") === -1 && rowHtml.indexOf("glass_thick") === -1,
+        "⛔ nhắc biểu thức/tên cũ: " + rowHtml);
+
+    const globalHtml = api.ruleReferenceHtml({
+        rule_code: "RULE-BAN-LE",
+        input_variable: "n_panel",
+        input_scope: "GLOBAL",
+        input_label: "Số cánh",
+        result_type: "NUMBER",
+    }, { line_name: "Kính trên" });
+    assert(globalHtml.indexOf("Tra theo: <b>Số cánh</b>") !== -1, globalHtml);
+    assert(globalHtml.indexOf("Lấy từ: thông số của lượt tính") !== -1, globalHtml);
+    assert(globalHtml.indexOf("Lấy từ dòng") === -1,
+        "quy tắc GLOBAL ⛔ hiện dòng nguồn: " + globalHtml);
+    assert(globalHtml.indexOf("Kết quả: <b>Số</b>") !== -1, globalHtml);
+
+    const aliasHtml = api.ruleReferenceHtml(
+        Object.assign({}, ROW_RULE_META, {
+            input_variable: "glass_thick", input_label: "Độ dày kính",
+        }), { variable_meta: VAR_META, variables: VARIABLE_META });
+    assert(aliasHtml.indexOf("Biến: <code>glass_thick → total_thick_mm</code>") !== -1,
+        "dữ liệu cũ dùng alias vẫn chỉ đúng tên chuẩn: " + aliasHtml);
+    eq(api.ruleReferenceHtml(null, { line_name: "Kính trên" }), "");
+}
+
+check("câu tham chiếu tường minh — tóm tắt, nguồn biến, dòng BOM, kết quả", () => {
+    testDetailedReference(helper);
+});
+
+check("ĐỐI CHỨNG ÂM — câu tham chiếu thiếu nguồn/dòng/kết quả", () => {
+    // Bản hỏng: chỉ in "tra theo X → Y", ⛔ nêu nguồn, dòng BOM, kết quả.
+    const broken = {
+        ruleSummaryDetailed(rule) {
+            return rule ? "Tra theo: " + rule.input_label + " → " + rule.result_type : "";
+        },
+        ruleInputOwnerText() { return "đọc từ dữ liệu"; },
+        variableSourceText() { return ""; },
+        variableInfoText(rule) { return "Biến: " + (rule.input_variable || ""); },
+        legacyInputAliasNotice() { return ""; },
+        ruleReferenceHtml(rule) {
+            return rule ? "Tra theo: " + rule.input_label : "";
+        },
+    };
+    mustFail(() => testDetailedReference(broken), "thiếu nguồn/dòng/kết quả");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
 // 4d-bis. ruleFormRoute — URL thuần cho "Xem quy tắc" (⛔ chuỗi <a>)
 // ═══════════════════════════════════════════════════════════════════════════
 function testRuleFormRoute(api) {
@@ -1040,14 +1306,19 @@ check("resolveItemValue — alias độ dày, dòng không tồn tại, expr sai
     eq(helper.parseItemExpr("H_mm"), null);
     eq(helper.parseItemExpr(""), null);
 
-    const alias = helper.resolveItemValue(items, "items.kinh_tren.glass_thick");
-    assert(alias, "alias glass_thick phải resolve được");
+    const alias = helper.resolveItemValue(items, "items.kinh_tren.glass_thick",
+        { variable_meta: VARIABLE_META });
+    assert(alias, "alias glass_thick phải resolve được theo metadata");
     eq(alias.value, 10);
     eq(alias.field, "total_thick_mm");
 
+    eq(helper.resolveItemValue(items, "items.kinh_tren.glass_thick"), null,
+        "không metadata ⇒ không đoán alias cứng");
     eq(helper.resolveItemValue(items, "items.kinh_tren.total_thick_mm").value, 10);
     eq(helper.resolveItemValue(items, "items.kinh_canh.glass_thick").value, 8);
     eq(helper.resolveItemValue(items, "items.canh_doc.width").value, 100);
+    eq(helper.resolveItemValue(items, "items.canh_doc.custom_finish",
+        { variable_meta: VARIABLE_META }), null, "field chưa có giá trị");
 
     eq(helper.resolveItemValue(items, "items.khong_co.width"), null);
     // 0 vẫn là giá trị THẬT (engine đọc đúng số đó) ⇒ ⛔ coi như "chưa có";
@@ -1160,6 +1431,7 @@ check("Xuất API — đủ hàm cho AL Bom Item / AL Accessory Item / AL Rule",
 
 // ── 8a. describeFormula — câu thường trực cho ô công thức phụ kiện ────────
 function testDescribeFormula(api) {
+    const metaOpts = { variables: VARIABLE_META, field_meta: FIELD_META };
     eq(api.describeFormula("").text, "Chưa đặt công thức số lượng.");
     eq(api.describeFormula(null).text, "Chưa đặt công thức số lượng.");
 
@@ -1170,23 +1442,27 @@ function testDescribeFormula(api) {
         "giữ nguyên số người dùng gõ");
 
     const lookup = api.describeFormula(
-        "lookup_rule('RULE-BANLE-QTY', H_mm) * n_panel");
+        "lookup_rule('RULE-BANLE-QTY', H_mm) * n_panel", metaOpts);
     eq(lookup.text, "Số lượng = kết quả tra quy tắc theo chiều cao × số cánh");
     eq([lookup.rule_code, lookup.linkable], ["RULE-BANLE-QTY", true],
         "mã quy tắc CHỈ dùng cho nút Xem quy tắc");
 
     const itemVar = api.describeFormula(
-        "lookup_rule('RULE-NEP', items.kinh_tren.total_thick_mm)");
+        "lookup_rule('RULE-NEP', items.kinh_tren.total_thick_mm)", metaOpts);
     eq(itemVar.text, "Số lượng = kết quả tra quy tắc theo độ dày kính");
     eq(itemVar.rule_code, "RULE-NEP");
 
-    const single = api.describeFormula("lookup_rule('RULE-X')");
+    const single = api.describeFormula("lookup_rule('RULE-X')", metaOpts);
     eq(single.text, "Số lượng = kết quả tra quy tắc");
     eq([single.rule_code, single.linkable], ["RULE-X", true]);
 
+    // Không metadata ⇒ không đoán nhãn field cứng.
+    eq(api.describeFormula("lookup_rule('RULE-NEP', items.kinh_tren.total_thick_mm)")
+        .text, "Số lượng = kết quả tra quy tắc");
+
     // Công thức lạ ⇒ câu trung tính, ⛔ đoán số, ⛔ mã.
     ["H_mm * 2", "lookup_rule('A', H_mm) + 1", "W_mm / n_panel"].forEach((raw) => {
-        const info = api.describeFormula(raw);
+        const info = api.describeFormula(raw, metaOpts);
         eq(info.text, "Công thức tự nhập", "công thức lạ: " + raw);
         eq(info.linkable, false, "⛔ nút Xem quy tắc khi chưa đọc được mã");
     });
@@ -1199,7 +1475,7 @@ function testDescribeFormula(api) {
         "lookup_rule('RULE-X')", "H_mm * 2",
     ];
     samples.forEach((raw) => {
-        const text = api.describeFormula(raw).text;
+        const text = api.describeFormula(raw, metaOpts).text;
         ["H_mm", "n_panel", "RULE-", "items.", "lookup_rule"].forEach((token) => {
             assert(text.indexOf(token) === -1,
                 "câu '" + text + "' ⛔ được chứa mã '" + token + "'");
@@ -1233,7 +1509,8 @@ function testRowDisplayName(api) {
 
     // Danh sách chọn "dữ liệu đem tra" của đường cũ.
     const options = api.buildInputOptions({
-        items: [{ slug: "nep_bi_an", width: 10 }], variables: [], item_fields: ["width"],
+        items: [{ slug: "nep_bi_an", width: 10 }], variables: [],
+        item_fields: ["width"], field_meta: FIELD_META,
     });
     eq(options[0].label, "Dòng chưa đặt tên (Dòng 1) — Rộng (mm)");
     assert(options[0].label.indexOf("nep_bi_an") === -1, "⛔ slug trong nhãn");
@@ -1937,6 +2214,268 @@ check("ĐỐI CHỨNG ÂM — nhãn trùng tên biến (chỉ xử lý ca rỗng
         },
     };
     mustFail(() => testReadableInputLabel(broken), "nhãn trùng tên biến vẫn lọt");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 11. LOOKUP tổng quát + nhãn field theo metadata (không danh sách cứng)
+// ═══════════════════════════════════════════════════════════════════════════
+function testLookupOperatorsAndConditionText(api) {
+    const expectedOps = ["=", "!=", ">", ">=", "<", "<=", "between",
+        "contains", "not_contains", "starts_with", "ends_with",
+        "is_empty", "is_not_empty", "in", "not_in"];
+    expectedOps.forEach((op) => {
+        const label = api.lookupOperatorLabel(op);
+        assert(label && label !== op, "toán tử " + op + " phải có nhãn tiếng Việt");
+    });
+    eq(api.lookupOperatorLabel(">="), "lớn hơn hoặc bằng");
+    eq(api.lookupOperatorLabel("between"), "trong khoảng");
+    eq(api.lookupOperatorLabel("contains"), "chứa");
+    eq(api.lookupOperatorLabel(""), "bằng", "rỗng ⇒ mặc định '='");
+
+    const meta = {
+        field_meta: [
+            { fieldname: "custom_color", label: "Màu thực tế" },
+            { fieldname: "custom_width", label: "Rộng thực tế" },
+        ],
+        variables: [
+            { name: "custom_vat", var_label: "Thuế suất riêng",
+              source_field: "vat_code", source_doctype: "AL Tax" },
+        ],
+    };
+    eq(api.lookupConditionText({
+        condition_field: "custom_color", operator: "contains", key_field: "lowe",
+    }, meta), "Màu thực tế chứa lowe", "nhãn field từ field_meta");
+    eq(api.lookupConditionText({
+        condition_field: "custom_width", operator: "between",
+        key_field: 10, value_to: 20,
+    }, meta), "Rộng thực tế trong khoảng 10 – 20", "between + field_meta");
+    eq(api.lookupConditionText({
+        condition_field: "custom_width", operator: "is_not_empty",
+    }, meta), "Rộng thực tế có giá trị", "is_not_empty không cần key");
+    eq(api.lookupConditionText({
+        condition_field: "vat_code", operator: "=", key_field: "VAT10",
+    }, meta), "Thuế suất riêng bằng VAT10",
+        "field nguồn của biến ⇒ nhãn lấy từ metadata biến");
+    eq(api.lookupConditionText({
+        condition_expr: "value > 100 and lower(custom_color) == 'lowe'",
+    }, meta), "Nếu value > 100 and lower(Màu thực tế) == 'lowe'",
+        "biểu thức điều kiện dịch tên field theo metadata");
+    eq(api.lookupConditionText({ key_field: "LOWE" }, meta), "LOWE",
+        "dòng cũ chỉ có key_field giữ nguyên");
+
+    eq(api.matchText({
+        matched: { condition_field: "custom_color", operator: "contains",
+            key: "lowe", condition_expr: "" },
+    }, meta), "Khớp điều kiện Màu thực tế chứa lowe",
+        "câu khớp điều kiện dùng nhãn metadata");
+    eq(api.matchText({
+        matched: { condition_field: "custom_width", operator: "between",
+            key: 10, value_to: 20, condition_expr: "" },
+    }, meta), "Khớp điều kiện Rộng thực tế trong khoảng 10 – 20");
+    eq(api.matchText({
+        matched: { condition_expr: "qty >= 2", condition_field: "", operator: "" },
+    }, meta), "Khớp điều kiện qty >= 2");
+}
+
+check("LOOKUP — 15 toán tử, condition_field/condition_expr theo metadata", () => {
+    testLookupOperatorsAndConditionText(helper);
+});
+
+check("ĐỐI CHỨNG ÂM — lookupOperatorLabel / field lạ vẫn không phơi mã trần", () => {
+    // Bản hỏng: trả nguyên toán tử tiếng Anh làm nhãn.
+    const broken = {
+        lookupOperatorLabel(value) { return String(value || "="); },
+    };
+    mustFail(() => {
+        eq(broken.lookupOperatorLabel("between"), "trong khoảng");
+    }, "nhãn vẫn là enum tiếng Anh");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 10) UX1 2026-12-21 — ngưỡng chữ/ngày + công thức dữ liệu đem tra
+// ═══════════════════════════════════════════════════════════════════════════
+const DATE_DOC = {
+    name: "RULE-DATE",
+    rule_type: "THRESHOLD",
+    result_type: "NUMBER",
+    input_label: "Ngày hiệu lực",
+    threshold_rows: [
+        { from_value_text: "2026-01-01", to_value_text: "2026-06-30",
+          result_value: 1 },
+        { from_value_text: "2026-06-30", to_value_text: "",
+          result_value: 2 },
+    ],
+};
+
+check("ngưỡng chữ/ngày — câu điều kiện, thống kê, HTML ⛔ 'chưa có điều kiện'", () => {
+    eq(helper.ruleConditionLines(DATE_DOC), [
+        "2026-01-01 – 2026-06-30 → 1",
+        "2026-06-30 trở lên → 2",
+    ], "đọc được mốc chữ/ngày thay vì bỏ dòng");
+    eq(helper.ruleConditionSummary(DATE_DOC), {
+        count: 2, spanText: "2026-01-01 trở lên", gapText: "", overlapText: "",
+    }, "đếm đủ 2 điều kiện + phạm vi ngày");
+    const html = helper.ruleConditionPreviewHtml(DATE_DOC, { heading: "compact" });
+    assert(html.indexOf("Tra theo: <b>Ngày hiệu lực</b> · 2 điều kiện:") !== -1,
+        "thiếu số điều kiện: " + html);
+    assert(html.indexOf("2026-01-01 – 2026-06-30 → 1") !== -1,
+        "thiếu điều kiện ngày: " + html);
+    assert(html.indexOf("Quy tắc chưa có điều kiện nào.") === -1,
+        "báo oan 'chưa có điều kiện' khi có dòng ngày: " + html);
+
+    // Bản dự phòng (⛔ module dùng chung) cũng phải hiểu ngưỡng chữ/ngày.
+    delete global.AlumGlassRuleConditions;
+    try {
+        eq(helper.ruleConditionLines(DATE_DOC), [
+            "2026-01-01 – 2026-06-30 → 1",
+            "2026-06-30 trở lên → 2",
+        ], "bản dự phòng đọc mốc chữ/ngày");
+        eq(helper.ruleConditionSummary(DATE_DOC).count, 2,
+            "bản dự phòng đếm điều kiện ngày");
+    } finally {
+        global.AlumGlassRuleConditions = require(path.join(
+            __dirname, "..", "..", "al_formula_rules", "doctype",
+            "al_rule", "al_rule.js"));
+    }
+});
+
+check("công thức dữ liệu đem tra — nhãn gợi ý, tóm tắt, tham chiếu gọn, khớp dải chữ", () => {
+    const exprRule = {
+        rule_code: "R-EXPR",
+        rule_name: "Quy tắc công thức",
+        input_expression: "width * 2",
+        input_scope: "ROW",
+        result_type: "NUMBER",
+    };
+    eq(helper.ruleInputSuggestedLabel({ input_expression: "width * 2" }),
+        "Công thức dữ liệu đem tra", "công thức phức hợp ⇒ nhãn đọc được");
+    eq(helper.ruleInputSuggestedLabel({ input_expression: "total_thick_mm" }, [{
+        name: "total_thick_mm", var_label: "Độ dày kính",
+        source_field: "total_thick_mm", group_label: "Row Literals",
+    }]), "Độ dày kính", "công thức là một tên biến có nhãn ⇒ lấy nhãn");
+    eq(helper.ruleInputSuggestedLabel({
+        input_variable: "total_thick_mm", input_expression: "width * 2",
+    }, [{ name: "total_thick_mm", var_label: "Độ dày kính",
+         source_field: "total_thick_mm" }]), "Công thức dữ liệu đem tra",
+        "có cả biến lẫn công thức ⇒ gợi ý nhãn theo công thức");
+    eq(helper.ruleInputLabel(exprRule), "Công thức dữ liệu đem tra",
+        "nhãn rỗng + công thức ⇒ ⛔ rỗi tên biến");
+    eq(helper.ruleSummaryDetailed(exprRule),
+        "Tra theo: Công thức dữ liệu đem tra (công thức: width * 2) —"
+        + " đọc từ dòng BOM chọn ở AL Bom Item; Kết quả: Số",
+        "tóm tắt có công thức + phạm vi + kết quả");
+    const compactRef = helper.ruleReferenceHtml(exprRule, { compact: true });
+    assert(compactRef.indexOf("Công thức: <code>width * 2</code>") !== -1,
+        "tham chiếu phải có công thức: " + compactRef);
+    assert(compactRef.indexOf("Tra theo:") === -1,
+        "dạng gọn ⛔ lặp 'Tra theo': " + compactRef);
+    eq(helper.matchText({ matched: { kind: "range", from: "2026-01-01",
+        to: "2026-06-30" } }), "Khớp dải 2026-01-01 – 2026-06-30",
+        "câu khớp dải chữ/ngày");
+    eq(helper.matchText({ matched: { kind: "range", from: "2026-06-30",
+        to: "" } }), "Khớp dải 2026-06-30 trở lên",
+        "câu khớp dải chữ/ngày mở");
+
+    // ĐỐI CHỨNG ÂM: bản hỏng bỏ công thức khỏi tóm tắt phải bị bắt đỏ.
+    const broken = {
+        ruleSummaryDetailed(rule) {
+            return "Tra theo: " + rule.input_label + "; Kết quả: Số";
+        },
+    };
+    mustFail(() => eq(broken.ruleSummaryDetailed(exprRule),
+        helper.ruleSummaryDetailed(exprRule)), "bỏ công thức khỏi tóm tắt");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 11) UX1 2026-12-21 vòng 2 — preview quy tắc chỉ `input_expression`
+// ═══════════════════════════════════════════════════════════════════════════
+check("previewInputLabel — quy tắc công thức nhãn 'sau công thức (giả định)'", () => {
+    const exprRule = {
+        input_expression: "width * 2",
+        input_label: "Công thức dữ liệu đem tra",
+        input_unit: "mm",
+    };
+    eq(helper.previewInputLabel(exprRule), "Giá trị đem tra sau công thức (giả định)");
+    eq(helper.previewInputLabel(exprRule, "Công thức dữ liệu đem tra"),
+        "Giá trị đem tra sau công thức (giả định)",
+        "nhãn cũ từ rule_helper vẫn bị thay bằng nhãn giả định");
+    eq(helper.previewInputLabel({
+        input_label: "Độ dày kính", input_unit: "mm",
+    }), "Độ dày kính (mm)", "quy tắc thường giữ hành vi cũ");
+
+    const note = helper.previewExpressionNote("width * 2");
+    assert(note.indexOf("Quy tắc tự tính dữ liệu đem tra từ công thức") !== -1,
+        "thiếu câu mở đầu ghi chú: " + note);
+    assert(note.indexOf("width * 2") !== -1, "thiếu công thức trong ghi chú: " + note);
+    assert(note.indexOf("ô dưới nhận giá trị SAU khi tính công thức") !== -1,
+        "thiếu ý nghĩa ô nhập: " + note);
+    assert(note.indexOf("bấm Thử tra trên dòng BOM đã chọn dòng nguồn") !== -1,
+        "thiếu chỉ dẫn thử dữ liệu thật: " + note);
+    eq(helper.previewExpressionNote(""), "", "công thức rỗng ⇒ không ghi chú");
+});
+
+check("buildRulePreviewContext — dòng nguồn + items.<slug> + alias biến", () => {
+    const items = [
+        { slug: "kinh_tren", line_name: "Kính trên", width: 650,
+          glass_thick: 8 },
+        { slug: "nep_tren", line_name: "Nẹp trên", width: 1200 },
+    ];
+    const ctx = helper.buildRulePreviewContext(items, "kinh_tren", VARIABLE_META);
+    assert(ctx, "phải dựng được ngữ cảnh cho dòng nguồn");
+    eq(ctx.slug, "kinh_tren", "slug dòng đang chọn");
+    eq(ctx.row.width, 650, "field thô của dòng");
+    eq(ctx.row.total_thick_mm, 8,
+        "giá trị biến chuẩn lấy qua alias metadata của dòng");
+    eq(ctx.items.kinh_tren.width, 650, "items.<slug>.field dòng nguồn");
+    eq(ctx.items.nep_tren.width, 1200, "items.<slug> của dòng khác");
+    eq(helper.buildRulePreviewContext(items, "khong_co", VARIABLE_META), null,
+        "slug không tồn tại ⇒ null");
+    eq(helper.buildRulePreviewContext(items, "", VARIABLE_META), null,
+        "chưa chọn dòng ⇒ null");
+});
+
+check("callPreviewRule — gửi context khi có, bỏ khi rỗng", () => {
+    const calls = [];
+    const previous = global.frappe;
+    global.frappe = {
+        call(opts) {
+            calls.push(opts);
+            return Promise.resolve({ message: { success: true } });
+        },
+    };
+    try {
+        const ctx = { slug: "kinh_tren", row: { width: 650 }, items: {} };
+        helper.callPreviewRule("RULE-X", null, ctx);
+        eq(calls.length, 1, "phải gọi preview_rule 1 lần");
+        eq(calls[0].method, "alumglass.api.preview_rule");
+        eq(calls[0].args.rule_code, "RULE-X");
+        eq(calls[0].args.input_value, null, "để trống để server tự tính");
+        eq(calls[0].args.context, ctx, "context dòng nguồn phải được chuyển");
+
+        helper.callPreviewRule("RULE-X", "5");
+        eq(calls[1].args.input_value, "5");
+        assert(!Object.prototype.hasOwnProperty.call(calls[1].args, "context"),
+            "không có context ⇒ ⛔ gửi tham số rỗng");
+    } finally {
+        if (previous === undefined) delete global.frappe;
+        else global.frappe = previous;
+    }
+});
+
+check("openRulePreview — nối đủ nhãn/ghi chú/placeholder/context cho công thức", () => {
+    const fs = require("fs");
+    const source = fs.readFileSync(path.join(
+        __dirname, "..", "..", "public", "js", "rule_helper.js"), "utf8");
+    const start = source.indexOf("function openRulePreview");
+    assert(start !== -1, "thiếu openRulePreview");
+    const body = source.slice(start, source.indexOf("// ── 11. Xuất API", start));
+    ["_previewExpressionNoteHtml(state.input_expression)",
+     'translate("VD: 6.52")',
+     "callPreviewRule(ruleCode, value, state.context)",
+     "state.input_expression && hasContext"].forEach((needle) => {
+        assert(body.indexOf(needle) !== -1,
+            "openRulePreview thiếu mắt nối: " + needle);
+    });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

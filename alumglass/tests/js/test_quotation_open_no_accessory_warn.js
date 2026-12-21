@@ -7,8 +7,8 @@
  *     KHÔNG hiển thị cảnh báo thiếu biến / chưa chọn kính / mã kính sai /
  *     thiếu lựa chọn phụ kiện — giữ trạng thái trung tính (không đỏ/vàng,
  *     không banner lỗi, không popup). Chỉ sau khi bấm «Preview tính giá» /
- *     «Áp dụng vào dòng» mới hiện đầy đủ cảnh báo. Lỗi hệ thống/API thật và
- *     lỗi cấu hình bộ phụ kiện vẫn báo ngay.
+ *     «Áp dụng vào dòng» mới hiện đầy đủ cảnh báo — kể cả lỗi cấu hình bộ
+ *     phụ kiện và lỗi hệ thống/API đã lưu hoặc tự preview.
  *
  * Phủ:
  *   (1) `_missing_accessory_selections` nhận đúng biến phụ kiện bắt buộc
@@ -21,13 +21,12 @@
  *       khi còn thiếu ⇒ chặn kèm toast cam, không ghi dòng, không đóng dialog.
  *   (4) «Preview tính giá» (manual=true) khi còn thiếu ⇒ VẪN gọi API và hiện
  *       cảnh báo đỏ (banner + popup).
- *   (5) `_render_preview_panel` với Failed do thiếu dữ liệu: chưa bấm tính ⇒
- *       trung tính; sau khi bật cờ ⇒ lời nhắc/khung đỏ như cũ; lỗi cấu hình
- *       phụ kiện khác vẫn hiện khung đỏ. Trạng thái Failed/câu lỗi trên dòng
- *       giữ nguyên.
+ *   (5) `_render_preview_panel` với Failed (mọi loại lỗi): chưa bấm tính ⇒
+ *       trung tính; sau khi bật cờ ⇒ lời nhắc/khung đỏ như cũ. Trạng thái
+ *       Failed/câu lỗi trên dòng giữ nguyên.
  *   (6) `_render_display_model` / `_render_result_json` mở dialog (force=false,
- *       chưa bấm tính) ⇒ ẩn lỗi thiếu dữ liệu khỏi banner/msgprint; lỗi khác
- *       (cấu hình phụ kiện, kính vượt khổ) vẫn cảnh báo.
+ *       chưa bấm tính) ⇒ ẩn TOÀN BỘ lỗi khỏi banner/msgprint; sau khi bật cờ
+ *       hoặc force=true mới cảnh báo đầy đủ.
  *
  * KHÔNG cần site, KHÔNG cần npm — chạy:
  *     node alumglass/tests/js/test_quotation_open_no_accessory_warn.js
@@ -656,7 +655,7 @@ check("(5b) Failed chỉ có al_bom_result errors phu_kien_thieu_lua_chon*: chư
     eq(row.al_calc_status, "Failed");
 });
 
-check("(5c) Failed do CẤU HÌNH bộ phụ kiện ⇒ vẫn hiện khung đỏ như cũ", () => {
+check("(5c) Failed do CẤU HÌNH bộ phụ kiện: chưa bấm tính ⇒ trung tính; bật cờ mới khung đỏ", () => {
     const row = {
         name: "QTN-ITEM-OPEN-5C", doctype: "Quotation Item", idx: 1,
         al_calc_status: "Failed",
@@ -664,11 +663,26 @@ check("(5c) Failed do CẤU HÌNH bộ phụ kiện ⇒ vẫn hiện khung đỏ
         al_bom_result: JSON.stringify(RESULT_CONFIG),
     };
     const dlg = makeAccessoryDialog({ child_doc: row, values: {} });
-    dlg._render_preview_panel();
+    const msgs = withMsgprintSpy();
+    try { dlg._render_preview_panel(); } finally { msgs.restore(); }
     const html = dlg.$container._html;
-    assert(html.indexOf("Tính giá thất bại") >= 0, html);
-    assert(html.indexOf("❌") >= 0, "lỗi cấu hình vẫn khung đỏ: " + html);
-    assert(html.indexOf("không còn trong Thư viện biến") >= 0, html);
+    assert(html.indexOf("Tính giá thất bại") < 0,
+        "⛔ khung đỏ lỗi cấu hình khi mở dialog: " + html);
+    assert(html.indexOf("❌") < 0 && html.indexOf("⛔") < 0,
+        "⛔ icon lỗi khi mở dialog: " + html);
+    assert(html.indexOf("không còn trong Thư viện biến") < 0,
+        "⛔ câu lỗi cấu hình lộ trước khi bấm tính: " + html);
+    assert(html.indexOf("Nhấn nút «Preview tính giá»") >= 0,
+        "panel phải giữ trung tính: " + html);
+    eq(msgs.msgs.length, 0, "⛔ popup lỗi cấu hình khi mở dialog");
+
+    // ĐỐI CHỨNG DƯƠNG: đã bấm tính/áp dụng ⇒ khung đỏ + câu lỗi cấu hình.
+    dlg._calc_attempted = true;
+    dlg._render_preview_panel();
+    const html2 = dlg.$container._html;
+    assert(html2.indexOf("Tính giá thất bại") >= 0, html2);
+    assert(html2.indexOf("❌") >= 0, "lỗi cấu hình phải khung đỏ: " + html2);
+    assert(html2.indexOf("không còn trong Thư viện biến") >= 0, html2);
 });
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -718,7 +732,7 @@ check("(6b) _render_result_json vừa tính (force=true) vẫn giữ cảnh báo
     eq(msgs.msgs[0].indicator, "red");
 });
 
-check("(6c) lỗi cấu hình phụ kiện vẫn được cảnh báo khi mở dialog", () => {
+check("(6c) lỗi cấu hình phụ kiện khi mở dialog: chưa bấm tính ⇒ ẩn; bật cờ mới banner + popup", () => {
     alumglass._calc_err_sig = {};
     const row = {
         name: "new-open-display-6c", doctype: "Quotation Item",
@@ -729,12 +743,22 @@ check("(6c) lỗi cấu hình phụ kiện vẫn được cảnh báo khi mở d
     const msgs = withMsgprintSpy();
     try {
         dlg._render_result_json(container, JSON.stringify(RESULT_CONFIG), false);
+        const html = container._html;
+        assert(html.indexOf("Tính giá có lỗi") < 0,
+            "⛔ banner lỗi cấu hình khi mở dialog: " + html);
+        assert(html.indexOf("không còn trong Thư viện biến") < 0,
+            "⛔ câu lỗi cấu hình lộ trước khi bấm tính: " + html);
+        eq(msgs.msgs.length, 0, "⛔ popup lỗi cấu hình khi mở dialog");
+
+        // ĐỐI CHỨNG DƯƠNG: đã bấm tính/áp dụng ⇒ banner + popup đỏ.
+        dlg._calc_attempted = true;
+        dlg._render_result_json(container, JSON.stringify(RESULT_CONFIG), false);
+        const html2 = container._html;
+        assert(html2.indexOf("Tính giá có lỗi") >= 0, "lỗi cấu hình phải banner: " + html2);
+        assert(html2.indexOf("không còn trong Thư viện biến") >= 0, html2);
+        eq(msgs.msgs.length, 1, "lỗi cấu hình phải báo popup");
+        eq(msgs.msgs[0].indicator, "red");
     } finally { msgs.restore(); }
-    const html = container._html;
-    assert(html.indexOf("Tính giá có lỗi") >= 0, "lỗi cấu hình vẫn banner: " + html);
-    assert(html.indexOf("không còn trong Thư viện biến") >= 0, html);
-    eq(msgs.msgs.length, 1, "lỗi cấu hình vẫn báo popup");
-    eq(msgs.msgs[0].indicator, "red");
 });
 
 check("(6d) _render_display_model (dòng đã lưu) mở dialog ⇒ lọc thiếu lựa chọn", () => {
@@ -765,7 +789,7 @@ check("(6d) _render_display_model (dòng đã lưu) mở dialog ⇒ lọc thiế
     eq(msgs.msgs.length, 0, "⛔ popup khi mở lại dialog");
 });
 
-check("(6e) trộn thiếu lựa chọn + lỗi cấu hình ⇒ chỉ ẩn nhóm thiếu lựa chọn", () => {
+check("(6e) trộn thiếu lựa chọn + lỗi cấu hình: chưa bấm tính ⇒ ẩn hết; bật cờ ⇒ chỉ còn lỗi cấu hình", () => {
     alumglass._calc_err_sig = {};
     const raw = {
         buckets: {}, cost_template: { GIA_BAN: 0, GIA_VAT: 0 },
@@ -782,17 +806,65 @@ check("(6e) trộn thiếu lựa chọn + lỗi cấu hình ⇒ chỉ ẩn nhóm
     const msgs = withMsgprintSpy();
     try {
         dlg._render_result_json(container, JSON.stringify(raw), false);
+        const html = container._html;
+        assert(html.indexOf("al-missing-accessory-hint") < 0,
+            "chưa bấm tính ⇒ ⛔ lời nhắc thiếu lựa chọn: " + html);
+        assert(html.indexOf("Tính giá có lỗi") < 0,
+            "⛔ banner lỗi cấu hình trước khi bấm tính: " + html);
+        assert(html.indexOf("không còn trong Thư viện biến") < 0, html);
+        assert(html.indexOf("cần chọn «Loại khóa»") < 0, html);
+        eq(msgs.msgs.length, 0, "⛔ popup trước khi bấm tính");
+
+        // ĐỐI CHỨNG DƯƠNG: bật cờ ⇒ lỗi cấu hình hiện, nhóm thiếu lựa chọn
+        // không lọt vào banner/popup đỏ.
+        dlg._calc_attempted = true;
+        dlg._render_result_json(container, JSON.stringify(raw), false);
+        const html2 = container._html;
+        assert(html2.indexOf("Tính giá có lỗi") >= 0, "lỗi cấu hình phải còn banner: " + html2);
+        assert(html2.indexOf("không còn trong Thư viện biến") >= 0, html2);
+        assert(html2.indexOf("cần chọn «Loại khóa»") < 0,
+            "nhóm thiếu lựa chọn ⛔ lọt vào banner đỏ: " + html2);
+        eq(msgs.msgs.length, 1);
+        assert(String(msgs.msgs[0].message).indexOf("cần chọn «Loại khóa»") < 0,
+            "popup ⛔ chứa lỗi thiếu lựa chọn");
     } finally { msgs.restore(); }
-    const html = container._html;
-    assert(html.indexOf("al-missing-accessory-hint") < 0,
-        "chưa bấm tính ⇒ ⛔ lời nhắc thiếu lựa chọn: " + html);
-    assert(html.indexOf("Tính giá có lỗi") >= 0, "lỗi cấu hình phải còn banner: " + html);
-    assert(html.indexOf("không còn trong Thư viện biến") >= 0, html);
-    assert(html.indexOf("cần chọn «Loại khóa»") < 0,
-        "nhóm thiếu lựa chọn ⛔ lọt vào banner đỏ: " + html);
-    eq(msgs.msgs.length, 1);
-    assert(String(msgs.msgs[0].message).indexOf("cần chọn «Loại khóa»") < 0,
-        "popup ⛔ chứa lỗi thiếu lựa chọn");
+});
+
+check("(6f) _render_display_model lỗi cấu hình: chưa bấm tính ⇒ ẩn banner/popup; bật cờ mới hiện", () => {
+    alumglass._calc_err_sig = {};
+    const row = {
+        name: "QTN-ITEM-OPEN-6F", doctype: "Quotation Item", idx: 1,
+        al_calc_status: "Success", al_bom_result: JSON.stringify(RESULT_CONFIG),
+    };
+    const dlg = makeAccessoryDialog({ child_doc: row, values: {} });
+    const container = makeContainer();
+    const msgs = withMsgprintSpy();
+    const call = withCallSpy((opts) => {
+        if (opts.method === "alumglass.api.get_result_display") {
+            opts.callback({ message: {
+                summary: { calculated: true, gia_ban: 0, gia_vat: 0, line_count: 1 },
+                lines: [], buckets: [], cost_template: [],
+                errors: RESULT_CONFIG.errors,
+            } });
+        }
+    });
+    try {
+        dlg._render_display_model(container, row.name, false, JSON.stringify(RESULT_CONFIG));
+        const html = container._html;
+        assert(html.indexOf("Tính giá có lỗi") < 0,
+            "⛔ banner lỗi cấu hình khi mở lại dialog: " + html);
+        assert(html.indexOf("không còn trong Thư viện biến") < 0, html);
+        eq(msgs.msgs.length, 0, "⛔ popup lỗi cấu hình khi mở lại dialog");
+
+        // ĐỐI CHỨNG DƯƠNG: đã bấm tính/áp dụng ⇒ banner + popup đỏ.
+        dlg._calc_attempted = true;
+        dlg._render_display_model(container, row.name, false, JSON.stringify(RESULT_CONFIG));
+        const html2 = container._html;
+        assert(html2.indexOf("Tính giá có lỗi") >= 0, "lỗi cấu hình phải banner: " + html2);
+        assert(html2.indexOf("không còn trong Thư viện biến") >= 0, html2);
+        eq(msgs.msgs.length, 1, "lỗi cấu hình phải popup");
+        eq(msgs.msgs[0].indicator, "red");
+    } finally { call.restore(); msgs.restore(); }
 });
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -883,7 +955,7 @@ check("(7c) BOMDialog dòng đã lưu (get_result_display) lỗi thiếu lựa c
     eq(msgs.msgs.length, 0, "⛔ popup đỏ");
 });
 
-check("(7d) BOMDialog lỗi cấu hình phụ kiện khác ⇒ vẫn banner + popup đỏ như cũ", () => {
+check("(7d) BOMDialog lỗi cấu hình phụ kiện: chưa bấm áp dụng ⇒ ẩn; bật cờ mới banner + popup đỏ", () => {
     alumglass._calc_err_sig = {};
     const bom = makeBomDialogForTest("QTN-ITEM-BOM-7D");
     const msgs = withMsgprintSpy();
@@ -896,17 +968,27 @@ check("(7d) BOMDialog lỗi cấu hình phụ kiện khác ⇒ vẫn banner + po
             } });
         }
     });
-    try { bom.render_results(RESULT_CONFIG); }
-    finally { call.restore(); msgs.restore(); }
-    const html = String(bom.dialog.values["result_html"] || "");
-    assert(html.indexOf("Tính giá có lỗi") >= 0, "phải còn banner đỏ: " + html);
-    assert(html.indexOf("không còn trong Thư viện biến") >= 0, html);
-    assert(html.indexOf("⛔") >= 0, "phải còn icon lỗi");
-    eq(msgs.msgs.length, 1);
-    eq(msgs.msgs[0].indicator, "red");
+    try {
+        bom.render_results(RESULT_CONFIG);
+        const html0 = String(bom.dialog.values["result_html"] || "");
+        assert(html0.indexOf("Tính giá có lỗi") < 0,
+            "⛔ banner đỏ trước khi bấm áp dụng: " + html0);
+        assert(html0.indexOf("không còn trong Thư viện biến") < 0, html0);
+        eq(msgs.msgs.length, 0, "⛔ popup trước khi bấm áp dụng");
+
+        // ĐỐI CHỨNG DƯƠNG: đã bấm áp dụng ⇒ banner + popup đỏ.
+        bom._calc_attempted = true;
+        bom.render_results(RESULT_CONFIG);
+        const html = String(bom.dialog.values["result_html"] || "");
+        assert(html.indexOf("Tính giá có lỗi") >= 0, "phải còn banner đỏ: " + html);
+        assert(html.indexOf("không còn trong Thư viện biến") >= 0, html);
+        assert(html.indexOf("⛔") >= 0, "phải còn icon lỗi");
+        eq(msgs.msgs.length, 1);
+        eq(msgs.msgs[0].indicator, "red");
+    } finally { call.restore(); msgs.restore(); }
 });
 
-check("(7e) BOMDialog render_results raw trộn lỗi cấu hình ⇒ giữ banner lỗi cấu hình", () => {
+check("(7e) BOMDialog render_results raw trộn lỗi: chưa bấm ⇒ ẩn; bật cờ ⇒ giữ banner lỗi cấu hình", () => {
     const raw = {
         buckets: {}, cost_template: { GIA_BAN: 0, GIA_VAT: 0 },
         lines: [{ slug: "pk", line_total: 0 }],
@@ -914,14 +996,29 @@ check("(7e) BOMDialog render_results raw trộn lỗi cấu hình ⇒ giữ bann
             RESULT_MISSING.errors.bom_items, RESULT_CONFIG.errors.bom_items) },
     };
     const bom = makeBomDialogForTest("new-bom-mixed-7e");
-    bom.render_results(raw);
-    const html = String(bom.dialog.values["result_html"] || "");
-    assert(html.indexOf("al-missing-accessory-hint") < 0,
-        "chưa bấm áp dụng ⇒ ⛔ hint thiếu lựa chọn: " + html);
-    assert(html.indexOf("Tính giá có lỗi") >= 0, "lỗi cấu hình vẫn banner: " + html);
-    assert(html.indexOf("không còn trong Thư viện biến") >= 0, html);
-    assert(html.indexOf("cần chọn «Loại khóa»") < 0,
-        "nhóm thiếu lựa chọn ⛔ lọt vào banner đỏ: " + html);
+    const msgs = withMsgprintSpy();
+    try {
+        bom.render_results(raw);
+        const html = String(bom.dialog.values["result_html"] || "");
+        assert(html.indexOf("al-missing-accessory-hint") < 0,
+            "chưa bấm áp dụng ⇒ ⛔ hint thiếu lựa chọn: " + html);
+        assert(html.indexOf("Tính giá có lỗi") < 0,
+            "⛔ banner lỗi cấu hình trước khi bấm áp dụng: " + html);
+        assert(html.indexOf("không còn trong Thư viện biến") < 0, html);
+        assert(html.indexOf("cần chọn «Loại khóa»") < 0, html);
+        eq(msgs.msgs.length, 0, "⛔ popup trước khi bấm áp dụng");
+
+        // ĐỐI CHỨNG DƯƠNG: bật cờ ⇒ lỗi cấu hình hiện banner, nhóm thiếu lựa
+        // chọn không lọt vào banner đỏ.
+        bom._calc_attempted = true;
+        bom.render_results(raw);
+        const html2 = String(bom.dialog.values["result_html"] || "");
+        assert(html2.indexOf("al-missing-accessory-hint") >= 0, html2);
+        assert(html2.indexOf("Tính giá có lỗi") >= 0, "lỗi cấu hình phải banner: " + html2);
+        assert(html2.indexOf("không còn trong Thư viện biến") >= 0, html2);
+        assert(html2.indexOf("cần chọn «Loại khóa»") < 0,
+            "nhóm thiếu lựa chọn ⛔ lọt vào banner đỏ: " + html2);
+    } finally { msgs.restore(); }
 });
 
 check("(7f) BOMDialog async realtime chỉ lỗi thiếu lựa chọn ⇒ hint, ⛔ popup đỏ/⛔ toast xong", () => {
@@ -947,7 +1044,7 @@ check("(7f) BOMDialog async realtime chỉ lỗi thiếu lựa chọn ⇒ hint, 
         "⛔ báo 'Tính giá xong' khi còn thiếu lựa chọn: " + JSON.stringify(alerts.alerts));
 });
 
-check("(7g) BOMDialog _load_existing_state Failed thiếu lựa chọn ⇒ hint; cấu hình lỗi ⇒ đỏ", () => {
+check("(7g) BOMDialog _load_existing_state Failed: mọi loại lỗi chưa bấm áp dụng ⇒ trung tính", () => {
     const oldDb = global.frappe.db;
     const makeBom = (r) => {
         global.frappe.db = {
@@ -979,19 +1076,32 @@ check("(7g) BOMDialog _load_existing_state Failed thiếu lựa chọn ⇒ hint;
             al_bom_result: JSON.stringify(RESULT_CONFIG),
         });
         const html2 = String(dlgConfig.values["result_html"] || "");
-        assert(html2.indexOf("alert-danger") >= 0 && html2.indexOf("Tính giá thất bại") >= 0,
-            "lỗi cấu hình vẫn khung đỏ: " + html2);
-        assert(html2.indexOf("không còn trong Thư viện biến") >= 0, html2);
+        assert(html2.indexOf("alert-danger") < 0 && html2.indexOf("Tính giá thất bại") < 0,
+            "lỗi cấu hình ⛔ hiện khung đỏ trước khi bấm áp dụng: " + html2);
+        assert(html2.indexOf("không còn trong Thư viện biến") < 0,
+            "⛔ câu lỗi cấu hình lộ trước khi bấm áp dụng: " + html2);
+        assert(html2.indexOf("Chưa có kết quả tính giá") >= 0,
+            "lỗi cấu hình phải giữ trạng thái trung tính: " + html2);
+
+        const dlgSystem = makeBom({
+            al_calc_status: "Failed", al_calc_job_id: "",
+            al_calc_error: "Máy chủ không phản hồi", al_bom_result: "",
+        });
+        const html3 = String(dlgSystem.values["result_html"] || "");
+        assert(html3.indexOf("alert-danger") < 0 && html3.indexOf("Tính giá thất bại") < 0,
+            "lỗi hệ thống ⛔ hiện khung đỏ trước khi bấm áp dụng: " + html3);
+        assert(html3.indexOf("Máy chủ không phản hồi") < 0, html3);
+        assert(html3.indexOf("Chưa có kết quả tính giá") >= 0, html3);
     } finally { global.frappe.db = oldDb; }
 });
 
-check("(7h) BOMDialog _render_error câu thiếu lựa chọn: chưa bấm ⇒ trung tính; sau khi bật ⇒ hint; lỗi thật ⇒ khung đỏ", () => {
+check("(7h) BOMDialog _render_error: chưa bấm ⇒ trung tính (mọi lỗi); sau khi bật ⇒ hint/khung đỏ", () => {
     const bom = makeBomDialogForTest("QTN-ITEM-BOM-7H");
     bom._render_error(MISSING_MSG);
     const html = String(bom.dialog.values["result_html"] || "");
     assert(html.indexOf("al-missing-accessory-hint") < 0,
         "chưa bấm áp dụng ⇒ ⛔ hint: " + html);
-    assert(html.indexOf("al-missing-accessory-hint") < 0 && html.indexOf("Loại khóa") < 0, html);
+    assert(html.indexOf("Loại khóa") < 0, html);
     assert(html.indexOf("alert-danger") < 0 && html.indexOf("Tính giá thất bại") < 0, html);
     assert(html.indexOf("Chưa có kết quả tính giá") >= 0, html);
 
@@ -1004,11 +1114,19 @@ check("(7h) BOMDialog _render_error câu thiếu lựa chọn: chưa bấm ⇒ t
     assert(htmlAttempt.indexOf("alert-danger") < 0
         && htmlAttempt.indexOf("Tính giá thất bại") < 0, htmlAttempt);
 
-    // Lỗi hệ thống/API thật VẪN báo ngay khung đỏ dù chưa bấm.
+    // Lỗi hệ thống/API: chưa bấm ⇒ trung tính, ⛔ khung đỏ; sau khi bật ⇒ khung đỏ.
     const bom2 = makeBomDialogForTest("QTN-ITEM-BOM-7H2");
     bom2._render_error("Máy chủ không phản hồi");
     const html2 = String(bom2.dialog.values["result_html"] || "");
-    assert(html2.indexOf("alert-danger") >= 0 && html2.indexOf("Tính giá thất bại") >= 0, html2);
+    assert(html2.indexOf("alert-danger") < 0 && html2.indexOf("Tính giá thất bại") < 0,
+        "lỗi hệ thống ⛔ khung đỏ trước khi bấm: " + html2);
+    assert(html2.indexOf("Máy chủ không phản hồi") < 0, html2);
+    assert(html2.indexOf("Chưa có kết quả tính giá") >= 0, html2);
+
+    bom2._calc_attempted = true;
+    bom2._render_error("Máy chủ không phản hồi");
+    const html2b = String(bom2.dialog.values["result_html"] || "");
+    assert(html2b.indexOf("alert-danger") >= 0 && html2b.indexOf("Tính giá thất bại") >= 0, html2b);
 });
 
 check("(7i) BOMDialog _apply_to_form_row vẫn chặn khi còn lỗi phụ kiện (toast cam)", () => {

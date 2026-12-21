@@ -134,6 +134,11 @@ def test_mau_data_rules_and_quote_accessory_sets():
     assert len(n1["rows"]) == 4
     assert n1["rows"][0] == {
         "from_value": 5.0, "to_value": 8.99, "result_item": "XF-C3296"}
+    # Rule ITEM chỉ gán cột kết quả đúng loại — ⛔ kèm result_value.
+    for rule in md["rules"]:
+        assert rule["result_type"] == "ITEM", rule
+        for row in rule["rows"]:
+            assert "result_value" not in row, row
     assert n1["rows"][-1]["result_item"] == "XF-C3246"
     n2 = rules["RULE-NEP-XF55-N2"]
     assert len(n2["rows"]) == 3

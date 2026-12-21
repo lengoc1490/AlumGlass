@@ -287,33 +287,90 @@ def test_thieu_cot_ket_qua_bi_chan():
         "Giá trị kết quả", "LOOKUP NUMBER thiếu result_value")
 
 
-def test_dong_mang_ca_hai_cot_ket_qua_bi_chan():
-    """Đúng MỘT cột kết quả mỗi dòng — 2 cột là mơ hồ, ⛔ cho lưu."""
-    _assert_throws(
-        lambda: _make_rule(threshold_rows=[
-            {"from_value": 0, "to_value": 10,
-             "result_value": 100, "result_item": "ITEM-A"},
-        ]).validate(),
-        "phải để trống", "NUMBER dòng mang cả result_item")
+def test_dong_mang_ca_hai_cot_tu_dong_don_cot_thua():
+    """Cột kết quả không đúng Loại kết quả ⇒ TỰ ĐẶT TRỐNG, ⛔ chặn lưu.
+
+    Trước đây dòng mang cả 2 cột bị throw (kẹt dữ liệu cũ vì cột thừa bị ẩn
+    khỏi lưới). Nay validate dọn cột thừa rồi giữ cột đúng loại.
+    """
+    number_row = {"from_value": 0, "to_value": 10,
+                  "result_value": 100, "result_item": "ITEM-A"}
+    _make_rule(threshold_rows=[number_row]).validate()
+    assert number_row["result_value"] == 100, number_row
+    assert number_row["result_item"] is None, number_row
+
+    item_row = {"from_value": 0, "to_value": 10,
+                "result_item": "ITEM-A", "result_value": 100}
+    item_rule = _make_rule(result_type="ITEM", threshold_rows=[item_row])
+    item_rule.validate()
+    assert item_row["result_item"] == "ITEM-A", item_row
+    assert item_row["result_value"] is None, item_row
+    assert item_rule.resolve(5) == "ITEM-A"
+
+    lookup_row = {"key_field": "K", "result_value": "1",
+                  "result_item": "ITEM-K"}
+    _make_rule(rule_type="LOOKUP", lookup_rows=[lookup_row]).validate()
+    assert lookup_row["result_value"] == "1", lookup_row
+    assert lookup_row["result_item"] is None, lookup_row
+
+    lookup_item_row = {"key_field": "K", "result_value": "1",
+                       "result_item": "ITEM-K"}
+    lookup_item = _make_rule(result_type="ITEM", rule_type="LOOKUP",
+                             lookup_rows=[lookup_item_row])
+    lookup_item.validate()
+    assert lookup_item_row["result_item"] == "ITEM-K", lookup_item_row
+    assert lookup_item_row["result_value"] is None, lookup_item_row
+    assert lookup_item.resolve("K") == "ITEM-K"
+
+
+def test_item_threshold_result_value_cu_0_va_khac_0_luu_duoc():
+    """Lỗi Owner gặp: rule nẹp kính (ITEM) còn `result_value` cũ (0/khác 0).
+
+    Lưu/sửa phải chạy được, `result_item` giữ nguyên, cột số thừa bị đặt
+    trống — kể cả `0` (không phải rỗng) — và chạy lại idempotent.
+    """
+    for legacy_value in (0, 0.0, 100, 10.38):
+        rows = [
+            {"from_value": 0, "to_value": 10, "result_item": "C3209-20",
+             "result_value": legacy_value},
+            {"from_value": 10, "to_value": 20, "result_item": "C3211-20",
+             "result_value": legacy_value},
+        ]
+        rule = _make_rule(
+            result_type="ITEM",
+            rule_type="THRESHOLD",
+            threshold_rows=rows,
+        )
+        rule.validate()
+        assert [r["result_item"] for r in rows] == ["C3209-20", "C3211-20"], rows
+        assert [r["result_value"] for r in rows] == [None, None], rows
+        assert rule.resolve(5) == "C3209-20"
+        # Chạy lại không đổi gì (idempotent).
+        rule.validate()
+        assert [r["result_value"] for r in rows] == [None, None], rows
+
+
+def test_number_rule_result_item_thua_bi_don_va_item_thieu_van_bao_loi():
+    """NUMBER dọn `result_item` thừa; ITEM thiếu `result_item` vẫn bị chặn."""
+    row = {"from_value": 0, "to_value": 10, "result_value": 100,
+           "result_item": "ITEM-THUA"}
+    _make_rule(threshold_rows=[row]).validate()
+    assert row["result_item"] is None, row
+    assert row["result_value"] == 100, row
 
     _assert_throws(
         lambda: _make_rule(
             result_type="ITEM",
-            threshold_rows=[
-                {"from_value": 0, "to_value": 10,
-                 "result_item": "ITEM-A", "result_value": 100},
-            ],
+            threshold_rows=[{"from_value": 0, "to_value": 10,
+                             "result_value": 100}],
         ).validate(),
-        "phải để trống", "ITEM dòng mang cả result_value")
-
+        "Mã vật tư", "ITEM chỉ có result_value cũ, thiếu result_item")
     _assert_throws(
         lambda: _make_rule(
-            rule_type="LOOKUP",
-            lookup_rows=[
-                {"key_field": "K", "result_value": "1", "result_item": "ITEM-K"},
-            ],
+            result_type="ITEM", rule_type="LOOKUP",
+            lookup_rows=[{"key_field": "K", "result_value": "1"}],
         ).validate(),
-        "phải để trống", "LOOKUP dòng mang cả 2 cột")
+        "Mã vật tư", "LOOKUP ITEM thiếu result_item")
 
 
 def test_thieu_dong_bi_chan():
@@ -562,6 +619,70 @@ def test_bom_set_bo_qua_dong_khong_dung_rule():
                       "item_selection_mode": "Fixed", "item_code": "KINH-01"}),
     ])
     doc.validate()  # ⛔ được throw
+
+
+# ═══════════════════════════════════════════════════════════════════
+# (8) Thông tin nguồn biến "Tra theo" + tên chuẩn total_thick_mm
+# ═══════════════════════════════════════════════════════════════════
+def test_get_input_variable_info_tra_nguon_va_ten_chuan():
+    """Form hiện nguồn `AL Glass Master → total_thick_mm` từ AL Variable Library."""
+    from alumglass.al_formula_rules.doctype.al_rule.al_rule import (
+        get_input_variable_info,
+    )
+    from alumglass.al_formula_rules import rule_input
+
+    base._reset_stub()
+    STUB.set_get_all("AL Variable Library", [
+        {"name": "total_thick_mm", "group_label": "Row Literals",
+         "var_label": "Độ dày kính",
+         "source_doctype": "AL Glass Master",
+         "source_field": "total_thick_mm"},
+        {"name": "glass_thick", "group_label": "Row Literals",
+         "var_label": "Độ dày kính (tên cũ)",
+         "source_doctype": "AL Glass Master",
+         "source_field": "total_thick_mm"},
+    ])
+    old_perm = getattr(STUB, "has_permission", None)
+    STUB.has_permission = lambda *args, **kwargs: True
+    try:
+        info = get_input_variable_info("total_thick_mm")
+        assert info["name"] == "total_thick_mm", info
+        assert info["var_label"] == "Độ dày kính", info
+        assert info["source_doctype"] == "AL Glass Master", info
+        assert info["source_field"] == "total_thick_mm", info
+        assert info["scope"] == "ROW", info
+        assert info["canonical_name"] == "total_thick_mm", info
+        assert info["legacy_alias"] is False, info
+
+        legacy = get_input_variable_info("glass_thick")
+        assert legacy["canonical_name"] == "total_thick_mm", legacy
+        assert legacy["legacy_alias"] is True, legacy
+        assert legacy["source_field"] == "total_thick_mm", legacy
+
+        # Đầu vào rỗng / sai kiểu ⇒ {} (⛔ ném lỗi 500).
+        assert get_input_variable_info("") == {}
+        assert get_input_variable_info(None) == {}
+        assert get_input_variable_info(["total_thick_mm"]) == {}
+
+        # Tên chuẩn/alias suy từ metadata đã nạp — ⛔ bảng cứng trong mã.
+        assert rule_input.canonical_variable_name("glass_thick") == "total_thick_mm"
+        assert rule_input.is_legacy_variable_alias("glass_thick") is True
+        assert rule_input.is_legacy_variable_alias("total_thick_mm") is False
+
+        STUB.has_permission = lambda *args, **kwargs: False
+        _assert_throws(
+            lambda: get_input_variable_info("total_thick_mm"),
+            "không có quyền", "thiếu quyền đọc AL Rule")
+    finally:
+        if old_perm is None:
+            if hasattr(STUB, "has_permission"):
+                del STUB.has_permission
+        else:
+            STUB.has_permission = old_perm
+        base._reset_stub()
+    # Hết metadata ⇒ KHÔNG còn alias cứng nào trong mã.
+    assert rule_input.canonical_variable_name("glass_thick") == "glass_thick"
+    assert rule_input.is_legacy_variable_alias("glass_thick") is False
 
 
 # ═══════════════════════════════════════════════════════════════════

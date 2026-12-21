@@ -15,9 +15,8 @@
  *       giá» cũng bật cờ + nhắc tên biến.
  *   (4) Kính chưa chọn / mã kính sai: bấm «Áp dụng» chặn kèm câu hướng dẫn;
  *       chọn mã hợp lệ thì hết chặn.
- *   (5) Auto-preview nền trả lỗi thiếu biến/chưa chọn kính: ẩn banner/popup
- *       trước khi bấm tính; sau khi bật cờ mới hiện. Lỗi hệ thống/API và lỗi
- *       cấu hình vẫn hiện ngay.
+ *   (5) Lỗi đã lưu / lỗi auto-preview (thiếu dữ liệu, cấu hình hay hệ
+ *       thống) đều giữ trung tính trước khi bấm tính; sau khi bấm mới hiện.
  *   (6) Đổi BOM/sản phẩm ⇒ reset cờ `_calc_attempted`.
  *   (7) BOMDialog: lỗi thiếu dữ liệu ẩn khi mở; bấm «Áp dụng vào dòng» mới
  *       hiện banner cảnh báo và chặn áp dụng.
@@ -425,15 +424,18 @@ check("(2a) mở dialog: ô kính chưa chọn / mã sai KHÔNG hiện cảnh b�
     assert(ok.$price._text.indexOf("300.000") >= 0, ok.$price._text);
 });
 
-check("(2b) lỗi API thật của ô kính (state=error) VẪN hiện ngay dù chưa bấm tính", () => {
+check("(2b) lỗi API/mạng ô kính (state=error) chưa bấm tính ⇒ trung tính; bấm tính mới hiện", () => {
     const dlg = makeDialog({ attempted: false });
     const entry = makeGlassEntry({
         source: "saved", value: "GM-01", display_code: "GM-01", is_glass_master: true,
         price_info: { state: "error" },
     });
     dlg._render_glass_state(entry, { source: "saved", price: { state: "error" } });
+    eq(entry.$price._text, "", "chưa bấm tính ⛔ hiện lỗi mạng/API ngay");
+    dlg._mark_calc_attempted();
+    dlg._render_glass_state(entry, { source: "saved", price: { state: "error" } });
     assert(entry.$price._text.indexOf("Chưa lấy được giá") >= 0,
-        "lỗi mạng/API phải hiện ngay: " + entry.$price._text);
+        "sau khi bấm tính phải hiện lỗi mạng/API: " + entry.$price._text);
 });
 
 check("(2c) SAU khi bấm tính/áp dụng: ô kính chưa chọn / mã sai mới hiện cảnh báo", () => {
@@ -634,7 +636,7 @@ check("(5b) SAU khi bật cờ tính: cùng kết quả đó hiện đầy đủ
     eq(msgs.msgs.length, 1, "sau khi bấm tính ⇒ có popup cảnh báo");
 });
 
-check("(5c) lỗi hệ thống thật khi mở dialog VẪN hiện khung đỏ ngay", () => {
+check("(5c) lỗi hệ thống đã lưu khi mở dialog, chưa bấm tính ⇒ trung tính; bật cờ mới hiện khung đỏ", () => {
     const row = {
         name: "QTN-ITEM-ERR-5C", doctype: "Quotation Item", idx: 1,
         al_calc_status: "Failed",
@@ -643,10 +645,23 @@ check("(5c) lỗi hệ thống thật khi mở dialog VẪN hiện khung đỏ n
     };
     const dlg = makeDialog({ child_doc: row });
     dlg._preview_error_html = quotation.quotation.ItemParamDialog.prototype._preview_error_html;
-    dlg._render_preview_panel();
+    const msgs = withMsgprintSpy();
+    try { dlg._render_preview_panel(); } finally { msgs.restore(); }
     const html = dlg.$container._html;
-    assert(html.indexOf("Tính giá thất bại") >= 0, "lỗi hệ thống phải hiện khung đỏ: " + html);
-    assert(html.indexOf("Máy chủ không phản hồi") >= 0, html);
+    assert(html.indexOf("Tính giá thất bại") < 0,
+        "⛔ khung đỏ khi mở dialog chưa bấm tính: " + html);
+    assert(html.indexOf("Máy chủ không phản hồi") < 0,
+        "⛔ câu lỗi hệ thống lộ trước khi bấm tính: " + html);
+    assert(html.indexOf("Nhấn nút «Preview tính giá»") >= 0,
+        "panel phải giữ trung tính: " + html);
+    eq(msgs.msgs.length, 0, "⛔ popup lỗi khi mở dialog");
+
+    // ĐỐI CHỨNG DƯƠNG: đã bấm tính/áp dụng ⇒ mới hiện khung đỏ.
+    dlg._mark_calc_attempted();
+    dlg._render_preview_panel();
+    const html2 = dlg.$container._html;
+    assert(html2.indexOf("Tính giá thất bại") >= 0, html2);
+    assert(html2.indexOf("Máy chủ không phản hồi") >= 0, html2);
 });
 
 check("(5d) Failed do thiếu kính/biến đã lưu, chưa bấm tính ⇒ panel trung tính", () => {
@@ -664,9 +679,95 @@ check("(5d) Failed do thiếu kính/biến đã lưu, chưa bấm tính ⇒ pane
     assert(html.indexOf("Nhấn nút «Preview tính giá»") >= 0, html);
 });
 
+check("(5e) auto-preview lỗi mạng/hệ thống chưa bấm tính ⇒ trung tính; bấm tính mới khung đỏ", () => {
+    const origCall = global.frappe.call;
+    global.frappe.call = function (opts) {
+        if (opts && typeof opts.error === "function") opts.error(new Error("Máy chủ không phản hồi"));
+    };
+    try {
+        const dlg = makeDialog({ attempted: false });
+        dlg._preview_seq = 1;
+        dlg.$container = makeContainer();
+        dlg._exec_calculate_bom(dlg.$container, 1, false, "", { al_bom: "BOM-1" });
+        assert(dlg.$container._html.indexOf("Tính giá thất bại") < 0,
+            "auto-preview lỗi mạng ⛔ khung đỏ: " + dlg.$container._html);
+        assert(dlg.$container._html.indexOf("Nhấn nút «Preview tính giá»") >= 0,
+            "phải giữ trạng thái trung tính: " + dlg.$container._html);
+
+        const dlg2 = makeDialog({ attempted: true });
+        dlg2._preview_seq = 2;
+        dlg2.$container = makeContainer();
+        dlg2._exec_calculate_bom(dlg2.$container, 2, false, "", { al_bom: "BOM-1" });
+        assert(dlg2.$container._html.indexOf("Tính giá thất bại") >= 0,
+            "sau khi bấm tính phải hiện khung đỏ: " + dlg2.$container._html);
+    } finally {
+        if (origCall === undefined) delete global.frappe.call;
+        else global.frappe.call = origCall;
+    }
+});
+
+check("(5f) _render_display_model lỗi mạng lúc tự preview ⇒ trung tính; khi bấm tính mới báo đỏ", () => {
+    const origCall = global.frappe.call;
+    global.frappe.call = function (opts) {
+        if (opts && typeof opts.error === "function") opts.error(new Error("Máy chủ không phản hồi"));
+    };
+    try {
+        const dlg = makeDialog({ attempted: false });
+        dlg.$container = makeContainer();
+        dlg._render_display_model(dlg.$container, "QTN-ITEM-1", false, "{}");
+        assert(dlg.$container._html.indexOf("Tính giá thất bại") < 0,
+            "tự preview lỗi mạng ⛔ khung đỏ: " + dlg.$container._html);
+        assert(dlg.$container._html.indexOf("Nhấn nút «Preview tính giá»") >= 0,
+            dlg.$container._html);
+
+        const dlg2 = makeDialog({ attempted: true });
+        dlg2.$container = makeContainer();
+        dlg2._render_display_model(dlg2.$container, "QTN-ITEM-1", true, "{}");
+        assert(dlg2.$container._html.indexOf("Tính giá thất bại") >= 0,
+            "bấm tính phải hiện khung đỏ: " + dlg2.$container._html);
+    } finally {
+        if (origCall === undefined) delete global.frappe.call;
+        else global.frappe.call = origCall;
+    }
+});
+
 // ═════════════════════════════════════════════════════════════════════════
 // (6) Reset cờ khi đổi BOM/sản phẩm
 // ═════════════════════════════════════════════════════════════════════════
+checkAsync("(5g) dòng Failed lỗi hệ thống: bấm «Preview tính giá» mới gọi API và hiện khung đỏ", async () => {
+    const row = {
+        name: "QTN-ITEM-ERR-5G", doctype: "Quotation Item", idx: 1,
+        al_calc_status: "Failed",
+        al_calc_error: "Máy chủ không phản hồi",
+        al_bom_result: "",
+    };
+    const dlg = makeDialog({ child_doc: row });
+    dlg._preview_params = () => ({ al_bom: "BOM-1" });
+    const origCall = global.frappe.call;
+    global.frappe.call = function (opts) {
+        if (opts && typeof opts.error === "function") opts.error(new Error("Máy chủ không phản hồi"));
+    };
+    const msgs = withMsgprintSpy();
+    try {
+        // Mở dialog trước: panel trung tính, chưa gọi API.
+        dlg._render_preview_panel();
+        assert(dlg.$container._html.indexOf("Tính giá thất bại") < 0,
+            "mở dialog ⛔ khung đỏ: " + dlg.$container._html);
+        // Bấm «Preview tính giá» (manual=true) ⇒ mới gọi API và hiện lỗi đỏ.
+        dlg._run_preview(true);
+        await flush();
+    } finally {
+        if (origCall === undefined) delete global.frappe.call;
+        else global.frappe.call = origCall;
+        msgs.restore();
+    }
+    eq(dlg._calc_attempted, true, "bấm Preview ⇒ bật cờ");
+    assert(dlg.$container._html.indexOf("Tính giá thất bại") >= 0,
+        "bấm Preview lỗi hệ thống phải hiện khung đỏ: " + dlg.$container._html);
+    assert(dlg.$container._html.indexOf("Máy chủ không phản hồi") >= 0,
+        dlg.$container._html);
+});
+
 check("(6a) đổi BOM thật ⇒ reset `_calc_attempted`; chọn lại đúng BOM cũ thì giữ nguyên", () => {
     const dlg = makeDialog({ attempted: true });
     dlg.child_doc.al_bom = "BOM-1";

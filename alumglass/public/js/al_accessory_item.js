@@ -342,9 +342,9 @@ frappe.ui.form.on("AL Accessory Item", {
  * Dùng `describeFormula` của rule_helper — nhãn người đọc, ⛔ mã biến/mã quy
  * tắc trong câu. Công thức lạ ⇒ "Công thức tự nhập", ⛔ đoán số.
  */
-function _al_accessory_item_formula_html(helper, value) {
+function _al_accessory_item_formula_html(helper, value, opts) {
     var info = typeof helper.describeFormula === "function"
-        ? helper.describeFormula(value)
+        ? helper.describeFormula(value, opts)
         : { text: __("Công thức tự nhập"), linkable: false, rule_code: "" };
     var html = '<div class="al-formula-desc" style="font-size:11px;color:#475569;'
         + 'margin-top:3px;line-height:1.45;">'
@@ -388,11 +388,17 @@ function _al_accessory_item_render(frm, cdt, cdn, attempt) {
     }
 
     var helper = window.AlumGlassRuleHelper;
+    var formulaMeta = {
+        variables: (typeof helper.cachedInputVariables === "function")
+            ? helper.cachedInputVariables() : [],
+        field_meta: (typeof helper.cachedInputFields === "function")
+            ? helper.cachedInputFields("AL Accessory Item") : [],
+    };
     $wrap.html(
         '<div style="margin:4px 0 2px;">'
         + '<button type="button" class="btn btn-xs btn-default" data-role="open-insert">'
         + "🧩 " + __("Chọn công thức") + "</button>"
-        + _al_accessory_item_formula_html(helper, row.qty_formula)
+        + _al_accessory_item_formula_html(helper, row.qty_formula, formulaMeta)
         + "</div>"
     );
     $wrap.off(".alrule");

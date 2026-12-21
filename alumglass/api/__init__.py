@@ -1,6 +1,35 @@
+import copy
 import json
+
 import frappe
 from frappe import _
+
+
+def _request_cache_get(namespace, key, builder):
+    """Cache metadata tĩnh TRONG PHẠM VI 1 REQUEST (treo ở `frappe.local`).
+
+    Không có `frappe.local` (stub test thuần) ⇒ gọi thẳng `builder`, ⛔ cache.
+    Trả bản sao để nơi dùng sửa kết quả ⛔ làm bẩn cache dùng chung.
+    """
+    local = getattr(frappe, "local", None)
+    if local is None:
+        return builder()
+    try:
+        cache = getattr(local, "_alumglass_api_request_cache", None)
+        if cache is None:
+            cache = {}
+            local._alumglass_api_request_cache = cache
+    except Exception:
+        return builder()
+    try:
+        bucket = cache.setdefault(str(namespace), {})
+        ckey = key if isinstance(key, (str, int, float, bool, tuple)) else json.dumps(
+            key, sort_keys=True, ensure_ascii=False, default=str)
+        if ckey not in bucket:
+            bucket[ckey] = builder()
+        return copy.deepcopy(bucket[ckey])
+    except Exception:
+        return builder()
 
 # Registry field công thức (thay FORMULA_DOCTYPE_REGISTRY hardcode trong JS).
 # DEV3 tiêu thụ qua `frappe.call("alumglass.api.get_formula_fields", ...)`.
@@ -692,12 +721,17 @@ def resolve_item_rule(rule_code, input_value):
 
 
 @frappe.whitelist()
-def preview_rule(rule_code, input_value=None):
+def preview_rule(rule_code, input_value=None, context=None):
     """Thử tra 1 giá trị trên `AL Rule` — dùng cho nút "Thử tra" của form.
 
     Hợp đồng trả về: xem `ALRule.preview()` (thiết kế
     `docs/design/tra-cuu-quy-tac-de-hieu.md` §3.2). Logic nằm ở controller để
     form và API dùng CHUNG một nguồn.
+
+    `context` (tuỳ chọn): ngữ cảnh dòng/BOM client gửi để tính thử
+    `input_expression` khi `input_value` trống. Chỉ chuyển tiếp sang
+    `ALRule.preview` (biểu thức chạy qua `safe_eval` allowlist); ⛔ ghi DB,
+    ⛔ dùng để ghi đè cấu hình/kết quả quy tắc.
 
     Quyền: đọc `AL Rule` (cùng cổng với `resolve_item_rule`). Trạng thái
     NGHIỆP VỤ (rule tắt / không khớp / chưa có dòng) ⇒ `success: True` +
@@ -711,49 +745,39 @@ def preview_rule(rule_code, input_value=None):
         frappe.throw(_(
             "Không tìm thấy quy tắc \"{0}\" — chọn lại quy tắc trong danh sách."
         ).format(rule_code))
-    return doc.preview(input_value)
-
-
-#: Biến THEO DÒNG ánh xạ thẳng sang cột của `AL Glass Master` — giá trị có
-#: được là nhờ ĐÃ CHỌN KÍNH cho dòng, nên chỉ dòng kính mới có. Các biến theo
-#: dòng còn lại do engine tự TÍNH/nạp cho MỌI dòng BOM (xem
-#: `rule_input.ROW_RESOLVABLE_VARIABLES`) ⇒ `computed = True`, client cho chọn
-#: mọi dòng BOM thay vì chỉ dòng kính (§7.6).
-_GLASS_MASTER_VARIABLES = frozenset({
-    "total_thick_mm", "glass_thick", "glass_type", "max_area_m2",
-    "glass_name", "glass_type_name",
-})
+    if isinstance(context, str):
+        try:
+            context = json.loads(context)
+        except Exception:  # noqa: BLE001 — context rác ⇒ bỏ qua, ⛔ chặn lượt thử
+            context = None
+    if not isinstance(context, dict):
+        context = None
+    return doc.preview(input_value, context=context)
 
 
 @frappe.whitelist()
 def get_rule_input_variables():
-    """Danh mục biến để quy tắc khai "Tra theo" — kèm cờ ĐỌC ĐƯỢC.
+    """Danh mục biến để quy tắc khai "Tra theo"/điều kiện — metadata động.
 
-    Trả list `[{name, label, category, scope, resolvable, computed}]`, sắp
-    xếp: biến đọc được TRƯỚC, rồi theo nhãn.
+    Nguồn DUY NHẤT là `AL Variable Library` qua `rule_input.variable_catalog`
+    (đọc mọi cột metadata, chuẩn hoá `scope` theo `usage`/nhóm). Trả list
+    `[{name, label, category, group_label, scope, resolvable, computed,
+    var_type, usage, source_doctype, source_field, source_link_field,
+    is_active, description}]`, sắp xếp: biến đọc được TRƯỚC, rồi theo nhãn.
 
-    `resolvable = False` nghĩa là biến THEO DÒNG mà engine KHÔNG nạp ở bước
-    chọn mã (vd `width`, `qty`, `unit_qty`, `total_qty`, `line_total`) —
-    chọn nó cho quy tắc sẽ ra 0 ÂM THẦM; client phải cảnh báo trước khi lưu.
-    Biến toàn cục luôn `True` (engine đọc từ inputs của lượt tính).
+    Không còn danh sách biến/field cứng: resolver tổng quát đọc được mọi
+    field của dòng/nguồn liên kết theo metadata (`source_doctype`,
+    `source_field`, `source_link_field`), kể cả field tuỳ chỉnh ⇒ biến đang
+    bật được coi `resolvable = True`; biến TẮT (`is_active = 0`) ⇒ False.
+    `computed = True` với biến theo dòng đọc được (giá trị do engine tính/nạp
+    cho dòng BOM).
 
-    `computed = True` (§7.6): biến THEO DÒNG đọc được, nhưng giá trị do engine
-    TÍNH/nạp cho MỌI dòng BOM (`weight_per_unit`, `unit_price`,
-    `calc_pattern`, `item_code`, `color`, `supplier_location`,
-    `install_position`, `cut_angle`, `note`, `has_weight`) — ⛔ phải field của
-    `AL Glass Master`. Client dùng cờ này để cho chọn MỌI dòng BOM thay vì
-    chỉ dòng kính; biến kính (`total_thick_mm`, `glass_type`…) vẫn `False`.
-
-    Quyền: đọc `AL Rule` — cùng cổng với `preview_rule` (danh mục biến chỉ
-    dùng cho cấu hình quy tắc, ⛔ mở cho user lạ).
+    Quyền: đọc `AL Rule` — cùng cổng với `preview_rule`.
     """
     _require_doctype_read_permission(
         "AL Rule", " nên không xem được danh mục biến tra cứu")
     try:
-        rows = frappe.get_all(
-            "AL Variable Library",
-            fields=["name", "var_label", "group_label"],
-        ) or []
+        catalog = rule_input.variable_catalog(active_only=False)
     except Exception as exc:  # noqa: BLE001 — lỗi hạ tầng ⛔ phơi ra UI
         frappe.log_error(
             "get_rule_input_variables: không đọc được AL Variable Library — %s"
@@ -763,32 +787,78 @@ def get_rule_input_variables():
         return []
 
     out = []
-    for row in rows:
-        name = (row.get("name") or "").strip()
+    for meta in catalog:
+        name = (meta.get("name") or "").strip()
         if not name:
             continue
-        category = (row.get("group_label") or "").strip()
-        scope = (rule_input.ROW_SCOPE
-                 if category == rule_input.ROW_LITERAL_CATEGORY
-                 else rule_input.GLOBAL_SCOPE)
-        resolvable = (True if scope == rule_input.GLOBAL_SCOPE
-                      else rule_input.is_row_variable_resolvable(name))
-        computed = bool(
-            scope == rule_input.ROW_SCOPE and resolvable
-            and name not in _GLASS_MASTER_VARIABLES)
+        scope = meta.get("scope") or rule_input.GLOBAL_SCOPE
+        resolvable = bool(meta.get("resolvable", True))
+        active = bool(
+            meta.get("is_active") not in (0, "0", False, "false"))
+        if not active:
+            resolvable = False
         out.append({
             "name": name,
-            "label": (row.get("var_label") or "").strip() or name,
-            "category": category,
+            "label": (meta.get("var_label") or "").strip() or name,
+            "category": (meta.get("group_label") or "").strip(),
+            "group_label": (meta.get("group_label") or "").strip(),
             "scope": scope,
             "resolvable": resolvable,
-            "computed": computed,
+            "computed": bool(scope == rule_input.ROW_SCOPE and resolvable),
+            "var_type": meta.get("var_type") or "",
+            "usage": meta.get("usage") or "",
+            "source_doctype": meta.get("source_doctype") or "",
+            "source_field": meta.get("source_field") or "",
+            "source_link_field": meta.get("source_link_field") or "",
+            "description": meta.get("description") or "",
+            "is_active": 1 if active else 0,
         })
     out.sort(key=lambda item: (
         0 if item["resolvable"] else 1,
         item["label"].casefold(),
         item["name"],
     ))
+    return out
+
+
+@frappe.whitelist()
+def get_rule_input_fields(doctype):
+    """Danh sách field của 1 doctype (kể cả field tuỳ chỉnh) cho UI quy tắc.
+
+    Để giao diện chọn được field/điều kiện BẤT KỲ của dòng BOM hoặc bảng
+    nguồn mà ⛔ danh sách cứng trong JS. Kiểm quyền đọc `AL Rule` + quyền
+    đọc chính doctype đó; chỉ trả metadata cần cho chọn (name, label,
+    fieldtype, options), ⛔ dữ liệu bản ghi.
+    """
+    _require_doctype_read_permission(
+        "AL Rule", " nên không xem được danh sách field tra cứu")
+    doctype = (doctype or "").strip() if isinstance(doctype, str) else ""
+    if not doctype:
+        return []
+    try:
+        if not frappe.has_permission(doctype, "read"):
+            return []
+        meta = frappe.get_meta(doctype)
+    except Exception:  # noqa: BLE001 — doctype lạ/không tồn tại ⇒ []
+        return []
+    skip_types = {
+        "Section Break", "Column Break", "Tab Break", "HTML", "Button",
+        "Table", "Table MultiSelect",
+    }
+    out = []
+    for field in meta.get("fields") or []:
+        getter = field.get if isinstance(field, dict) else (
+            lambda key, default=None, f=field: getattr(f, key, default))
+        fieldname = getter("fieldname")
+        fieldtype = getter("fieldtype") or ""
+        if not fieldname or fieldtype in skip_types:
+            continue
+        out.append({
+            "fieldname": fieldname,
+            "label": getter("label") or fieldname,
+            "fieldtype": fieldtype,
+            "options": getter("options") or "",
+        })
     return out
 
 
@@ -1890,6 +1960,26 @@ def _variable_ui_flags(
     }
 
 
+def _load_glass_master_rows():
+    """Danh mục kính chuẩn cho ô chọn kính — 1 truy vấn, cache theo request."""
+    try:
+        return frappe.get_all(
+            "AL Glass Master",
+            fields=["name", "glass_code", "glass_name",
+                    "total_thick_mm", "item_code"],
+            order_by="glass_name asc, name asc",
+        ) or []
+    except Exception:
+        try:
+            return frappe.get_all(
+                "AL Glass Master",
+                fields=["name", "glass_name"],
+                order_by="name asc",
+            ) or []
+        except Exception:
+            return []
+
+
 @frappe.whitelist()
 def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
     """Lấy danh sách biến từ Variable Set của BOM.
@@ -2054,12 +2144,18 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
             })
 
     # ── 2. System variables từ AL Variable Library (DATA-DRIVEN) ──
-    for sv in frappe.get_all("AL Variable Library",
-                              filters={"is_system": 1},
-                              fields=["var_name", "var_label", "var_type",
-                                      "default_value", "description",
-                                      "link_doctype", "select_options",
-                                      "group_label", "usage"]):
+    _system_var_rows = _request_cache_get(
+        "pc_system_vars", "all",
+        lambda: frappe.get_all(
+            "AL Variable Library",
+            filters={"is_system": 1},
+            fields=["var_name", "var_label", "var_type",
+                    "default_value", "description",
+                    "link_doctype", "select_options",
+                    "group_label", "usage"],
+        ),
+    )
+    for sv in _system_var_rows:
         flags = _variable_ui_flags(
             sv["var_name"],
             link_doctype=sv.get("link_doctype") or "",
@@ -2108,9 +2204,11 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
     # không tự quyết định/hardcode tên biến nữa — chỉ đọc cờ này. Thêm
     # dimension mới (kể cả cho kính) = thêm 1 record Mapping, KHÔNG cần sửa
     # code JS.
-    _pricing_dim_vars = set(
-        frappe.get_all("AL Variable Dimension Mapping", filters={"is_active": 1}, pluck="variable_name")
-    )
+    _pricing_dim_vars = set(_request_cache_get(
+        "pc_pricing_dim_vars", "all",
+        lambda: frappe.get_all(
+            "AL Variable Dimension Mapping", filters={"is_active": 1}, pluck="variable_name"),
+    ))
     for v in variables:
         v["is_pricing_dimension"] = v.get("var_name") in _pricing_dim_vars
 
@@ -2134,7 +2232,8 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
     )
 
     glass_groups = []
-    slug_labels_kinh = _get_slug_labels()
+    slug_labels_kinh = _request_cache_get(
+        "pc_slug_labels", "all", _get_slug_labels)
     _bom_items_for_glass = list(bom_set.get("items", []) or [])
     _glass_cats = fetch_glass_category_codes(
         {it.get("category", "") for it in _bom_items_for_glass
@@ -2145,22 +2244,8 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
     # kính — kính đại diện chỉ là mã vị trí trên AL Bom Item.
     _glass_master_rows = []
     if any(it.get("category") in _glass_cats for it in _bom_items_for_glass):
-        try:
-            _glass_master_rows = frappe.get_all(
-                "AL Glass Master",
-                fields=["name", "glass_code", "glass_name",
-                        "total_thick_mm", "item_code"],
-                order_by="glass_name asc, name asc",
-            ) or []
-        except Exception:
-            try:
-                _glass_master_rows = frappe.get_all(
-                    "AL Glass Master",
-                    fields=["name", "glass_name"],
-                    order_by="name asc",
-                ) or []
-            except Exception:
-                _glass_master_rows = []
+        _glass_master_rows = _request_cache_get(
+            "pc_glass_master_rows", "all", _load_glass_master_rows)
     _gm_by_name, _gm_alias = index_glass_masters(_glass_master_rows)
     _glass_options = [
         {
@@ -2442,6 +2527,13 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
     color_groups = []
     _seen_color_rep = set()
     _category_label_cache = {}
+    try:
+        from alumglass.api.pricing_center import COLOR_STANDARD_QUERY, _color_doctype
+        _color_group_doctype = _color_doctype()
+        _color_group_query = COLOR_STANDARD_QUERY
+    except Exception:
+        _color_group_doctype = ""
+        _color_group_query = ""
 
     def _category_label(code):
         if not code:
@@ -2473,6 +2565,8 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
             "slug": item.get("slug") or "",
             "category": category_code,
             "category_label": category_label or _("Khác"),
+            "color_doctype": _color_group_doctype,
+            "color_query": _color_group_query,
         })
 
     for item in bom_set.get("items", []) or []:
@@ -2496,13 +2590,19 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
     # `ui_unit` + bảng `variable_roles`, ⛔ tự đoán theo tên biến.
     variable_roles = {}
     variable_keys = {}
+    color_doctype = ""
+    color_query = ""
     try:
         from alumglass.api.pricing_center import (
+            COLOR_STANDARD_QUERY,
             VARIABLE_KEYS,
+            _color_doctype,
             enrich_variables_with_roles,
         )
         variable_roles = enrich_variables_with_roles(variables)
         variable_keys = dict(VARIABLE_KEYS)
+        color_doctype = _color_doctype()
+        color_query = COLOR_STANDARD_QUERY
     except Exception as exc:
         variable_roles = {}
         variable_keys = {}
@@ -2542,6 +2642,8 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
             v.get("is_system", False), v.get("sort_order", 0))),
         "variable_roles": variable_roles,
         "variable_keys": variable_keys,
+        "color_doctype": color_doctype,
+        "color_query": color_query,
     }
 
 
@@ -2692,6 +2794,10 @@ _TRACE_SKIP = ("TONG_", "GIA_", "PROFIT", "VAT", "DON_GIA", "NC_", "OH_", "CP")
 
 def _get_slug_labels():
     """slug → label (AL Slug Library). Trả về {} nếu chưa có doctype/record."""
+    return _request_cache_get("pc_slug_labels", "all", _get_slug_labels_uncached)
+
+
+def _get_slug_labels_uncached():
     try:
         return {
             r["slug"]: r["label"] for r in frappe.get_all(
@@ -2703,6 +2809,10 @@ def _get_slug_labels():
 
 def _get_bucket_names():
     """bucket_code → bucket_name (AL Cost Bucket)."""
+    return _request_cache_get("pc_bucket_names", "all", _get_bucket_names_uncached)
+
+
+def _get_bucket_names_uncached():
     try:
         return {
             r["bucket_code"]: r["bucket_name"] for r in frappe.get_all(
@@ -3016,6 +3126,70 @@ def _fmt_with_unit(value, unit):
     return text if text == "—" else text + (unit or "")
 
 
+def _rule_field_display_meta(fieldname):
+    """Metadata hiển thị của field trong quy tắc — lấy từ Thư viện biến.
+
+    Trả `{label, aliases}`; ⛔ suy theo tên field cứng. Biến khai
+    `source_doctype`+`source_field` (kể cả alias tên cũ) dùng chung nhãn
+    `var_label`; không có metadata thì để rỗng cho nơi gọi fallback.
+    """
+    field = str(fieldname or "").strip()
+    if not field:
+        return {"label": "", "aliases": []}
+    try:
+        catalog = rule_input.variable_catalog(active_only=False)
+    except Exception:  # noqa: BLE001 — chỉ hiển thị, lỗi DB ⛔ làm sập
+        catalog = []
+    exact = next((m for m in catalog if m.get("name") == field), None)
+    canonical = rule_input.canonical_variable_name(field, catalog) or field
+    aliases = [field]
+    for name in (canonical,):
+        if name and name not in aliases:
+            aliases.append(name)
+    for meta in catalog:
+        name = meta.get("name") or ""
+        if not name:
+            continue
+        same_source = (meta.get("source_field") == field
+                       or rule_input.canonical_variable_name(
+                           name, catalog) == canonical)
+        if same_source and name not in aliases:
+            aliases.append(name)
+    label = ""
+    if exact:
+        label = (exact.get("var_label") or "").strip()
+    if not label:
+        for meta in catalog:
+            if meta.get("name") in aliases:
+                label = (meta.get("var_label") or "").strip()
+                if label:
+                    break
+    return {"label": label, "aliases": aliases}
+
+
+def _rule_field_shown_value(line, fieldname):
+    """Giá trị/hiển thị của field nguồn đã lưu trên dòng kết quả (tổng quát)."""
+    if not line or not fieldname:
+        return "", None
+    meta = _rule_field_display_meta(fieldname)
+    raw = None
+    used_field = fieldname
+    for alias in meta["aliases"]:
+        if raw is None and line.get(alias) is not None:
+            raw = line.get(alias)
+            used_field = alias
+        renamed = line.get(alias + "_name")
+        if renamed not in (None, ""):
+            return str(renamed), raw
+    if raw is None:
+        return "", None
+    renamed = line.get(used_field + "_name")
+    if renamed not in (None, ""):
+        return str(renamed), raw
+    unit = display_unit(used_field)
+    return _fmt_with_unit(raw, unit), raw
+
+
 def _glass_detail(line):
     """Câu mô tả thông số kính ĐÃ LƯU — nhãn người đọc.
 
@@ -3302,23 +3476,13 @@ def explain_bom_line(quotation_item_name, slug, result_json=None, parent=None):
             # Đọc dòng đó từ CÙNG JSON kết quả (không tính lại engine).
             detail = 'Giá trị lấy từ dòng "%s" — %s' % (ref_label, ref_glass)
             if ref_field:
-                ref_value = (ref_line or {}).get(ref_field)
-                # Alias: dữ liệu cũ chỉ có 1 trong 2 tên (total_thick_mm /
-                # glass_thick) — đọc tên còn lại thay vì bỏ trống.
-                if ref_value is None:
-                    if ref_field == "glass_thick":
-                        ref_value = (ref_line or {}).get("total_thick_mm")
-                    elif ref_field == "total_thick_mm":
-                        ref_value = (ref_line or {}).get("glass_thick")
-                if ref_value is not None:
-                    if ref_field == "glass_type":
-                        shown = (ref_line or {}).get("glass_type_name") or ""
-                    else:
-                        shown = _fmt_with_unit(
-                            ref_value, display_unit(ref_field))
-                    if shown:
-                        detail += " Giá trị dùng để chọn mã: %s = %s." % (
-                            display_label(ref_field), shown)
+                shown, ref_value = _rule_field_shown_value(ref_line, ref_field)
+                if ref_value is not None and shown:
+                    meta = _rule_field_display_meta(ref_field)
+                    label = (meta.get("label")
+                             or display_label(ref_field) or ref_field)
+                    detail += " Giá trị dùng để chọn mã: %s = %s." % (
+                        label, shown)
             add_step("glass_source", "Nguồn giá trị kính", detail)
         else:
             # `uses_glass` đúng nhờ cờ `is_glass_row` của DÒNG ĐƯỢC THAM

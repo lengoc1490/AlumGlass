@@ -6,8 +6,8 @@ Kiểm chứng:
 2. current_version được set trên AL BOM
 3. al_bom_version được pin vào Quotation Item
 4. Kết quả GIA_VAT khớp BOM gốc (cùng BOM) ≈ 21,095,250 (dung sai <1000)
-   — bộ phụ kiện Draho ACC-CDMQ-2C-DRAHO, tổ hợp «Khóa đơn điểm + Bản lề Cối +
-   Tay nắm cửa đi» = 995.900 VND (thay bộ cũ VL_PK = 2.000.000)
+   — bộ phụ kiện Draho mới ACC-CDMQ-2C-DRAHO (13 dòng, tay nắm MZS20 cố
+   định), tổ hợp «Khóa đơn điểm + Bản lề Cối» = 995.900 VND
 5. Backward-compat: BOM đã có version Published → giữ nguyên, không tạo lại
 """
 import json
@@ -65,7 +65,9 @@ class TestBomVersionAutoCreate(FrappeTestCase):
             """INSERT INTO `tabQuotation Item`
                (name, parent, parentfield, parenttype, item_code, item_name, qty,
                 uom, stock_uom, al_bom, al_bom_version, al_bom_vars, idx)
-               VALUES (%s, %s, 'items', 'Quotation', 'CDMQ-2C', 'Cua 2 canh', 1,
+               VALUES (%s, %s, 'items', 'Quotation',
+                       'CDMQ-2C + FIX',
+                       'Cửa đi mở quay 2 cánh + Vách kính cố định', 1,
                        'Kg', 'Kg', %s, '', %s, 1)""",
             (QI_NAME, QTN_NAME, bom_name,
              json.dumps({
@@ -75,7 +77,6 @@ class TestBomVersionAutoCreate(FrappeTestCase):
                  "aluminum_surface": "POWDER_COATED",
                  "loai_khoa": "Khóa đơn điểm",
                  "loai_ban_le": "Bản lề Cối",
-                 "loai_tay_nam": "Tay nắm cửa đi",
              })))
         frappe.db.commit()
         return QI_NAME

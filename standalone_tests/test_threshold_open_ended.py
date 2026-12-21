@@ -348,8 +348,18 @@ def test_threshold_row_json_to_value_khong_bat_buoc():
     # Nhãn + mô tả GIỮ NGUYÊN (nhãn đã nói "bỏ trống = trở lên").
     assert to_field["label"] == "Đến (bỏ trống = trở lên)", to_field
     assert not to_field.get("reqd"), to_field
-    # `Từ` vẫn bắt buộc.
-    assert by_name["from_value"].get("reqd") == 1, by_name["from_value"]
+    # `Từ` có 2 dạng (số hoặc chữ/ngày) nên metadata KHÔNG đánh dấu bắt buộc
+    # riêng ô số; `validate_threshold_rows` vẫn chặn dòng thiếu cả hai mốc.
+    assert "from_value_text" in by_name and "to_value_text" in by_name, by_name
+    assert not by_name["from_value"].get("reqd"), by_name["from_value"]
+    assert not by_name["from_value_text"].get("reqd"), by_name["from_value_text"]
+    try:
+        rule_engine.validate_threshold_rows(
+            [{"to_value": 10, "result_value": 1}], "result_value", "AL Rule")
+    except Exception:
+        pass
+    else:
+        raise AssertionError("dòng thiếu cả Từ số lẫn Từ chữ/ngày phải bị chặn")
 
 
 # ═══════════════════════════════════════════════════════════════════

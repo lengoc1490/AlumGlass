@@ -11,6 +11,13 @@ _SNAPSHOT_SKIP_FIELDTYPES = frozenset({
     "Section Break", "Column Break", "Tab Break", "HTML", "Button",
     "Table", "Table MultiSelect",
 })
+#: Khoá CŨ/không còn trong meta `AL Bom Item` — ⛔ đưa vào snapshot mới.
+#: `rule_input_expr` đã bỏ khỏi AL Bom Item (dữ liệu tra khai trên `AL Rule`
+#: + `rule_input_row`); `glass_thick`/`glass_thickness` là tên cũ, tên chuẩn
+#: trùng field `AL Glass Master` là `total_thick_mm`.
+_SNAPSHOT_LEGACY_FIELDNAMES = frozenset({
+    "rule_input_expr", "glass_thick", "glass_thickness",
+})
 
 
 class ALBOMVersion(Document):
@@ -222,13 +229,21 @@ class ALBOMVersion(Document):
 
     @staticmethod
     def _snapshot_item_row(item, data_fields):
-        """1 dòng AL Bom Item → dict MỌI field dữ liệu.
+        """1 dòng AL Bom Item → dict MỌI field dữ liệu CÒN trong meta.
 
         Meta-driven để thêm field mới vào DocType là snapshot tự có, KHÔNG phải
         nhớ sửa hàm này (đúng lớp lỗi D6/F4a: snapshot cũ liệt kê tay 12 field
         nên field Link thêm sau đó — `default_color` — rơi mất im lặng).
+
+        Chỉ lấy field có trong `data_fields` (đọc từ meta hiện tại) và bỏ khoá
+        legacy (`rule_input_expr`, `glass_thick`…) ⇒ snapshot mới không sinh
+        lại tham chiếu cũ/nhập nhằng.
         """
-        return {fn: item.get(fn) for fn in data_fields}
+        return {
+            fn: item.get(fn)
+            for fn in (data_fields or ())
+            if fn and fn not in _SNAPSHOT_LEGACY_FIELDNAMES
+        }
 
     @staticmethod
     def _get_bom_item_data_fields():
@@ -239,5 +254,6 @@ class ALBOMVersion(Document):
             for f in meta.get("fields", [])
             if f.get("fieldname")
             and f.get("fieldname") not in _SNAPSHOT_SKIP_FIELDNAMES
+            and f.get("fieldname") not in _SNAPSHOT_LEGACY_FIELDNAMES
             and f.get("fieldtype") not in _SNAPSHOT_SKIP_FIELDTYPES
         ]

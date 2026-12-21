@@ -87,14 +87,16 @@ STUB.db.set_value = _db_set_value
 # ═══════════════════════════════════════════════════════════════════
 VARIABLES = [
     {"name": "glass_thick", "group_label": "Row Literals",
-     "var_label": "Độ dày kính"},
+     "var_label": "Độ dày kính", "source_doctype": "AL Glass Master",
+     "source_field": "total_thick_mm"},
     {"name": "total_thick_mm", "group_label": "Row Literals",
-     "var_label": "Độ dày kính"},
+     "var_label": "Độ dày kính", "source_doctype": "AL Glass Master",
+     "source_field": "total_thick_mm"},
     {"name": "glass_type", "group_label": "Row Literals",
-     "var_label": "Loại kính"},
+     "var_label": "Loại kính", "source_doctype": "AL Glass Master",
+     "source_field": "glass_type"},
     {"name": "H_mm", "group_label": "Kích thước", "var_label": "Chiều cao"},
-    # Biến THEO DÒNG nhưng engine KHÔNG nạp ở bước chọn mã — chọn vào quy
-    # tắc ROW là ra 0 âm thầm (lỗ hổng đã vá).
+    # Biến theo dòng: đọc được từ dòng/nguồn theo metadata (mọi field).
     {"name": "width", "group_label": "Row Literals", "var_label": "Chiều rộng"},
     {"name": "height", "group_label": "Row Literals",
      "var_label": "Chiều cao cánh"},
@@ -507,6 +509,7 @@ RULES = [
 def _load_rules():
     base._reset_stub()
     STUB.set_get_all("AL Rule", RULES)
+    STUB.set_get_all("AL Variable Library", VARIABLES)
     STUB.set_get_all("AL Material Category", [
         {"name": "VL_KINH", "requires_glass_master": 1},
         {"name": "VL_NHOM"},
@@ -637,6 +640,10 @@ def test_bom_set_canh_bao_dong_nguon_khong_con_trong_bo():
 
 def test_bom_set_canh_bao_bien_khong_doc_duoc():
     _load_rules()
+    # Biến tắt (is_active=0) ⇒ engine không đọc được ở bước chọn mã.
+    inactive = [dict(row, is_active=0) if row["name"] == "width" else row
+                for row in VARIABLES]
+    STUB.set_get_all("AL Variable Library", inactive)
     MSGPRINTS.clear()
     messages = _warn_doc([
         _rule_row_doc("RULE-ROW-WIDTH", "khung_tren"),
@@ -649,8 +656,13 @@ def test_bom_set_canh_bao_bien_khong_doc_duoc():
     assert "width" not in message, message
 
 
-def test_bom_set_canh_bao_nguon_khong_phai_dong_kinh():
-    """Biến kính mà dòng nguồn không phải dòng kính ⇒ cảnh báo rõ."""
+def test_bom_set_khong_canh_bao_theo_ten_dong_kinh_cung():
+    """Không còn cảnh báo đặc thù "dòng kính" theo tên doctype/field cứng.
+
+    Runtime resolver tổng quát kiểm nguồn thực tế của dòng nguồn và báo
+    thiếu nguồn (`row_no_data`); bước kiểm cấu hình BOM chỉ cảnh báo các
+    trường hợp thiếu khai (chưa chọn dòng, dòng mất, biến tắt...).
+    """
     _load_rules()
     MSGPRINTS.clear()
     messages = _warn_doc([
@@ -658,11 +670,7 @@ def test_bom_set_canh_bao_nguon_khong_phai_dong_kinh():
         {"slug": "khung_tren", "idx": 1, "line_name": "Khung trên",
          "category": "VL_NHOM"},
     ])
-    assert len(messages) == 1, messages
-    message = messages[0]["message"]
-    assert "Khung trên" in message, message
-    assert "không phải dòng kính" in message, message
-    assert "Lấy dữ liệu từ dòng" in message, message
+    assert messages == [], messages
 
 
 def test_bom_set_da_chon_dong_hop_le_thi_khong_canh_bao():
@@ -842,11 +850,14 @@ def test_al_rule_json_co_hai_field_moi():
 # ═══════════════════════════════════════════════════════════════════
 PATCH_BASE_VARIABLES = [
     {"name": "glass_thick", "group_label": "Row Literals",
-     "var_label": "Độ dày kính (tên cũ)"},
+     "var_label": "Độ dày kính (tên cũ)",
+     "source_doctype": "AL Glass Master", "source_field": "total_thick_mm"},
     {"name": "total_thick_mm", "group_label": "Row Literals",
-     "var_label": "Độ dày kính"},
+     "var_label": "Độ dày kính",
+     "source_doctype": "AL Glass Master", "source_field": "total_thick_mm"},
     {"name": "glass_type", "group_label": "Row Literals",
-     "var_label": "Loại kính"},
+     "var_label": "Loại kính",
+     "source_doctype": "AL Glass Master", "source_field": "glass_type"},
     {"name": "width", "group_label": "Row Literals", "var_label": "Chiều rộng"},
     {"name": "H_mm", "group_label": "Kích thước", "var_label": "Chiều cao"},
     {"name": "W_mm", "group_label": "Kích thước", "var_label": "Chiều rộng"},
@@ -1162,19 +1173,27 @@ ROW_RESOLVABLE_EXPECTED = frozenset({
 
 
 def test_row_resolvable_variables_dung_hop_engine_doc():
-    assert rule_input.ROW_RESOLVABLE_VARIABLES == ROW_RESOLVABLE_EXPECTED, \
-        sorted(rule_input.ROW_RESOLVABLE_VARIABLES)
-    for name in ROW_RESOLVABLE_EXPECTED:
+    """Không còn danh sách cứng: mọi biến có trong AL Variable Library đều
+    đọc được theo metadata (kể cả `width`/field tuỳ chỉnh); biến lạ ⇒ False."""
+    _load_rules()
+    for name in ("total_thick_mm", "glass_thick", "glass_type",
+                 "width", "height", "unit_qty"):
         assert rule_input.is_row_variable_resolvable(name), name
-    # Biến là KẾT QUẢ công thức / cột không nằm trong 2 nguồn ⇒ ⛔ đọc được.
-    for name in ("width", "height", "qty", "unit_qty", "total_qty",
-                 "line_total"):
-        assert not rule_input.is_row_variable_resolvable(name), name
     assert rule_input.is_row_variable_resolvable(" glass_type "), (
         "phải bỏ khoảng trắng trước khi so")
-    assert not rule_input.is_row_variable_resolvable("scrap_pct"), (
-        "scrap_pct đã bị gỡ khỏi biến theo dòng engine nạp ở bước chọn mã")
-    assert not rule_input.is_row_variable_resolvable(""), "chuỗi rỗng"
+    for name in ("qty", "total_qty", "line_total", "scrap_pct", ""):
+        assert not rule_input.is_row_variable_resolvable(name), name
+    # Biến tắt (is_active=0) không dùng được.
+    off = [dict(row, is_active=0) if row["name"] == "width" else row
+           for row in VARIABLES]
+    STUB.set_get_all("AL Variable Library", off)
+    assert not rule_input.is_row_variable_resolvable("width")
+    # Biến mới thêm vào thư viện đọc được ngay, không sửa mã.
+    STUB.set_get_all("AL Variable Library", VARIABLES + [
+        {"name": "custom_finish", "group_label": "Row Literals",
+         "var_label": "Màu hoàn thiện", "source_doctype": "AL Bom Item",
+         "source_field": "custom_finish"}])
+    assert rule_input.is_row_variable_resolvable("custom_finish")
 
 
 API_VARIABLES = [
@@ -1217,20 +1236,31 @@ def test_api_get_rule_input_variables_co_co_resolvable():
     by_name = {row["name"]: row for row in rows}
     assert set(by_name) == {"width", "unit_qty", "total_thick_mm",
                             "glass_type", "H_mm"}, by_name
-    # width/unit_qty KHÔNG đọc được ở bước chọn mã.
-    assert by_name["width"]["resolvable"] is False, by_name["width"]
-    assert by_name["unit_qty"]["resolvable"] is False, by_name["unit_qty"]
-    for name in ("total_thick_mm", "glass_type", "H_mm"):
+    # Metadata động: mọi biến đang bật đều đọc được (kể cả width/unit_qty).
+    for name in ("width", "unit_qty", "total_thick_mm", "glass_type", "H_mm"):
         assert by_name[name]["resolvable"] is True, by_name[name]
     assert by_name["width"]["scope"] == "ROW", by_name["width"]
     assert by_name["H_mm"]["scope"] == "GLOBAL", by_name["H_mm"]
     assert by_name["glass_type"]["label"] == "Loại kính", by_name["glass_type"]
     assert by_name["H_mm"]["category"] == "Kích thước", by_name["H_mm"]
-    # Sắp xếp: đọc được TRƯỚC (theo nhãn), rồi không đọc được (theo nhãn).
-    assert [row["name"] for row in rows] == [
-        "H_mm", "glass_type", "total_thick_mm", "width", "unit_qty"], rows
-    assert [row["resolvable"] for row in rows] == [
-        True, True, True, False, False], rows
+    # Biến tắt ⇒ resolvable=False, xếp sau biến đang bật.
+    off_rows = [dict(row, is_active=0) if row["name"] == "width" else row
+                for row in API_VARIABLES] + [
+        {"name": "custom_finish", "var_name": "custom_finish",
+         "group_label": "Row Literals", "var_label": "Màu hoàn thiện",
+         "source_doctype": "AL Bom Item", "source_field": "custom_finish"}]
+    api_off, original_off = _api_with_variables(rows=off_rows)
+    try:
+        rows_off = api_off.get_rule_input_variables()
+    finally:
+        _restore_api(original_off)
+    by_name_off = {row["name"]: row for row in rows_off}
+    assert by_name_off["custom_finish"]["resolvable"] is True, by_name_off
+    assert by_name_off["width"]["resolvable"] is False, by_name_off["width"]
+    assert rows_off[-1]["name"] == "width", rows_off
+    # Biến thêm mới lên đầu/sắp theo nhãn, không danh sách cứng.
+    resolvable_names = [row["name"] for row in rows_off if row["resolvable"]]
+    assert "custom_finish" in resolvable_names, rows_off
 
 
 def test_api_get_rule_input_variables_kiem_quyen():
@@ -1247,8 +1277,10 @@ def test_api_get_rule_input_variables_kiem_quyen():
 
 
 def test_rule_validate_canh_bao_bien_khong_doc_duoc():
-    """⛔ throw; một msgprint nêu đúng việc cần làm."""
-    STUB.set_get_all("AL Variable Library", VARIABLES)
+    """Biến TẮT trong thư viện ⇒ một msgprint nêu đúng việc cần làm."""
+    inactive = [dict(row, is_active=0) if row["name"] == "width" else row
+                for row in VARIABLES]
+    STUB.set_get_all("AL Variable Library", inactive)
     MSGPRINTS.clear()
     rule = _rule(input_variable="width", input_label="")
     rule.validate()  # ⛔ được throw
@@ -1278,8 +1310,11 @@ def test_rule_validate_bien_doc_duoc_thi_khong_canh_bao():
 
 
 def test_preview_tra_kem_input_resolvable():
-    STUB.set_get_all("AL Variable Library", VARIABLES)
     rows = [{"from_value": 0, "to_value": 10, "result_value": 1}]
+    active_vars = [row for row in VARIABLES if row["name"] != "width"] + [
+        {"name": "width", "group_label": "Row Literals",
+         "var_label": "Chiều rộng", "is_active": 0}]
+    STUB.set_get_all("AL Variable Library", active_vars)
 
     bad = _rule(rule_type="THRESHOLD", input_variable="width",
                 input_scope="ROW", input_label="Chiều rộng",
@@ -1291,20 +1326,43 @@ def test_preview_tra_kem_input_resolvable():
                  threshold_rows=rows).preview(5)
     assert good["input_resolvable"] is True, good
 
+    # Biến mới / field tuỳ chỉnh có metadata đang bật ⇒ đọc được.
+    STUB.set_get_all("AL Variable Library", VARIABLES + [
+        {"name": "custom_finish", "group_label": "Row Literals",
+         "var_label": "Màu hoàn thiện", "source_doctype": "AL Bom Item",
+         "source_field": "custom_finish"}])
+    custom = _rule(rule_type="THRESHOLD", input_variable="custom_finish",
+                   input_scope="ROW", input_label="Màu hoàn thiện",
+                   threshold_rows=rows).preview(5)
+    assert custom["input_resolvable"] is True, custom
+
     legacy = _rule(rule_type="THRESHOLD", threshold_rows=rows).preview(5)
     assert legacy["input_resolvable"] is True, legacy
 
 
 def test_patch_item_bo_qua_bien_khong_doc_duoc():
+    """Biến không khai trong AL Variable Library ⇒ patch bỏ qua an toàn."""
+    _patch_setup(
+        rules=[_rule_row("RULE-NEP", "ITEM")],
+        item_rows=[_item_row("I1", "nep_tren", "RULE-NEP",
+                             "items.kinh_tren.khong_khai")])
+    summary = patch.execute()
+    assert summary["rules_written"] == 0, summary
+    assert SET_VALUE_CALLS == [], SET_VALUE_CALLS
+    assert any(("không đọc được" in item["reason"]
+                or "không có trong AL Variable Library" in item["reason"])
+               for item in summary["skipped_detail"]), summary
+
+
+def test_patch_item_dien_duoc_moi_bien_thu_vien_ke_ca_width():
+    """Mọi biến khai trong thư viện (vd `width`) đều điền được — không chặn cứng."""
     _patch_setup(
         rules=[_rule_row("RULE-NEP", "ITEM")],
         item_rows=[_item_row("I1", "nep_tren", "RULE-NEP",
                              "items.kinh_tren.width")])
     summary = patch.execute()
-    assert summary["rules_written"] == 0, summary
-    assert SET_VALUE_CALLS == [], SET_VALUE_CALLS
-    assert any("không đọc được" in item["reason"]
-               for item in summary["skipped_detail"]), summary
+    assert summary["rules_written"] == 1, summary
+    assert SET_VALUE_CALLS[0][2]["input_variable"] == "width", SET_VALUE_CALLS
 
 
 def test_patch_item_van_dien_bien_doc_duoc():
@@ -1606,6 +1664,7 @@ def _prepare_rule_source_orch(rule_row_extra=None, rule_extra=None):
         {"name": "IP-3", "item_code": "NEP-8", "price_list_rate": 50000,
          "price_list": "Standard Selling"},
     ])
+    st.set_get_all("AL Variable Library", VARIABLES)
     st.set_get_all("AL Glass Master", [
         {"name": "GM-01", "glass_name": "Kính trắng 8 mm",
          "total_thick_mm": 8, "glass_type": "Clear", "max_area_m2": 6.6}])
@@ -1842,18 +1901,14 @@ def test_api_get_rule_input_variables_co_computed():
     finally:
         _restore_api(original)
     by_name = {row["name"]: row for row in rows}
-    # Field của AL Glass Master ⇒ ⛔ "engine tính từ dòng".
-    for name in ("total_thick_mm", "glass_type"):
-        assert by_name[name]["computed"] is False, by_name[name]
-    # Biến engine nạp cho MỌI dòng BOM ⇒ computed.
-    for name in ("weight_per_unit", "unit_price"):
+    # Biến theo dòng đọc được (mọi field/nhóm Row Literals) ⇒ computed.
+    for name in ("total_thick_mm", "glass_type", "weight_per_unit",
+                 "unit_price", "width"):
+        assert by_name[name]["resolvable"] is True, by_name[name]
         assert by_name[name]["computed"] is True, by_name[name]
-    # Không đọc được ở bước chọn mã ⇒ ⛔ computed (đã có `resolvable=False`).
-    assert by_name["width"]["computed"] is False, by_name["width"]
     # Biến toàn cục ⇒ ⛔ computed.
     assert by_name["H_mm"]["computed"] is False, by_name["H_mm"]
-    # Các key cũ giữ nguyên.
-    assert by_name["total_thick_mm"]["resolvable"] is True, by_name
+    assert by_name["H_mm"]["resolvable"] is True, by_name["H_mm"]
 
 
 def test_variable_library_json_co_title_field():

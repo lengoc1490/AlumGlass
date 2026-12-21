@@ -138,6 +138,27 @@ def _run_to_b4(rule_name="Nẹp theo độ dày kính"):
         {"name": "VL_KINH", "requires_glass_master": 1},
         {"name": "VL_NHOM"},
     ])
+    # Metadata biến (AL Variable Library): alias `glass_thick` → field chuẩn
+    # `total_thick_mm` khai bằng `source_doctype` + `source_field` (không cứng).
+    st.set_get_all("AL Variable Library", [
+        {"name": "total_thick_mm", "var_name": "total_thick_mm",
+         "var_label": "Độ dày kính", "group_label": "Row Literals",
+         "source_doctype": "AL Glass Master",
+         "source_field": "total_thick_mm"},
+        {"name": "glass_thick", "var_name": "glass_thick",
+         "var_label": "Độ dày kính", "group_label": "Row Literals",
+         "source_doctype": "AL Glass Master",
+         "source_field": "total_thick_mm"},
+        {"name": "glass_type", "var_name": "glass_type",
+         "var_label": "Loại kính", "group_label": "Row Literals",
+         "source_doctype": "AL Glass Master", "source_field": "glass_type"},
+        {"name": "max_area_m2", "var_name": "max_area_m2",
+         "var_label": "Diện tích tối đa", "group_label": "Row Literals",
+         "source_doctype": "AL Glass Master", "source_field": "max_area_m2"},
+        {"name": "glass_name", "var_name": "glass_name",
+         "var_label": "Tên kính", "group_label": "Row Literals",
+         "source_doctype": "AL Glass Master", "source_field": "glass_name"},
+    ])
     # Rule THRESHOLD giả lập: input 8 → NEP-8 (cùng mã cho cả 2 tên biến).
     st.set_doc("AL Rule", "RULE-NEP", {
         "rule_name": rule_name,
@@ -882,6 +903,17 @@ def test_explain_rule_alias_reads_total_thick_fallback():
             "total_qty": 1, "unit_price": 50000, "line_total": 50000,
             "cost_bucket": "VL_NHOM", "calc_pattern": "LENGTH_ONLY",
         },
+    ])
+    # Alias tên cũ suy từ metadata thư viện (không bảng alias cứng).
+    base._STUB.set_get_all("AL Variable Library", [
+        {"name": "total_thick_mm", "var_name": "total_thick_mm",
+         "var_label": "Độ dày kính", "group_label": "Row Literals",
+         "source_doctype": "AL Glass Master",
+         "source_field": "total_thick_mm", "is_active": 1},
+        {"name": "glass_thick", "var_name": "glass_thick",
+         "var_label": "Độ dày kính", "group_label": "Row Literals",
+         "source_doctype": "AL Glass Master",
+         "source_field": "total_thick_mm", "is_active": 1},
     ])
     result = api.explain_bom_line("QI-0001", "nep")
     glass_step = result["steps"][1]

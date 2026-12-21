@@ -320,16 +320,23 @@ function desc_text(html) {
     return String(html).slice(open, end);
 }
 
+const ACCESSORY_META = {
+    variables: [
+        { name: "H_mm", var_label: "Chiều cao" },
+        { name: "n_panel", var_label: "Số cánh" },
+    ],
+};
+
 function testAccessoryDesc(api) {
     const simple = api._al_accessory_item_formula_html(
-        helper, "lookup_rule('RULE-BANLE-QTY', H_mm) * n_panel");
+        helper, "lookup_rule('RULE-BANLE-QTY', H_mm) * n_panel", ACCESSORY_META);
     eq(desc_text(simple), "Số lượng = kết quả tra quy tắc theo chiều cao × số cánh");
     assert(desc_text(simple).indexOf("RULE-") === -1, "câu ⛔ chứa mã quy tắc");
     assert(simple.indexOf('data-role="open-rule"') !== -1, "phải có nút Xem quy tắc");
     assert(simple.indexOf('data-rule-code="RULE-BANLE-QTY"') !== -1,
         "nút mang mã để mở form quy tắc");
 
-    const panels = api._al_accessory_item_formula_html(helper, "2 * n_panel");
+    const panels = api._al_accessory_item_formula_html(helper, "2 * n_panel", ACCESSORY_META);
     eq(desc_text(panels), "Số lượng = 2 × số cánh");
     assert(panels.indexOf('data-role="open-rule"') === -1,
         "công thức không có mã quy tắc ⇒ ⛔ nút Xem quy tắc");
@@ -512,6 +519,194 @@ check("ĐỐI CHỨNG ÂM — (5a) heading 'full' lặp câu quy tắc phải b�
         },
     };
     mustFail(() => testCompactHeading(broken), "heading 'full' lặp câu quy tắc");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// (6) Tham chiếu tường minh + ẩn/hiện ô "Lấy dữ liệu từ dòng" theo phạm vi
+// ═══════════════════════════════════════════════════════════════════════════
+function makeVisibilityEnv() {
+    const events = {
+        toggle: [], wrapper: [], gridDf: [], frmDf: [],
+    };
+    const gridRow = {
+        toggle_display(field, show) { events.toggle.push({ field, show }); },
+        grid_form: {
+            fields_dict: {
+                rule_input_row: {
+                    df: { hidden: 9 },
+                    $wrapper: { toggle(show) { events.wrapper.push(show); } },
+                },
+            },
+            set_df_property(field, prop, value) {
+                events.gridDf.push({ field, prop, value });
+            },
+        },
+    };
+    const frm = {
+        fields_dict: {
+            items: {
+                grid: {
+                    get_row(cdn) { return cdn === "row1" ? gridRow : null; },
+                },
+            },
+        },
+        set_df_property(...args) { events.frmDf.push(args); },
+    };
+    return { frm, gridRow, events };
+}
+
+function testRowSourceVisibility(api) {
+    const env = makeVisibilityEnv();
+    api._al_bom_item_set_row_source_visible(env.frm, "items", "row1", false);
+    assert(env.events.toggle.some((t) =>
+        t.field === "rule_input_row" && t.show === false),
+        "GLOBAL ⇒ phải ẩn ô rule_input_row bằng toggle_display");
+    eq(env.gridRow.grid_form.fields_dict.rule_input_row.df.hidden, 1,
+        "GLOBAL ⇒ df.hidden = 1");
+    eq(env.events.wrapper, [false], "GLOBAL ⇒ ẩn wrapper ô nguồn");
+    assert(env.events.gridDf.some((c) =>
+        c.field === "rule_input_row" && c.prop === "hidden" && c.value === 1),
+        "GLOBAL ⇒ grid_form.set_df_property hidden=1");
+    assert(env.events.frmDf.some((args) =>
+        args[0] === "items" && args[1] === "hidden" && args[2] === 1
+            && args[3] === "row1" && args[4] === "rule_input_row"),
+        "GLOBAL ⇒ frm.set_df_property ẩn ô của đúng dòng: "
+            + JSON.stringify(env.events.frmDf));
+
+    // ROW ⇒ hiện lại ô nguồn.
+    const env2 = makeVisibilityEnv();
+    api._al_bom_item_set_row_source_visible(env2.frm, "items", "row1", true);
+    assert(env2.events.toggle.some((t) =>
+        t.field === "rule_input_row" && t.show === true),
+        "ROW ⇒ phải hiện ô rule_input_row");
+    eq(env2.gridRow.grid_form.fields_dict.rule_input_row.df.hidden, 0,
+        "ROW ⇒ df.hidden = 0");
+    eq(env2.events.wrapper, [true], "ROW ⇒ hiện wrapper ô nguồn");
+    eq(env2.events.frmDf[0], ["items", "hidden", 0, "row1", "rule_input_row", "row1"],
+        "ROW ⇒ frm.set_df_property hiện ô của đúng dòng");
+
+    // Lưới cũ chưa có toggle_display/grid_form ⇒ vẫn an toàn, không ném lỗi.
+    const frmCalls = [];
+    const oldFrm = {
+        fields_dict: { items: { grid: { get_row() { return {}; } } } },
+        set_df_property(...args) { frmCalls.push(args); },
+    };
+    api._al_bom_item_set_row_source_visible(oldFrm, "items", "row1", false);
+    eq(frmCalls.length, 1, "lưới cũ vẫn set_fn qua frm.set_df_property");
+}
+
+check("(6a) ô Lấy dữ liệu từ dòng — ẩn khi GLOBAL/chưa khai, hiện khi ROW", () => {
+    testRowSourceVisibility(sandbox);
+});
+
+check("ĐỐI CHỨNG ÂM — (6a) không ẩn ô nguồn khi quy tắc GLOBAL", () => {
+    // Bản hỏng: làm ngược/không làm gì ⇒ ô dòng nguồn vẫn hiện với quy tắc GLOBAL.
+    const broken = {
+        _al_bom_item_set_row_source_visible(env, table, cdn, visible) {
+            // Chỉ gọi wrapper toggle kiểu cũ, ⛔ ẩn df/lưới.
+            return visible;
+        },
+    };
+    mustFail(() => testRowSourceVisibility(broken), "ô nguồn vẫn hiện");
+});
+
+function testReferenceBlock(api) {
+    const meta = {
+        name: "RULE-NEP-10",
+        rule_name: "Nẹp kính theo độ dày",
+        input_variable: "total_thick_mm",
+        input_scope: "ROW",
+        input_label: "Độ dày kính",
+        input_unit: "mm",
+        result_type: "ITEM",
+    };
+    const varMeta = {
+        name: "total_thick_mm",
+        var_label: "Độ dày kính",
+        source_doctype: "AL Glass Master",
+        source_field: "total_thick_mm",
+    };
+    const calls = [];
+    const fakeHelper = {
+        ruleInputVariable(rule) { return String(rule.input_variable || "").trim(); },
+        cachedVariableInfo(name) {
+            return name === "total_thick_mm" ? varMeta : null;
+        },
+        ruleReferenceHtml(rule, opts) {
+            calls.push({ rule, opts });
+            return '<span data-role="rule-reference">'
+                + helper.escapeHtml(opts.line_name) + "</span>";
+        },
+    };
+    const html = api._al_bom_item_reference_html(fakeHelper, meta, "Kính trên");
+    assert(html.indexOf("Kính trên") !== -1, "phải vẽ câu tham chiếu: " + html);
+    eq(calls.length, 1, "phải gọi helper.ruleReferenceHtml đúng 1 lần");
+    eq(calls[0].opts.line_name, "Kính trên");
+    eq(calls[0].opts.variable_meta, varMeta,
+        "phải truyền metadata biến đã cache (nguồn AL Glass Master)");
+    eq(calls[0].opts.compact, true,
+        "khối tham chiếu dùng dạng gọn — ⛔ lặp 'Tra theo'/dòng nguồn");
+
+    // Chưa có metadata quy tắc / helper cũ ⇒ chuỗi rỗng, ⛔ vỡ form.
+    eq(api._al_bom_item_reference_html(fakeHelper, null, "Kính trên"), "");
+    eq(api._al_bom_item_reference_html({}, meta, "Kính trên"), "");
+
+    // Câu tham chiếu thật (helper thật) dạng gọn: đủ biến + kết quả, ⛔ lặp
+    // lại "Tra theo"/"Lấy từ dòng" đã nằm ở câu chính phía trên.
+    const realHtml = api._al_bom_item_reference_html(helper, meta, "Kính trên");
+    assert(realHtml.indexOf("Kính trên") === -1,
+        "dạng gọn ⛔ lặp tên dòng nguồn: " + realHtml);
+    assert(realHtml.indexOf("Tra theo:") === -1,
+        "dạng gọn ⛔ lặp 'Tra theo': " + realHtml);
+    assert(realHtml.indexOf("total_thick_mm") !== -1, realHtml);
+    assert(realHtml.indexOf("Kết quả: <b>Mã vật tư</b>") !== -1, realHtml);
+    assert(realHtml.indexOf("rule_input_expr") === -1,
+        "⛔ phơi rule_input_expr: " + realHtml);
+}
+
+check("(6b) khối tham chiếu trên dòng BOM — quy tắc · biến · nguồn · dòng · kết quả", () => {
+    testReferenceBlock(sandbox);
+});
+
+check("ĐỐI CHỨNG ÂM — (6b) không truyền metadata biến / không vẽ tham chiếu", () => {
+    const broken = {
+        _al_bom_item_reference_html() { return ""; },
+    };
+    mustFail(() => testReferenceBlock(broken), "mất khối tham chiếu");
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// (7) Quy tắc chỉ khai công thức — dòng BOM gửi ngữ cảnh + vẽ giá trị hiện tại
+// ═══════════════════════════════════════════════════════════════════════════
+check("(7a) openTry gửi context dòng nguồn + input_expression; paintRow vẽ giá trị công thức", () => {
+    const source = require("fs").readFileSync(
+        path.join(__dirname, "..", "..", "public", "js", "al_bom_item.js"), "utf8");
+    const tryStart = source.indexOf("function openTry(");
+    const tryEnd = source.indexOf("function paintGlobal(", tryStart);
+    const tryBody = source.slice(tryStart, tryEnd);
+    ["buildRulePreviewContext", "context: context", "input_expression: expression",
+     "if (expression)", "Promise.resolve(null)"].forEach((needle) => {
+        assert(tryBody.indexOf(needle) !== -1,
+            "openTry thiếu mắt nối: " + needle);
+    });
+    const rowStart = source.indexOf("function paintRow(");
+    const rowEnd = source.indexOf("function paintMissingDeclared(", rowStart);
+    const rowBody = source.slice(rowStart, rowEnd);
+    assert(rowBody.indexOf("callPreviewRule(ruleCode, null, rowContext)") !== -1,
+        "paintRow phải tính giá trị hiện tại cho quy tắc công thức bằng context");
+    assert(rowBody.indexOf("resp.input_value") !== -1,
+        "phải lấy input_value server tính từ công thức");
+    assert(rowBody.indexOf("if (!variable) {") !== -1,
+        "không còn thoát sớm `if (!variable) return;` trước nhánh công thức");
+});
+
+check("(7b) buildRulePreviewContext dựng ngữ cảnh dòng + items.<slug>", () => {
+    const ctx = helper.buildRulePreviewContext([
+        { slug: "kinh_tren", line_name: "Kính trên", width: 650 },
+    ], "kinh_tren", [{ name: "width", var_label: "Chiều rộng" }]);
+    assert(ctx && ctx.slug === "kinh_tren", "thiếu slug dòng nguồn");
+    eq(ctx.row.width, 650, "thiếu field dòng nguồn trong row");
+    eq(ctx.items.kinh_tren.width, 650, "thiếu items.<slug>");
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

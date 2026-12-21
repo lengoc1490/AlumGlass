@@ -54,21 +54,21 @@ class TestBomOrchestratorCDMQ2C(FrappeTestCase):
     def test_cdmq_2c_gia_vat_matches_expected(self):
         """CDMQ-2C: GIA_VAT ≈ 21,095,250 VND (dung sai <1,000 VND).
 
-        BOM `BOM-CDMQ-2C` dùng mặc định bộ phụ kiện Draho `ACC-CDMQ-2C-DRAHO`
-        (14 dòng); tổ hợp phụ kiện chọn «Khóa đơn điểm + Bản lề Cối + Tay nắm
-        cửa đi» có tổng VL_PK = 995.900 VND (thay bộ cũ VL_PK = 2.000.000).
+        BOM `BOM-CDMQ-2C` dùng mặc định bộ phụ kiện Draho mới
+        `ACC-CDMQ-2C-DRAHO` (13 dòng, tay nắm MZS20 cố định); tổ hợp phụ kiện
+        chọn «Khóa đơn điểm + Bản lề Cối» có tổng VL_PK = 995.900 VND.
         """
         from alumglass.api import calculate_bom
 
-        qi_name = self._create_quotation_item("BOM-CDMQ-2C", "CDMQ-2C",
-            "Cửa đi 2 cánh mở quay", {
+        qi_name = self._create_quotation_item(
+            "BOM-CDMQ-2C", "CDMQ-2C + FIX",
+            "Cửa đi mở quay 2 cánh + Vách kính cố định", {
                 "W_mm": 2400, "H_mm": 2600, "n_panel": 2,
                 "TransomHeight_mm": 600, "aluminum_color": "WHITE",
                 "aluminum_origin": "IMPORT", "aluminum_thickness": 20,
                 "aluminum_surface": "POWDER_COATED",
                 "loai_khoa": "Khóa đơn điểm",
                 "loai_ban_le": "Bản lề Cối",
-                "loai_tay_nam": "Tay nắm cửa đi",
             })
 
         result = calculate_bom(qi_name)
@@ -121,8 +121,9 @@ class TestBomOrchestratorCDMQ4C(FrappeTestCase):
         """CDMQ-4C: Engine chạy thành công và trả về > 0 dòng BOM."""
         from alumglass.api import calculate_bom
 
-        qi_name = self._create_quotation_item("BOM-CDMQ-4C", "CDMQ-4C",
-            "Cửa đi 4 cánh mở quay + vách kính", {
+        qi_name = self._create_quotation_item(
+            "BOM-CDMQ-4C", "CDMQ-4C + FIX",
+            "Cửa đi mở quay 4 cánh + Vách kính cố định", {
                 "W_mm": 3600, "H_mm": 3200, "n_panel": 4,
                 "TransomHeightTop": 600, "TransomHeightBottom": 400,
                 "SideLiteWidth": 800, "SideLiteHeight": 2800,
@@ -151,8 +152,9 @@ class TestBomOrchestratorCDMQ4C(FrappeTestCase):
         """CDMQ-4C: Phải resolve được nẹp items qua Dynamic Item Rule."""
         from alumglass.api import calculate_bom
 
-        qi_name = self._create_quotation_item("BOM-CDMQ-4C", "CDMQ-4C",
-            "Cửa đi 4 cánh mở quay + vách kính", {
+        qi_name = self._create_quotation_item(
+            "BOM-CDMQ-4C", "CDMQ-4C + FIX",
+            "Cửa đi mở quay 4 cánh + Vách kính cố định", {
                 "W_mm": 3600, "H_mm": 3200, "n_panel": 4,
                 "TransomHeightTop": 600, "TransomHeightBottom": 400,
                 "SideLiteWidth": 800, "SideLiteHeight": 2800,

@@ -37,6 +37,7 @@ from alumglass.al_bom_engine.glass_group_resolver import (
 from alumglass.al_bom_engine.color_group_resolver import color_group_rep
 from alumglass.al_formula_rules import rule_engine
 from alumglass.al_formula_rules import rule_input as rule_input_lib
+from alumglass.al_formula_rules import value_resolver as value_resolver_lib
 from alumglass.engine import row_literal_loader
 from alumglass.variable_sources.field_provenance import display_label, display_unit
 from alumglass.engine.formula_messages import (
@@ -193,12 +194,15 @@ def _record_engine_warning(key, message):
     add_engine_warning(key, message)
 
 
-def _lookup_rule(rule_code, input_value=None):
+def _lookup_rule(rule_code, input_value=None, context=None):
     """Tra cứu AL Rule (rule trả SỐ). Hỗ trợ CONSTANT, THRESHOLD, LOOKUP.
 
     Module-level để B4 và B6 dùng CHUNG một implementation (nay cả hai đều
     truyền qua `safe_funcs` của FormulaEngine — xem `_engine_safe_funcs`):
     tránh duplicate + đảm bảo 2 phase resolve rule giống nhau.
+
+    `context` (tuỳ chọn): ngữ cảnh field/variable cho điều kiện LOOKUP tổng
+    quát (`condition_field`/`condition_expr`) — đường cũ 2 tham số giữ nguyên.
 
     Chặng 2B: `AL Rule` gộp 2 doctype cũ, cột kết quả do `result_type` quyết
     định. Công thức chỉ dùng được rule trả SỐ (NUMBER) — rule chọn mã vật tư
@@ -219,7 +223,13 @@ def _lookup_rule(rule_code, input_value=None):
             )
             return 0
         active = rule_engine.rule_is_active(rule)
-        result = rule.resolve(input_value)
+        if context is None:
+            result = rule.resolve(input_value)
+        else:
+            try:
+                result = rule.resolve(input_value, context=context)
+            except TypeError:  # stub/rule tuỳ biến chỉ nhận 1 tham số
+                result = rule.resolve(input_value)
         if not active:
             # Rule đã TẮT nhưng công thức còn tham chiếu: vẫn trả 0 để lượt
             # tính không chết, nhưng PHẢI nổi lên `al_bom_result["errors"]` —
@@ -1583,23 +1593,32 @@ class BomOrchestrator:
                 glass_lookup_codes.add(selected)
         glass_masters_raw, gm_alias = fetch_glass_masters(
             sorted(glass_lookup_codes))
+        # Nạp ĐẦY ĐỦ bản ghi AL Glass Master đã chọn (một lô) để resolver
+        # đọc được MỌI field của bảng nguồn — kể cả field tuỳ chỉnh — mà
+        # ⛔ cần sửa danh sách field cứng trong mã.
+        full_glass = self._fetch_records_batch(
+            "AL Glass Master", sorted(glass_masters_raw.keys()))
 
         def _glass_master_spec(gm):
-            return {
-                "name": gm.get("name", "") or "",
-                "glass_code": str(
-                    gm.get("glass_code") or gm.get("name") or "").strip(),
-                # `total_thick_mm` = tên CHUẨN (trùng tên field nguồn trên
-                # AL Glass Master); `glass_thick` = alias cũ, giữ nguyên để
-                # quy tắc/công thức đã viết không vỡ.
-                "total_thick_mm": gm.get("total_thick_mm", 0),
-                "glass_thick": gm.get("total_thick_mm", 0),
-                "glass_type": gm.get("glass_type", ""),
-                "max_area_m2": gm.get("max_area_m2", 0) or 0,
-                # Nhãn người đọc — câu giải thích không phơi mã nội bộ.
-                "glass_name": gm.get("glass_name", "") or "",
-                "item_code": str(gm.get("item_code") or "").strip(),
-            }
+            """Bản ghi nguồn đầy đủ + alias tên cũ suy từ metadata thư viện."""
+            name = str((gm or {}).get("name") or "").strip()
+            spec = dict(gm or {})
+            extra = full_glass.get(name) or {}
+            if isinstance(extra, dict):
+                spec.update(extra)
+            spec["name"] = spec.get("name") or name
+            spec["glass_code"] = str(
+                spec.get("glass_code") or spec.get("name") or "").strip()
+            # Các field lõi cũ giữ giá trị mặc định khi bản ghi thiếu cột —
+            # chỉ để tương thích dữ liệu cũ; giá trị 0/"" KHÔNG được coi là
+            # "có nguồn" ở resolver (xem `_selected` / metadata nguồn).
+            spec["total_thick_mm"] = spec.get("total_thick_mm", 0)
+            spec["glass_type"] = spec.get("glass_type", "")
+            spec["max_area_m2"] = spec.get("max_area_m2", 0) or 0
+            spec["glass_name"] = spec.get("glass_name", "") or ""
+            spec["item_code"] = str(spec.get("item_code") or "").strip()
+            self._expand_metadata_aliases(spec, "AL Glass Master")
+            return spec
 
         glass_masters = {}
         for canonical, gm in glass_masters_raw.items():
@@ -1672,16 +1691,21 @@ class BomOrchestrator:
         # Gồm cả mã kính thật (glass_master.item_code) và mã đại diện (chỉ để
         # lấy tên đọc được; không dùng để tra giá).
         weights = {}
+        item_master_records = {}
+        self._item_master_records = item_master_records
         name_codes = list(set(
             item_codes + price_base_items + glass_price_codes
             + list(glass_masters.keys())
         ))
         if name_codes:
+            item_fields = self._full_fieldnames_for(
+                "Item", ["name", "weight_per_unit", "item_name"])
             for it in frappe.get_all(
                     "Item", filters={"name": ("in", name_codes)},
-                    fields=["name", "weight_per_unit", "item_name"]):
+                    fields=item_fields):
                 weights[it["name"]] = it.get("weight_per_unit", 0)
                 self._item_names[it["name"]] = it.get("item_name") or ""
+                item_master_records[it["name"]] = dict(it)
         for canonical, gm in glass_masters.items():
             if gm.get("glass_name") and canonical not in self._item_names:
                 self._item_names[canonical] = gm["glass_name"]
@@ -1732,25 +1756,34 @@ class BomOrchestrator:
         # V6 P8 (Phase 1e): `has_weight` (NHÔM/THÉP/INOX = 1) cho renderer
         # cột Trọng lượng (chỉ hiện khi has_weight + weight_per_unit > 0).
         material_categories = {}
+        self._material_category_records = {}
         cat_codes = list({
             item.get("category", "") for item in self.bom_items
             if item.get("category")})
         if cat_codes:
+            mc_fields = self._full_fieldnames_for(
+                "AL Material Category", ["name", "has_weight"])
             for mc in frappe.get_all(
                     "AL Material Category",
                     filters={"name": ("in", cat_codes)},
-                    fields=["name", "has_weight"]):
+                    fields=mc_fields):
                 material_categories[mc["name"]] = {
                     "has_weight": 1 if mc.get("has_weight") else 0,
                 }
+                record = dict(mc)
+                record["has_weight"] = 1 if mc.get("has_weight") else 0
+                self._material_category_records[mc["name"]] = record
 
         # ── Pre-build glass_data cho rule resolution ─────────────────
         # Dòng kính chỉ có thông số khi đã chọn được AL Glass Master chuẩn;
         # chưa chọn/mã sai → `_selected=False` để quy tắc ROW báo thiếu dữ
         # liệu thay vì tra bằng 0 (0 là độ dày hợp lệ).
+        # Placeholder khi chưa có kính: ĐÁNH DẤU `_selected=False` để resolver
+        # trả "chưa có nguồn" thay vì đọc 0/"" như giá trị hợp lệ. Các field
+        # cũ giữ 0/"" chỉ để công thức cũ đọc được mà ⛔ ảnh hưởng đường tra
+        # quy tắc (resolver chặn theo nguồn, xem `value_resolver`).
         empty_glass = {
             "total_thick_mm": 0,
-            "glass_thick": 0,       # alias cũ — giữ để không vỡ rule
             "glass_type": "",
             "max_area_m2": 0,
             "glass_name": "",
@@ -1772,6 +1805,10 @@ class BomOrchestrator:
         # max_area_m2 sau khi đã tính unit_qty (m²) của từng dòng kính.
         self._glass_data = glass_data
 
+        # Nạp trước mọi bản ghi nguồn liên kết (MỘT lô theo doctype) cho biến
+        # thư viện — ⛔ N+1 khi nhiều dòng cùng trỏ một nguồn.
+        self._prefetch_linked_sources()
+
         # ── Row literals LÕI dựng TRƯỚC khi resolve Rule ─────────────
         pre_rule_literals = {}
         for item in self.bom_items:
@@ -1790,17 +1827,13 @@ class BomOrchestrator:
             color_rep = color_group_rep(item)
             resolved_color = (self._resolve_color_override(color_rep)
                               if color_rep else None)
-            pre_rule_literals[slug] = {
+            # Bê MỌI field của bản ghi nguồn kính đã nạp (kể cả field tuỳ
+            # chỉnh) vào literal dòng — ⛔ danh sách key cứng.
+            lit = {
                 "weight_per_unit": weights.get(ic, 0) if ic else 0,
                 "unit_price": (prices.get(pbi, 0) if pbi
                                else (prices.get(ic, 0) if ic else 0)),
                 "calc_pattern": item.get("calc_pattern", ""),
-                "total_thick_mm": gd.get("total_thick_mm", 0),
-                "glass_thick": gd.get("glass_thick", 0),
-                "glass_type": gd.get("glass_type", ""),
-                "glass_type_name": gd.get("glass_type_name", ""),
-                "glass_name": gd.get("glass_name", ""),
-                "max_area_m2": gd.get("max_area_m2", 0) or 0,
                 "item_code": ic,
                 "glass_master_code": info.get("glass_master", "") if info else "",
                 "has_weight": _mc.get("has_weight", 0),
@@ -1810,6 +1843,25 @@ class BomOrchestrator:
                 "cut_angle": item.get("cut_angle", ""),
                 "note": item.get("note", ""),
             }
+            gd_selected = (
+                isinstance(gd, dict) and gd.get("_selected", True) is not False)
+            if gd_selected:
+                for key, value in (gd or {}).items():
+                    if key in ("_selected", "item_code", "weight_per_unit",
+                               "unit_price", "calc_pattern"):
+                        continue
+                    lit[key] = value
+                # Mặc định tương thích cho 3 field kính cũ khi bản ghi thiếu key.
+                lit.setdefault("total_thick_mm", 0)
+                lit.setdefault("glass_type", "")
+                lit.setdefault("glass_type_name", "")
+                lit.setdefault("glass_name", "")
+                lit.setdefault("max_area_m2", 0)
+            # B3a: điền MỌI biến theo dòng khai trong Library còn thiếu —
+            # resolver tổng quát theo metadata (doctype/field bất kỳ).
+            lit, _pre_missing = self._fill_literals_from_catalog(
+                lit, slug, item, glass_data)
+            pre_rule_literals[slug] = lit
         self._pre_rule_literals = pre_rule_literals
 
         # ── Batch query #5: AL Rule chọn mã (NOW AFTER glass_data) ──
@@ -1833,7 +1885,8 @@ class BomOrchestrator:
             if item.get("item_selection_mode") != "Rule" or not item.get("item_rule"):
                 continue
             rule_code = item["item_rule"]
-            rule_input = self._resolve_rule_input_for_item(item, glass_data)
+            parts = self._describe_rule_input(item, glass_data)
+            rule_input = parts.get("input_value")
             if rule_input is None or rule_input == "":
                 # §7.6: ⛔ `continue` im lặng — dòng mất mã thì người dùng phải
                 # thấy VÌ SAO và làm gì. `_describe_rule_input` đã cache cấu
@@ -1842,7 +1895,9 @@ class BomOrchestrator:
                 continue
             cache_key = _rule_cache_key(rule_code, rule_input)
             if cache_key not in resolved_items:
-                resolved = self._resolve_dynamic_item(rule_code, rule_input)
+                resolved = self._resolve_dynamic_item(
+                    rule_code, rule_input,
+                    context=parts.get("_context"))
                 if resolved:
                     resolved_items[cache_key] = resolved
                     resolved_item_names[resolved] = True
@@ -1947,20 +2002,12 @@ class BomOrchestrator:
             color_rep = color_group_rep(item)
             resolved_color = self._resolve_color_override(color_rep) if color_rep else None
 
-            lit = {
+            lit = dict(self._pre_rule_literals.get(slug) or {})
+            lit.update({
                 "weight_per_unit": weights.get(ic, 0) if ic else 0,
                 "unit_price": (prices.get(pbi, 0) if pbi
                                else (prices.get(ic, 0) if ic else 0)),
                 "calc_pattern": item.get("calc_pattern", ""),
-                # Độ dày kính: `total_thick_mm` là tên CHUẨN (trùng field
-                # nguồn), `glass_thick` là alias cũ — hai khoá CÙNG giá trị để
-                # công thức/rule cũ và mới đều chạy, không phải đổi cấu hình.
-                "total_thick_mm": gd.get("total_thick_mm", 0),
-                "glass_thick": gd.get("glass_thick", 0),
-                "glass_type": gd.get("glass_type", ""),
-                "glass_type_name": gd.get("glass_type_name", ""),
-                "glass_name": gd.get("glass_name", ""),
-                "max_area_m2": gd.get("max_area_m2", 0) or 0,
                 "item_code": ic,
                 "glass_master_code": (
                     glass_info.get("glass_master", "") if is_glass_row else ""),
@@ -1970,20 +2017,28 @@ class BomOrchestrator:
                     1 if glass_info.get("invalid_selection") else 0),
                 "is_representative_glass": (
                     1 if is_glass_row and is_representative_glass(item) else 0),
-                # V6 P8 (Phase 1e): has_weight (NHÔM/THÉP/INOX) → renderer
-                # cột Trọng lượng. Rule-resolve item giữ category gốc.
                 "has_weight": _mc.get("has_weight", 0),
-                # Q2: hiển thị ở bảng Preview (dialog quotation.js) — thông
-                # tin tĩnh khai báo trên AL Bom Item/AL Accessory Item, cộng
-                # màu đã resolve theo vị trí (nếu dòng có tham gia nhóm màu).
                 "color": resolved_color or "",
                 "supplier_location": item.get("supplier_location", ""),
                 "install_position": item.get("install_position", ""),
                 "cut_angle": item.get("cut_angle", ""),
                 "note": item.get("note", ""),
-            }
+            })
+            gd_selected = (
+                isinstance(gd, dict) and gd.get("_selected", True) is not False)
+            if gd_selected:
+                for key, value in (gd or {}).items():
+                    if key in ("_selected", "item_code", "weight_per_unit",
+                               "unit_price", "calc_pattern"):
+                        continue
+                    lit[key] = value
+                lit.setdefault("total_thick_mm", 0)
+                lit.setdefault("glass_type", "")
+                lit.setdefault("glass_type_name", "")
+                lit.setdefault("glass_name", "")
+                lit.setdefault("max_area_m2", 0)
 
-            # AL Rule resolution (glass_thick/type đã có từ glass_data)
+            # AL Rule resolution (glass data đã nạp theo metadata tổng quát)
             if item.get("item_selection_mode") == "Rule" and item.get("item_rule"):
                 rule_code = item["item_rule"]
                 rule_input = self._resolve_rule_input_for_item(item, glass_data)
@@ -2000,13 +2055,10 @@ class BomOrchestrator:
             if item.get("unit_price") not in (None, "", 0):
                 lit["unit_price"] = item["unit_price"]
 
-            # B3a: điền các biến theo dòng KHAI TRONG LIBRARY mà 17 literal
-            # lõi ở trên chưa phủ. Chỉ điền tên CÒN THIẾU ⇒ ⛔ đổi số tiền
-            # hiện có. Thiếu nguồn ⇒ ghi cảnh báo `bien_chua_co_o_buoc:*`,
-            # ⛔ gán 0 (0 là giá trị thật, sẽ che lỗi cấu hình).
-            lit, _missing = row_literal_loader.fill_literals(
-                lit, self._row_literal_defs(), self._row_literal_sources(
-                    item, gd, _mc, ic, lit, weights))
+            # B3a: điền MỌI biến theo dòng khai trong Library còn thiếu qua
+            # resolver tổng quát (đọc field bất kỳ của dòng/nguồn liên kết).
+            lit, _missing = self._fill_literals_from_catalog(
+                lit, slug, item, glass_data, extra_values=lit)
             for miss in _missing:
                 # Lý do kỹ thuật (`khong_co_nguon:<DocType>`) ⛔ đưa ra người
                 # dùng — dịch thành câu việc-cần-làm.
@@ -2030,66 +2082,26 @@ class BomOrchestrator:
     def _row_literal_defs(self):
         """Định nghĩa biến theo dòng khai trong Library (cache 1 lượt tính).
 
-        Đọc `AL Variable Library` với `group_label = Row Literals` (nhóm DUY
-        NHẤT của biến — ô `category` cũ đã gộp 2026-11-27). Site chưa migrate
-        (chưa có cột `is_active`) ⇒ vẫn đọc, coi mọi dòng là bật; lỗi DB ⇒
-        trả [] (engine chạy như cũ, ⛔ làm sập tính giá).
+        Nguồn DUY NHẤT là metadata `AL Variable Library` qua
+        `rule_input.variable_catalog(active_only=True, scope=ROW)` — phạm vi
+        suy từ `usage`/nhóm, ⛔ lọc theo nhóm cứng hay tên biến. Giữ cả biến
+        chưa khai nguồn (đọc trực tiếp field cùng tên trên dòng) để resolver
+        tổng quát xử lý.
         """
         if hasattr(self, "_row_literal_defs_cache"):
             return self._row_literal_defs_cache
-        rows = []
         try:
-            rows = frappe.get_all(
-                "AL Variable Library",
-                filters={"group_label": "Row Literals"},
-                fields=["var_name", "var_label", "source_doctype",
-                        "source_field", "is_active"],
-                order_by="sort_order asc, var_name asc",
-            ) or []
-        except Exception:
-            try:
-                rows = frappe.get_all(
-                    "AL Variable Library",
-                    filters={"group_label": "Row Literals"},
-                    fields=["var_name", "var_label", "source_doctype",
-                            "source_field"],
-                    order_by="var_name asc",
-                ) or []
-            except Exception:
-                rows = []
-        active = [row for row in rows
-                  if row.get("is_active") in (None, 1, "1", True)]
-        self._row_literal_defs_cache = row_literal_loader.collect_defs(active)
+            rows = self._rule_variable_catalog()
+        except Exception:  # noqa: BLE001 — lỗi DB ⛔ làm sập tính giá
+            rows = []
+        active = [
+            row for row in rows
+            if row.get("scope") == rule_input_lib.ROW_SCOPE
+            and value_resolver_lib.variable_is_active(row)
+        ]
+        self._row_literal_defs_cache = row_literal_loader.collect_defs(
+            active, require_source=False)
         return self._row_literal_defs_cache
-
-    @staticmethod
-    def _row_literal_sources(item, glass_data, material_category, item_code,
-                             lit, weights):
-        """Gom nguồn đã prefetch thành `{doctype: {field: value}}`.
-
-        CHỈ dùng dữ liệu đã nạp (⛔ truy vấn DB trong vòng lặp dòng BOM).
-        `Item`/`Item Price` chỉ có field engine đã tra sẵn — biến mới trỏ
-        field khác sẽ được báo `thieu_field` thay vì đoán.
-        """
-        def _dict(value):
-            if value is None:
-                return {}
-            if isinstance(value, dict):
-                return value
-            try:
-                return {key: value.get(key) for key in value.keys()}
-            except Exception:
-                return {}
-
-        sources = {
-            "AL Bom Item": _dict(item),
-            "AL Accessory Item": _dict(item),
-            "AL Glass Master": _dict(glass_data),
-            "AL Material Category": _dict(material_category),
-            "Item": {"weight_per_unit": weights.get(item_code, 0)},
-            "Item Price": {"price_list_rate": lit.get("unit_price", 0)},
-        }
-        return sources
 
     def _get_dim_fieldnames(self):
         """Map variable_name -> custom_fieldname trên Item Price.
@@ -3152,6 +3164,454 @@ class BomOrchestrator:
         self._color_dim_codes_cache = codes
         return codes
 
+    # ══════════════════════════════════════════════════════════════════
+    # Metadata & resolver TỔNG QUÁT (⛔ hardcode field/doctype/biến)
+    # ══════════════════════════════════════════════════════════════════
+    def _rule_variable_catalog(self):
+        """Toàn bộ metadata biến trong `AL Variable Library` — nguồn duy nhất."""
+        cache = getattr(self, "_rule_variable_catalog_cache", None)
+        if cache is None:
+            try:
+                cache = rule_input_lib.variable_catalog(active_only=False)
+            except Exception:  # noqa: BLE001 — lỗi DB ⛔ làm sập tính giá
+                cache = []
+            self._rule_variable_catalog_cache = cache
+        return cache
+
+    def _rule_variable_index(self):
+        cache = getattr(self, "_rule_variable_index_cache", None)
+        if cache is None:
+            cache = {
+                meta.get("name"): meta
+                for meta in self._rule_variable_catalog()
+                if meta.get("name")
+            }
+            self._rule_variable_index_cache = cache
+        return cache
+
+    def _expand_metadata_aliases(self, record, source_doctype):
+        """Bổ sung tên biến alias vào bản ghi nguồn theo metadata thư viện.
+
+        Biến nào khai `source_doctype` + `source_field` trỏ vào bản ghi này
+        mà chưa có key cùng tên ⇒ lấy giá trị theo `source_field`. ⛔ Bảng
+        alias cứng theo tên biến — thêm alias mới chỉ cần sửa Thư viện biến.
+        """
+        if not isinstance(record, dict) or not source_doctype:
+            return record
+        for meta in self._rule_variable_catalog():
+            if meta.get("source_doctype") != source_doctype:
+                continue
+            name = meta.get("name")
+            field = meta.get("source_field")
+            if name and field and field in record and name not in record:
+                record[name] = record.get(field)
+        return record
+
+    def _full_fieldnames_for(self, doctype, fallback=None):
+        """Danh sách MỌI field của doctype theo meta + field dự phòng."""
+        names = []
+        try:
+            meta = frappe.get_meta(doctype)
+            for field in (meta.get("fields") or []):
+                fieldname = (field.get("fieldname") if isinstance(field, dict)
+                             else getattr(field, "fieldname", None))
+                if fieldname and fieldname not in names:
+                    names.append(fieldname)
+        except Exception:
+            names = []
+        for field in fallback or []:
+            if field not in names:
+                names.append(field)
+        if "name" not in names:
+            names.insert(0, "name")
+        return names or ["*"]
+
+    def _source_fetch_cache_map(self):
+        cache = getattr(self, "_source_record_fetch_cache", None)
+        if cache is None:
+            cache = {}
+            self._source_record_fetch_cache = cache
+        return cache
+
+    def _prefetched_source_map(self):
+        prefetched = getattr(self, "_prefetched_source_records", None)
+        if prefetched is None:
+            prefetched = {}
+            self._prefetched_source_records = prefetched
+        return prefetched
+
+    def _fetch_records_batch(self, doctype, names, fallback_fields=None):
+        """Nạp MỘT lô bản ghi bất kỳ theo danh sách tên — cache lượt tính.
+
+        Tên đã có trong cache prefetch ⛔ truy vấn lại; trả cả bản ghi đã có
+        lẫn bản ghi vừa nạp để nơi gọi dùng chung một map.
+        """
+        requested = []
+        for name in names or []:
+            text = str(name or "").strip()
+            if text and text not in requested:
+                requested.append(text)
+        if not doctype or not requested:
+            return {}
+        bucket = self._prefetched_source_map().setdefault(doctype, {})
+        out = {name: bucket.get(name) for name in requested
+               if name in bucket}
+        missing = [name for name in requested if name not in bucket]
+        if not missing:
+            return out
+        fields = self._full_fieldnames_for(doctype, fallback_fields)
+        rows = []
+        try:
+            rows = frappe.get_all(
+                doctype, filters={"name": ("in", missing)},
+                fields=fields) or []
+        except Exception:
+            try:
+                simple = list(dict.fromkeys(
+                    ["name"] + list(fallback_fields or [])))
+                rows = frappe.get_all(
+                    doctype, filters={"name": ("in", missing)},
+                    fields=simple) or []
+            except Exception:
+                rows = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            name = str(row.get("name") or "").strip()
+            if name:
+                out[name] = dict(row)
+                bucket[name] = out[name]
+        return out
+
+    def _fetch_source_record(self, doctype, name):
+        """Đọc 1 bản ghi nguồn bất kỳ theo meta — cache theo lượt tính."""
+        doctype = str(doctype or "").strip()
+        name = str(name or "").strip()
+        if not doctype or not name:
+            return None
+        cache = self._source_fetch_cache_map()
+        key = (doctype, name)
+        if key in cache:
+            return cache.get(key)
+        prefetched = self._prefetched_source_map().get(doctype) or {}
+        if name in prefetched:
+            record = prefetched.get(name)
+            cache[key] = record
+            return record
+        record = self._fetch_records_batch(doctype, [name]).get(name)
+        if record is None:
+            record = self._doc_as_record(doctype, name)
+        cache[key] = record
+        return record
+
+    def _doc_as_record(self, doctype, name):
+        """Chuyển Document Frappe thành dict field (fallback khi get_all trống)."""
+        try:
+            doc = frappe.get_cached_doc(doctype, name)
+        except Exception:
+            return None
+        if isinstance(doc, dict):
+            return dict(doc)
+        data = getattr(doc, "_data", None)
+        if isinstance(data, dict):
+            return dict(data)
+        out = {"name": getattr(doc, "name", name) or name}
+        for field in self._full_fieldnames_for(doctype):
+            if field == "*":
+                continue
+            try:
+                value = getattr(doc, field, None)
+            except Exception:
+                value = None
+            if value is not None:
+                out[field] = value
+        return out
+
+    def _context_link_fields(self):
+        """`{source_doctype: fieldname}` suy từ meta của AL BOM + dòng BOM."""
+        cache = getattr(self, "_rule_context_link_fields_cache", None)
+        if cache is None:
+            cache = {}
+            try:
+                from alumglass.al_bom_engine.system_variable_resolver import (
+                    resolve_source_link_fields)
+                cache = dict(resolve_source_link_fields("AL BOM") or {})
+                cache.update(resolve_source_link_fields("AL Bom Item") or {})
+            except Exception:
+                cache = {}
+            self._rule_context_link_fields_cache = cache
+        return cache
+
+    def _bom_record(self):
+        """Field của chứng từ BOM dạng dict — ngữ cảnh cho biến toàn cục."""
+        cache = getattr(self, "_rule_bom_record_cache", None)
+        if cache is not None:
+            return cache
+        record = {}
+        try:
+            doc = self._get_bom()
+        except Exception:
+            doc = None
+        if isinstance(doc, dict):
+            record = dict(doc)
+        elif doc is not None:
+            data = getattr(doc, "_data", None)
+            if isinstance(data, dict):
+                record = dict(data)
+            else:
+                for field in self._full_fieldnames_for("AL BOM"):
+                    if field == "*":
+                        continue
+                    try:
+                        value = getattr(doc, field, None)
+                    except Exception:
+                        value = None
+                    if value is not None:
+                        record[field] = value
+        self._rule_bom_record_cache = record
+        return record
+
+    def _prefetch_linked_sources(self):
+        """Nạp trước mọi bản ghi đích của field Link liên quan (1 lô/doctype)."""
+        link_fields = self._context_link_fields()
+        bom_record = self._bom_record()
+        catalog = self._rule_variable_catalog()
+        names_by_doctype = defaultdict(set)
+        for item in getattr(self, "bom_items", None) or []:
+            row = item if isinstance(item, dict) else {}
+            for doctype, field in link_fields.items():
+                value = row.get(field)
+                if value in (None, ""):
+                    value = bom_record.get(field)
+                if value not in (None, ""):
+                    names_by_doctype[doctype].add(str(value))
+            for meta in catalog:
+                doctype = meta.get("source_doctype") or ""
+                link_field = meta.get("source_link_field") or ""
+                if not doctype or not link_field:
+                    continue
+                value = row.get(link_field)
+                if value in (None, ""):
+                    value = bom_record.get(link_field)
+                if value not in (None, ""):
+                    names_by_doctype[doctype].add(str(value))
+        # Đưa bản ghi đã nạp ở các bước trước vào cùng cache prefetch để
+        # tên đã có ⛔ bị truy vấn lại; tên khác cùng doctype vẫn được nạp
+        # thêm (vd biến trỏ field Link tường minh sang bản ghi khác).
+        prefetched = self._prefetched_source_map()
+        known = {
+            "AL Material Category":
+                getattr(self, "_material_category_records", {}) or {},
+            "Item": getattr(self, "_item_master_records", {}) or {},
+        }
+        glass_known = {
+            str(gd.get("name") or ""): dict(gd)
+            for gd in (getattr(self, "_glass_data", {}) or {}).values()
+            if isinstance(gd, dict) and gd.get("_selected") is not False
+            and gd.get("name")
+        }
+        if glass_known:
+            known["AL Glass Master"] = glass_known
+        for doctype, records in known.items():
+            if not records:
+                continue
+            bucket = prefetched.setdefault(doctype, {})
+            for name, record in records.items():
+                if isinstance(record, dict):
+                    bucket.setdefault(str(name), dict(record))
+        for doctype, names in names_by_doctype.items():
+            if doctype == "AL Bom Item":
+                continue
+            bucket = prefetched.get(doctype) or {}
+            missing = [name for name in sorted(names) if name not in bucket]
+            if missing:
+                self._fetch_records_batch(doctype, missing)
+
+    def _find_bom_item(self, slug):
+        for row in getattr(self, "bom_items", None) or []:
+            if isinstance(row, dict) and (row.get("slug") or "") == slug:
+                return row
+        return {}
+
+    def _material_category_record(self, name):
+        if not name:
+            return None
+        records = getattr(self, "_material_category_records", {}) or {}
+        if name in records:
+            return records.get(name)
+        return self._fetch_source_record("AL Material Category", name)
+
+    def _item_source_record(self, slug, item, values):
+        """Bản ghi `Item` nguồn của dòng: full field + giá trị engine đã tính.
+
+        Ưu tiên mã Item của CHÍNH dòng BOM (`row.item_code`, field Link Item
+        theo meta); mã kính đã quy đổi trong `values.item_code` (vd GM-01) chỉ
+        dùng khi dòng không có mã / mã dòng chưa có hồ sơ Item. Giá vẫn tra
+        theo mã kính ở `_build_row_context` — ⛔ trộn hai khái niệm.
+        """
+        values = values or {}
+        masters = getattr(self, "_item_master_records", {}) or {}
+        row_code = str((item or {}).get("item_code") or "").strip()
+        lit_code = str(values.get("item_code") or "").strip()
+        if row_code and (row_code in masters
+                         or not lit_code or lit_code not in masters):
+            item_code = row_code
+        else:
+            item_code = lit_code or row_code
+        if not item_code:
+            return None
+        record = dict(masters.get(item_code) or {})
+        if not record:
+            fetched = self._fetch_source_record("Item", item_code)
+            if isinstance(fetched, dict):
+                record = dict(fetched)
+        record.setdefault("name", item_code)
+        # Ghép thêm giá trị engine đã tính cho các field thuộc Item (vd
+        # weight_per_unit) khi bản ghi meta tối thiểu không có.
+        item_fields = set(self._full_fieldnames_for(
+            "Item", ["name", "weight_per_unit", "item_name"]))
+        for key, value in values.items():
+            if key in item_fields:
+                record.setdefault(key, value)
+        return record
+
+    def _build_row_context(self, slug, item=None, glass_data=None,
+                           extra_values=None):
+        """Dựng ngữ cảnh phân giải TỔNG QUÁT cho 1 dòng BOM.
+
+        Gồm: field thô dòng, giá trị đã tính (`values`), BOM, nguồn đã nạp
+        (`source_records` / `source_records_by_name`), field Link theo meta,
+        callback đọc nguồn có cache, và toàn bộ metadata biến. Mọi field của
+        dòng/nguồn liên kết (kể cả field tuỳ chỉnh) đọc được không cần sửa mã.
+        """
+        target_slug = str(slug or (item or {}).get("slug") or "")
+        target_item = dict(item) if isinstance(item, dict) else {}
+        if not target_item and target_slug:
+            target_item = dict(self._find_bom_item(target_slug) or {})
+        if not target_slug:
+            target_slug = str(target_item.get("slug") or "")
+        gd_map = glass_data if glass_data is not None else (
+            getattr(self, "_glass_data", {}) or {})
+        gd_raw = gd_map.get(target_slug) if isinstance(gd_map, dict) else None
+        gd_selected = (
+            isinstance(gd_raw, dict)
+            and gd_raw.get("_selected", True) is not False)
+        gd = dict(gd_raw) if gd_selected else None
+        row_lits = getattr(self, "row_literals", {}) or {}
+        pre_lits = getattr(self, "_pre_rule_literals", {}) or {}
+        lit_target = row_lits.get(target_slug) or pre_lits.get(
+            target_slug) or {}
+        values = {}
+        if gd:
+            values.update(gd)
+        if isinstance(lit_target, dict):
+            values.update(lit_target)
+        if isinstance(extra_values, dict):
+            values.update(extra_values)
+
+        sources = {}
+        if gd is not None:
+            sources["AL Glass Master"] = gd
+        elif isinstance(gd_map, dict) and target_slug in gd_map:
+            # Dòng có ô chọn kính nhưng chưa chọn/mã sai ⇒ nguồn CHƯA sẵn
+            # sàng (found=False), khác hẳn độ dày 0 hợp lệ.
+            sources["AL Glass Master"] = None
+        mc_name = str(target_item.get("category") or "").strip()
+        if mc_name:
+            mc_record = self._material_category_record(mc_name)
+            if mc_record is not None:
+                sources["AL Material Category"] = mc_record
+        item_record = self._item_source_record(target_slug, target_item, values)
+        if item_record is not None:
+            sources["Item"] = item_record
+        # Mã tra giá của dòng là mã kính đã quy đổi (nếu có), ⛔ lấy mã Item
+        # thô của dòng kính khi engine đã đổi sang mã AL Glass Master.
+        price_code = str(
+            values.get("item_code") or (item_record or {}).get("name") or ""
+        ).strip()
+        price_info = (getattr(self, "_price_info", {}) or {}).get(
+            price_code) or {}
+        price_record = {}
+        if isinstance(price_info.get("row"), dict):
+            price_record.update(price_info["row"])
+        if "unit_price" in values:
+            price_record.setdefault("price_list_rate", values.get("unit_price"))
+        if price_record:
+            sources["Item Price"] = price_record
+
+        links = {}
+        if gd:
+            gm_name = gd.get("name") or gd.get("glass_code")
+            if gm_name:
+                links["AL Glass Master"] = str(gm_name)
+        if item_record is not None:
+            links["Item"] = str(item_record.get("name") or price_code)
+        if mc_name:
+            links["AL Material Category"] = mc_name
+        link_fields = self._context_link_fields()
+        bom_record = self._bom_record()
+        for doctype, field in link_fields.items():
+            if doctype in links:
+                continue
+            value = target_item.get(field)
+            if value in (None, ""):
+                value = bom_record.get(field)
+            if value not in (None, ""):
+                links[doctype] = str(value)
+
+        prefetched = {
+            doctype: dict(bucket)
+            for doctype, bucket in self._prefetched_source_map().items()
+            if isinstance(bucket, dict)
+        }
+        return {
+            "slug": target_slug,
+            "row_doctype": "AL Bom Item",
+            "row": target_item,
+            "values": values,
+            "inputs": getattr(self, "inputs", {}) or {},
+            "bom": bom_record,
+            "source_records": sources,
+            "source_records_by_name": prefetched,
+            "source_links": links,
+            "link_fields": link_fields,
+            "fetch_record": self._fetch_source_record,
+            "fetch_cache": self._source_fetch_cache_map(),
+            "variables": self._rule_variable_catalog(),
+        }
+
+    def _fill_literals_from_catalog(self, lit, slug, item, glass_data=None,
+                                    extra_values=None):
+        """Điền mọi biến theo dòng còn thiếu qua resolver metadata tổng quát."""
+        defs = self._row_literal_defs()
+        if not defs:
+            return lit, []
+        catalog = self._rule_variable_catalog()
+        index = self._rule_variable_index()
+        context = self._build_row_context(
+            slug, item=item, glass_data=glass_data,
+            extra_values=extra_values if extra_values is not None else lit)
+        missing = []
+        for def_row in defs:
+            name = def_row.get("name")
+            if not name or name in lit:
+                continue
+            meta = index.get(name) or def_row
+            value, found, reason = value_resolver_lib.resolve_variable(
+                name, context=context, meta=meta, variables=catalog,
+                allow_inputs=False)
+            if found:
+                lit[name] = value
+                if isinstance(context.get("values"), dict):
+                    context["values"][name] = value
+            else:
+                missing.append({
+                    "name": name,
+                    "label": def_row.get("label") or name,
+                    "reason": reason or "",
+                })
+        return lit, missing
+
     def _rule_input_config(self, rule_code):
         """Cấu hình "tra theo dữ liệu gì" của quy tắc — cache theo instance.
 
@@ -3177,12 +3637,13 @@ class BomOrchestrator:
 
     @staticmethod
     def _rule_input_parts(expr, ref_slug, ref_field, value, found, scope,
-                          missing=""):
+                          missing="", input_expression=""):
         """Bộ dữ liệu 1 lần cho cả resolve lẫn câu trace.
 
         `missing` (§7.6 — `docs/design/tra-cuu-quy-tac-de-hieu.md`) phân loại
         vì sao KHÔNG có đầu vào: `no_source_row` / `row_gone` / `row_no_data` /
         `no_global_value`; rỗng = có đầu vào, hoặc quy tắc chưa khai gì.
+        `input_expression` (mới): biểu thức an toàn thay cho 1 biến đơn.
         """
         return {
             "expr": expr,
@@ -3193,6 +3654,7 @@ class BomOrchestrator:
             "input_value": value if found else None,
             "input_found": bool(found),
             "input_missing": missing or "",
+            "input_expression": input_expression or "",
         }
 
     def _rule_name_for(self, rule_code):
@@ -3230,54 +3692,52 @@ class BomOrchestrator:
         return row_slug in (getattr(self, "_pre_rule_literals", {}) or {})
 
     def _rule_input_from_row(self, row_slug, var_name, glass_data=None):
-        """Đọc biến `var_name` của dòng `row_slug` — một nguồn sự thật.
+        """Đọc biến `var_name` của dòng `row_slug` qua resolver TỔNG QUÁT.
 
-        Thứ tự:
-          - biến KÍNH (total_thick_mm/glass_thick/glass_type/...): chỉ đọc từ
-            `glass_data` của dòng đã chọn kính thật (`_selected=True`). Dòng
-            kính chưa chọn kính mang giá trị giữ chỗ 0/"" — nếu coi là "có
-            giá trị" thì quy tắc ROW sẽ tra bằng 0 thay vì báo thiếu dữ liệu.
-          - biến khác: `row_literals` (bản cuối, nếu đã dựng) → bộ lõi
-            `_pre_rule_literals` (dựng trước bước chọn mã) → `glass_data`.
-        Alias độ dày kính do `rule_input.read_row_value` xử lý.
+        Không còn danh sách biến kính/field cứng: metadata biến
+        (`source_doctype`/`source_field`/`source_link_field`) và ngữ cảnh dòng
+        (field thô, giá trị đã tính, nguồn liên kết) quyết định cách đọc. Nguồn
+        chưa sẵn sàng (vd dòng kính chưa chọn kính) ⇒ `found=False`, tách hẳn
+        khỏi giá trị `0`/`""` hợp lệ.
         """
         var = (var_name or "").strip()
-        gd_map = glass_data if glass_data is not None else (
-            getattr(self, "_glass_data", {}) or {})
-        gd = (gd_map or {}).get(row_slug)
-        sources = []
-        if var in rule_input_lib.GLASS_VALUE_FIELDS:
-            if isinstance(gd, dict):
-                # `_selected` thiếu (dữ liệu stub/cũ) ⇒ coi như đã có kính.
-                if not gd.get("_selected", True):
-                    return None, False
-                value, found = rule_input_lib.read_row_value(gd, var)
-                return (value, True) if found else (None, False)
-            sources = [getattr(self, "row_literals", {}) or {},
-                       getattr(self, "_pre_rule_literals", {}) or {}]
-        else:
-            sources = [getattr(self, "row_literals", {}) or {},
-                       getattr(self, "_pre_rule_literals", {}) or {},
-                       gd_map or {}]
-        for source in sources:
-            value, found = rule_input_lib.read_row_value(
-                source.get(row_slug), var)
-            if found:
-                return value, True
-        return None, False
+        if not var or not row_slug:
+            return None, False
+        context = self._build_row_context(row_slug, glass_data=glass_data)
+        meta = self._rule_variable_index().get(var)
+        value, found, _reason = value_resolver_lib.resolve_variable(
+            var, context=context, meta=meta,
+            variables=self._rule_variable_catalog(), allow_inputs=False)
+        if not found:
+            return None, False
+        return value, True
 
-    def _rule_input_global(self, var_name, item):
-        """Đọc biến TOÀN CỤC từ inputs của lượt tính; thiếu thì thử dữ liệu
-        của CHÍNH dòng đó (`_rule_input_from_row`) — §7.2 bước 3."""
-        inputs = getattr(self, "inputs", {}) or {}
-        if var_name in inputs and inputs.get(var_name) not in (None, ""):
-            return inputs.get(var_name), True
-        slug = item.get("slug") or ""
-        if slug:
-            value, found = self._rule_input_from_row(slug, var_name)
-            if found:
-                return value, True
-        return None, False
+    def _rule_input_global(self, var_name, item, glass_data=None):
+        """Đọc biến TOÀN CỤC: inputs của lượt tính trước, rồi ngữ cảnh dòng
+        (field/BOM/nguồn liên kết theo metadata) — §7.2 bước 3."""
+        var = (var_name or "").strip()
+        if not var:
+            return None, False
+        slug = (item or {}).get("slug") or ""
+        context = self._build_row_context(
+            slug, item=item, glass_data=glass_data)
+        meta = self._rule_variable_index().get(var)
+        value, found, _reason = value_resolver_lib.resolve_variable(
+            var, context=context, meta=meta,
+            variables=self._rule_variable_catalog(), allow_inputs=True)
+        if not found:
+            return None, False
+        return value, True
+
+    def _rule_row_context(self, item, row_slug, glass_data=None):
+        """Ngữ cảnh cho điều kiện/biểu thức của quy tắc theo 1 dòng nguồn."""
+        target_slug = str(row_slug or (item or {}).get("slug") or "")
+        if row_slug:
+            target_item = self._find_bom_item(row_slug) or {}
+        else:
+            target_item = item if isinstance(item, dict) else {}
+        return self._build_row_context(
+            target_slug, item=target_item, glass_data=glass_data)
 
     def _rule_input_row_slug_for(self, item):
         """Slug dòng nguồn dùng cho dòng `item` — chịu được dữ liệu cũ.
@@ -3304,55 +3764,96 @@ class BomOrchestrator:
     def _describe_rule_input(self, item, glass_data=None):
         """Phân giải đầu vào tra quy tắc cho ĐÚNG dòng `item` — §7.2.
 
-        Một mô hình khai duy nhất (bỏ hẳn biểu thức `rule_input_expr` cũ):
-          - ROW: đọc `rule_input_row` của dòng BOM rồi lấy `input_variable`
-            từ dòng nguồn (alias độ dày kính `glass_thick` ↔ `total_thick_mm`
-            do `rule_input.read_row_value` xử lý); thiếu `rule_input_row`
-            thì lùi về `rule_input_expr` cũ/suy slug như `_rule_input_row_slug_for`;
-          - GLOBAL: đọc `inputs` của lượt tính, thiếu thì dữ liệu chính dòng.
+        Hai đường khai báo (đều dùng resolver tổng quát theo metadata):
+          - `input_variable`: ROW đọc dòng nguồn (`rule_input_row`, lùi
+            `rule_input_expr` cũ/suy slug); GLOBAL đọc `inputs` trước rồi đến
+            field/BOM/nguồn liên kết theo metadata (`source_doctype`,
+            `source_field`, `source_link_field`);
+          - `input_expression`: biểu thức an toàn (`rule_engine
+            .evaluate_expression_value`) trên field/variable bất kỳ của ngữ
+            cảnh dòng/BOM/nguồn — ưu tiên hơn biến đơn nếu khai.
 
         §7.6 — THIẾU NGUỒN ⛔ gộp với "không khớp": khi quy tắc CÓ khai biến
         mà không phân giải được, giữ `var_name` + `input_scope` và gắn
         `input_missing`:
           - `no_source_row`: ROW, `rule_input_row` rỗng;
           - `row_gone`: dòng nguồn không còn trong bộ BOM;
-          - `row_no_data`: dòng nguồn không mang biến đó (vd dòng kính chưa
-            chọn kính, hoặc không phải dòng kính với biến kính);
-          - `no_global_value`: GLOBAL, `inputs` và dữ liệu dòng đều trống.
-        Quy tắc chưa khai `input_variable` ⇒ trả parts rỗng (không `var_name`,
-        không `input_missing`) để caller phát cảnh báo "chưa khai tra theo".
+          - `row_no_data`: dòng nguồn không mang biến/field đó (vd dòng kính
+            chưa chọn kính, hoặc dòng không có field tuỳ chỉnh đó);
+          - `no_global_value`: GLOBAL, `inputs` và ngữ cảnh dòng đều trống.
 
         Trả dict `{expr, ref_slug, ref_field, var_name, input_scope,
-        input_value, input_found, input_missing}` — resolve và trace dùng
-        CHUNG một lần phân giải.
+        input_value, input_found, input_missing, input_expression, _context}`
+        — resolve, điều kiện LOOKUP và trace dùng CHUNG một lần phân giải.
         """
         config = self._rule_input_config(item.get("item_rule") or "")
         var_name = config.get("input_variable") or ""
+        expression = (config.get("input_expression") or "").strip()
         scope = config.get("input_scope") or ""
 
-        if not var_name:
+        if not var_name and not expression:
             return self._rule_input_parts("", "", "", None, False, "")
 
         if scope == rule_input_lib.ROW_SCOPE:
             row_slug = self._rule_input_row_slug_for(item)
-            if row_slug:
+            row_exists = (not row_slug
+                          or self._rule_input_row_exists(row_slug, glass_data))
+            context = self._rule_row_context(
+                item, row_slug if row_exists and row_slug else "", glass_data)
+        else:
+            row_slug = ""
+            row_exists = True
+            context = self._rule_row_context(item, "", glass_data)
+
+        if expression:
+            value, error = rule_engine.evaluate_expression_value(
+                expression, context)
+            found = bool(not error and value is not None and value != "")
+            if found:
+                parts = self._rule_input_parts(
+                    "", "", "", value, True, scope,
+                    input_expression=expression)
+            else:
+                if scope == rule_input_lib.ROW_SCOPE:
+                    if not row_slug:
+                        missing = "no_source_row"
+                    elif not row_exists:
+                        missing = "row_gone"
+                    else:
+                        missing = "row_no_data"
+                else:
+                    missing = "no_global_value"
+                parts = self._rule_input_parts(
+                    "", "", "", None, False, scope, missing,
+                    input_expression=expression)
+            parts["_context"] = context
+            return parts
+
+        if scope == rule_input_lib.ROW_SCOPE:
+            if row_slug and row_exists:
                 value, found = self._rule_input_from_row(
                     row_slug, var_name, glass_data)
                 if found:
-                    return self._rule_input_parts(
+                    parts = self._rule_input_parts(
                         "", row_slug, var_name, value, True, scope)
-                missing = ("row_no_data"
-                           if self._rule_input_row_exists(row_slug, glass_data)
-                           else "row_gone")
+                    parts["_context"] = context
+                    return parts
+                missing = "row_no_data"
+            elif row_slug:
+                missing = "row_gone"
             else:
                 missing = "no_source_row"
-            return self._rule_input_parts(
+            parts = self._rule_input_parts(
                 "", row_slug, var_name, None, False, scope, missing)
+            parts["_context"] = context
+            return parts
 
-        value, found = self._rule_input_global(var_name, item)
+        value, found = self._rule_input_global(var_name, item, glass_data)
         missing = "" if found else "no_global_value"
-        return self._rule_input_parts(
+        parts = self._rule_input_parts(
             "", "", var_name, value, found, scope, missing)
+        parts["_context"] = context
+        return parts
 
     # ── §7.6 — cảnh báo "dòng chọn mã thiếu nguồn dữ liệu tra" ──────
     @staticmethod
@@ -3456,24 +3957,12 @@ class BomOrchestrator:
         """
         return self._describe_rule_input(item, glass_data)["input_value"]
 
-    def _resolve_dynamic_item(self, rule_code, input_value):
+    def _resolve_dynamic_item(self, rule_code, input_value, context=None):
         """Gọi AL Rule (rule chọn MÃ) để resolve item_code từ input.
 
-        2026-10 (fix hiệu năng #1 — đã điều chỉnh sau kiểm chứng): KHÔNG xoá
-        `item_name` khỏi `resolve_item()` — hàm đó còn là API whitelist công
-        khai `alumglass.api.resolve_item_rule` (hooks.py), hợp đồng trả
-        `{item_code, item_name}`, xoá field sẽ phá hợp đồng cho integration/
-        caller ngoài engine. Thay vào đó, đường gọi NỘI BỘ của engine (chỉ
-        cần `item_code`) bỏ qua `resolve_item()` và gọi thẳng `doc.resolve()`
-        — rule doc đã `frappe.get_cached_doc` sẵn bên trong `resolve_item()`
-        nên không mất cache; chỉ bớt đi 1 `frappe.db.get_value("Item", ...,
-        "item_name")` bị query xong rồi vứt (item_name không được dùng ở
-        đây — xem `resolved_items`/`resolved_item_names` ở B2, chỉ cần
-        item_code để tra weight/price ở Batch query #6).
-
-        Phase 2 (UX): hàm này ĐÃ có sẵn doc rule → cache luôn `rule_name` và
-        khoảng/dòng khớp để câu giải thích dùng nhãn người đọc, ⛔ không phơi
-        `rule_code`/`items.…` ra màn hình.
+        `context` (tuỳ chọn): ngữ cảnh field/variable của dòng hiện tại cho
+        điều kiện LOOKUP tổng quát (`condition_field`/`condition_expr`). Đường
+        gọi 2 tham số cũ giữ nguyên hành vi.
         """
         try:
             doc = frappe.get_cached_doc("AL Rule", rule_code)
@@ -3520,6 +4009,9 @@ class BomOrchestrator:
         # thay cho tên field kỹ thuật; `rule_description` đi vào kết quả để
         # `explain_bom_line` nối thêm câu giải thích. Chỉ đổi CHỮ — ⛔ đổi
         # kết quả tính tiền/mã.
+        declared_name = (
+            (doc.get("input_variable") or "").strip()
+            or (doc.get("input_expression") or "").strip())
         self._rule_meta[rule_code] = {
             "rule_name": self._rule_names[rule_code],
             # ⛔ Lưu nguyên nhãn có thể là TÊN BIẾN (dữ liệu cũ điền tay):
@@ -3528,20 +4020,35 @@ class BomOrchestrator:
             # nhãn cũ (suy từ field của biểu thức).
             "input_label": (
                 rule_input_lib.readable_input_label(
-                    doc.get("input_label"), doc.get("input_variable"))
-                if (doc.get("input_variable") or "").strip() else ""),
+                    doc.get("input_label"), declared_name)
+                if declared_name else ""),
             "input_unit": doc.get("input_unit") or "",
             "input_variable": doc.get("input_variable") or "",
+            "input_expression": doc.get("input_expression") or "",
             "input_scope": doc.get("input_scope") or "",
             "output_label": doc.get("output_label") or "",
             "rule_description": doc.get("rule_description") or "",
         }
-        resolved = doc.resolve(input_value)
+        if isinstance(context, dict):
+            try:
+                resolved = doc.resolve(input_value, context=context)
+            except TypeError:
+                resolved = doc.resolve(input_value)
+        else:
+            resolved = doc.resolve(input_value)
         if resolved:
+            if isinstance(context, dict):
+                try:
+                    match_text = self._describe_rule_match(
+                        doc, input_value, context)
+                except TypeError:
+                    match_text = self._describe_rule_match(doc, input_value)
+            else:
+                match_text = self._describe_rule_match(doc, input_value)
             self._rule_matches[_rule_cache_key(rule_code, input_value)] = {
                 "rule_name": self._rule_names[rule_code],
                 "rule_type": doc.get("rule_type") or "",
-                "match": self._describe_rule_match(doc, input_value),
+                "match": match_text,
             }
         else:
             # Rule ĐANG BẬT nhưng không dòng nào khớp giá trị tra cứu: dòng
@@ -3558,27 +4065,42 @@ class BomOrchestrator:
         return resolved
 
     @staticmethod
-    def _describe_rule_match(doc, input_value):
+    def _describe_rule_match(doc, input_value, context=None):
         """Mô tả dòng/ngưỡng ĐÃ KHỚP (cho bước 3) — dùng CHUNG phép khớp với
         `ALRule.resolve()` (`rule_engine.match_threshold_row` /
         `match_lookup_row`) để câu mô tả ⛔ lệch kết quả thật (chuỗi LOOKUP
-        khác hoa/thường/khoảng trắng vẫn khớp đúng).
+        khác hoa/thường/khoảng trắng vẫn khớp đúng; điều kiện tổng quát dùng
+        cùng ngữ cảnh).
         """
         try:
             if (doc.get("rule_type") or "") == "THRESHOLD":
                 row = rule_engine.match_threshold_row(
                     doc.get("threshold_rows") or [], input_value)
                 if row is not None:
-                    start = row.get("from_value")
-                    end = row.get("to_value")
+                    start, end, is_text = rule_engine._threshold_bounds(row)
+                    if is_text:
+                        if end in (None, ""):
+                            return "dải từ %s trở lên" % start
+                        return "dải %s – %s" % (start, end)
                     if end in (None, ""):
                         return "dải từ %s trở lên" % _round_num(start)
                     return "dải %s – %s" % (_round_num(start),
                                             _round_num(end))
             elif (doc.get("rule_type") or "") == "LOOKUP":
-                row = rule_engine.match_lookup_row(
-                    doc.get("lookup_rows") or [], input_value)
+                rows = doc.get("lookup_rows") or []
+                if isinstance(context, dict):
+                    row = rule_engine.match_lookup_row(
+                        rows, input_value, context)
+                else:
+                    row = rule_engine.match_lookup_row(rows, input_value)
                 if row is not None:
+                    has_general = any(
+                        str(rule_engine._get(r, key) or "").strip()
+                        for r in [row]
+                        for key in ("condition_field", "operator", "value_to",
+                                    "condition_expr"))
+                    if has_general:
+                        return "khớp điều kiện bảng tra"
                     return "giá trị khớp %s" % input_value
         except (ValueError, TypeError):
             pass
@@ -3753,21 +4275,30 @@ class BomOrchestrator:
             # Row Literals) — nhờ vậy `items.<dòng>.<biến mới>` chạy được mà
             # ⛔ phải sửa tệp này. Tên chưa khai trong Library vẫn không bơm
             # (tránh đưa rác vào namespace công thức).
-            declared = {d["name"] for d in self._row_literal_defs()}
-            for key in tuple(declared | {
-                    "weight_per_unit", "unit_price", "calc_pattern",
-                    "total_thick_mm", "glass_thick", "glass_type",
-                    "max_area_m2"}):
-                if key in lit:
-                    self.inputs[f"{slug}__{key}"] = lit[key]
+            # Bơm MỌI field/giá trị hiện có của dòng (kể cả field tuỳ chỉnh,
+            # biến mới trỏ doctype/field bất kỳ) vào namespace công thức —
+            # ⛔ danh sách key cứng tại B3.
+            for key, value in (lit or {}).items():
+                if key == "_selected":
+                    continue
+                self.inputs[f"{slug}__{key}"] = value
 
-            # Pre-set defaults cho các field (tránh NameError trong engine)
-            for field in ("width", "height", "qty", "calc_pattern",
-                          "weight_per_unit", "unit_price",
-                          "total_thick_mm", "glass_thick", "max_area_m2"):
-                if f"{slug}__{field}" not in self.inputs:
-                    self.inputs[f"{slug}__{field}"] = (
-                        "" if field == "calc_pattern" else 0)
+            # Mặc định cho field công thức, biến khai trong Library và key
+            # do công thức tổng hợp đọc — tránh NameError trong engine.
+            declared = {d["name"] for d in self._row_literal_defs()}
+            index = self._rule_variable_index()
+            default_keys = set(declared) | set(formula_fields) | {
+                "calc_pattern", "weight_per_unit", "unit_price"}
+            for field in default_keys:
+                input_key = f"{slug}__{field}"
+                if input_key in self.inputs:
+                    continue
+                var_type = str(
+                    (index.get(field) or {}).get("var_type") or "").lower()
+                self.inputs[input_key] = (
+                    "" if field == "calc_pattern"
+                    or var_type in ("data", "select", "link", "small text",
+                                    "text", "date", "datetime") else 0)
 
             # ── V6 P5 (Phase 1d): resolve biến phụ + inject literal ──
             # Formula Builder normalize_formula chuyển MỌI '=' thành '=='
@@ -3871,10 +4402,13 @@ class BomOrchestrator:
             if config.get("input_scope") != rule_input_lib.GLOBAL_SCOPE:
                 return match.group(0)
             var_name = config.get("input_variable")
-            if not var_name:
+            expression = (config.get("input_expression") or "").strip()
+            if not var_name and not expression:
                 return match.group(0)
             quote = match.group("quote")
-            return "lookup_rule(%s%s%s, %s)" % (quote, code, quote, var_name)
+            argument = var_name or ("(%s)" % expression)
+            return "lookup_rule(%s%s%s, %s)" % (
+                quote, code, quote, argument)
 
         return _ONE_ARG_LOOKUP_RULE_RE.sub(_replace, expr)
 
@@ -4115,16 +4649,20 @@ class BomOrchestrator:
         # ⇒ để "" (đường cũ: nhãn suy từ field của biểu thức).
         input_var = (config.get("input_variable")
                      or info.get("var_name") or "").strip()
+        input_expression = (info.get("input_expression")
+                            or config.get("input_expression") or "").strip()
+        declared_name = input_var or input_expression
         input_label = meta.get("input_label") or config.get("input_label") or ""
-        if input_var:
+        if declared_name:
             input_label = rule_input_lib.readable_input_label(
-                input_label, input_var)
+                input_label, declared_name)
         return {
             "rule_code": rule_code,
             "expr": info.get("expr") or "",
             "ref_slug": info.get("ref_slug") or "",
             "ref_field": info.get("ref_field") or "",
             "input_variable": info.get("var_name") or "",
+            "input_expression": input_expression,
             "input_scope": info.get("input_scope") or "",
             "input_value": input_value,
             "input_found": info.get("input_found"),
@@ -4144,6 +4682,7 @@ class BomOrchestrator:
             "output_label": meta.get("output_label") or "",
             "rule_description": meta.get("rule_description") or "",
             "match": match_info.get("match") or "",
+            "_context": info.get("_context") or {},
         }
 
     def _rule_ref_line_name(self, ref_slug):
@@ -4180,7 +4719,8 @@ class BomOrchestrator:
                 "rule_input_label": "",
             }
         parts = rule_parts or {}
-        has_declared = bool(parts.get("input_variable"))
+        has_declared = bool(
+            parts.get("input_variable") or parts.get("input_expression"))
         reason = parts.get("input_missing") or ""
         return {
             "rule_input_missing": 0 if has_declared else 1,
@@ -4191,16 +4731,69 @@ class BomOrchestrator:
         }
 
     def _rule_input_display(self, parts):
-        """Giá trị đầu vào dạng người đọc (đơn vị + nhãn loại kính)."""
+        """Giá trị đầu vào dạng người đọc — nhãn/đơn vị từ metadata.
+
+        Không còn nhánh riêng theo tên field: field nguồn là Link và bản ghi
+        nguồn có kèm nhãn `<field>_name` (vd `glass_type_name`) thì hiện nhãn
+        đó; đơn vị lấy `input_unit` của quy tắc (metadata) rồi mới lùi về
+        bảng đơn vị hiển thị cũ.
+        """
         value = parts.get("input_value")
         field = parts.get("ref_field") or ""
-        if field == "glass_type":
+        var_meta = self._rule_variable_index().get(field) or {}
+        source_doctype = var_meta.get("source_doctype") or ""
+        source_field = var_meta.get("source_field") or field
+        context = parts.get("_context") or {}
+        sources = context.get("source_records") if isinstance(
+            context, dict) else {}
+        record = None
+        if isinstance(sources, dict) and source_doctype:
+            record = sources.get(source_doctype)
+        if not isinstance(record, dict):
             gd = (getattr(self, "_glass_data", {}) or {}).get(
-                parts.get("ref_slug") or "") or {}
-            shown = gd.get("glass_type_name") or ""
+                parts.get("ref_slug") or "")
+            if isinstance(gd, dict) and gd.get("_selected", True) is not False:
+                record = gd
+        if isinstance(record, dict) and source_field:
+            shown = record.get(source_field + "_name")
             if shown:
-                return shown
-        return _format_number_vi(value, display_unit(field))
+                return str(shown)
+        # Ưu tiên metadata quy tắc/biến; dữ liệu cũ chưa khai đơn vị thì lùi
+        # về bảng đơn vị hiển thị (chỉ để hiển thị, ⛔ ảnh hưởng phân giải).
+        unit = (parts.get("input_unit") or var_meta.get("unit")
+                or display_unit(field))
+        if unit and not str(unit).startswith(" "):
+            unit = " " + str(unit)
+        return _format_number_vi(value, unit)
+
+    def _rule_field_display_label(self, field_key):
+        """Nhãn người đọc của field/biến quy tắc — metadata trước, cứng sau."""
+        key = str(field_key or "").strip()
+        if not key:
+            return ""
+        index = self._rule_variable_index()
+        meta = index.get(key) or {}
+        label = (meta.get("var_label") or "").strip()
+        if label:
+            return label
+        for item in self._rule_variable_catalog():
+            if item.get("source_field") == key:
+                label = (item.get("var_label") or "").strip()
+                if label:
+                    return label
+        return display_label(key)
+
+    def _lit_value_for_name(self, lit, name, default=None):
+        """Giá trị literal theo tên biến, có lùi về tên chuẩn suy từ metadata."""
+        if not isinstance(lit, dict) or not name:
+            return default
+        if name in lit:
+            return lit.get(name)
+        canonical = rule_input_lib.canonical_variable_name(
+            name, self._rule_variable_catalog())
+        if canonical and canonical != name and canonical in lit:
+            return lit.get(canonical)
+        return default
 
     def _rule_missing_trace_text(self, parts, missing):
         """Câu giải thích khi THIẾU nguồn dữ liệu tra — §7.6.
@@ -4250,7 +4843,8 @@ class BomOrchestrator:
         """
         if not parts:
             return ""
-        has_declared = bool(parts.get("input_variable"))
+        has_declared = bool(
+            parts.get("input_variable") or parts.get("input_expression"))
         if not has_declared:
             return "Dòng này chưa khai báo quy tắc chọn mã."
         # Thiếu nguồn dữ liệu tra ⇒ câu RIÊNG, trước mọi câu "không khớp".
@@ -4271,7 +4865,7 @@ class BomOrchestrator:
             field_key = parts.get("ref_field") or parts.get("input_variable") or ""
             # ⛔ Fallback về `field_key` trần (tên field/biến kỹ thuật): không
             # tra được nhãn người đọc ⇒ câu chung dùng chung.
-            field_label = (display_label(field_key).lower()
+            field_label = (self._rule_field_display_label(field_key).lower()
                            or rule_input_lib.INPUT_LABEL_FALLBACK)
         ref_name = self._rule_ref_line_name(parts.get("ref_slug"))
         if parts.get("input_found") and parts.get("input_value") is not None:
@@ -4307,6 +4901,8 @@ class BomOrchestrator:
             lhs = "items.%s.%s" % (ref_slug, ref_field)
         elif parts.get("input_variable"):
             lhs = parts.get("input_variable")
+        elif parts.get("input_expression"):
+            lhs = "biểu thức(%s)" % parts.get("input_expression")
         else:
             return ""
         target = parts.get("resolved") or "(không khớp)"
@@ -4761,10 +5357,12 @@ class BomOrchestrator:
                 "glass_master_name": (
                     lit.get("glass_name", "") if is_glass_row else ""),
                 "glass_type_name": lit.get("glass_type_name", "") or "",
-                # `glass_thick` = alias cũ, lưu SONG SONG với `total_thick_mm`
-                # để API giải thích đọc được cả dữ liệu mới lẫn cũ.
-                "glass_thick": lit.get("glass_thick", 0) or 0,
-                "total_thick_mm": lit.get("glass_thick", 0) or 0,
+                # `glass_thick` (tên cũ) / `total_thick_mm` (tên chuẩn) lấy
+                # theo literal + alias metadata — ⛔ gán cứng cùng nhau.
+                "glass_thick": self._lit_value_for_name(
+                    lit, "glass_thick", 0) or 0,
+                "total_thick_mm": self._lit_value_for_name(
+                    lit, "total_thick_mm", 0) or 0,
                 "glass_type": lit.get("glass_type", "") or "",
                 "max_area_m2": lit.get("max_area_m2", 0) or 0,
                 # Cờ nhận biết dòng kính — API dùng để KHÔNG nói sai

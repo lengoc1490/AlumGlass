@@ -7,6 +7,8 @@
  "field_order": [
   "from_value",
   "to_value",
+  "from_value_text",
+  "to_value_text",
   "result_value",
   "result_item"
  ],
@@ -15,10 +17,9 @@
    "fieldname": "from_value",
    "fieldtype": "Float",
    "label": "Từ",
-   "reqd": 1,
    "in_list_view": 1,
    "columns": 2,
-   "description": "Giá trị bắt đầu của khoảng — giá trị này được tính vào khoảng."
+   "description": "Giá trị số bắt đầu của khoảng — giá trị này được tính vào khoảng. Dùng cho dữ liệu số; với dữ liệu chữ/ngày dùng 'Từ (chữ/ngày)' thay thế."
   },
   {
    "fieldname": "to_value",
@@ -26,7 +27,23 @@
    "label": "Đến (bỏ trống = trở lên)",
    "in_list_view": 1,
    "columns": 2,
-   "description": "Giá trị kết thúc của khoảng — giá trị này KHÔNG tính vào khoảng. Khai bằng \"Từ\" của dòng kế tiếp để hai khoảng liền nhau."
+   "description": "Giá trị số kết thúc của khoảng — giá trị này KHÔNG tính vào khoảng. Khai bằng \"Từ\" của dòng kế tiếp để hai khoảng liền nhau. Bỏ trống ở dòng cuối = mọi giá trị từ 'Từ' trở lên."
+  },
+  {
+   "fieldname": "from_value_text",
+   "fieldtype": "Data",
+   "label": "Từ (chữ/ngày)",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Mốc bắt đầu khi dữ liệu đem tra là chữ hoặc ngày — ví dụ: 2026-01-01 hoặc LOWE. Nếu điền ô này thì dòng so sánh theo mốc chữ/ngày thay cho 'Từ' số; hỗ trợ ngày dạng YYYY-MM-DD hoặc DD/MM/YYYY."
+  },
+  {
+   "fieldname": "to_value_text",
+   "fieldtype": "Data",
+   "label": "Đến (chữ/ngày)",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Mốc kết thúc (không tính vào khoảng) khi dữ liệu đem tra là chữ hoặc ngày — ví dụ: 2026-06-30. Bỏ trống = mở phía trên; chỉ dòng cuối được bỏ trống."
   },
   {
    "depends_on": "eval:!parent || !parent.result_type || parent.result_type=='NUMBER'",

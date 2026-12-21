@@ -29,7 +29,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-21b";
+alumglass.__build__ = "2026-12-21d";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 
@@ -159,10 +159,10 @@ alumglass.BOMDialog = class BOMDialog {
                     return;
                 }
                 if (r.al_calc_status === "Failed") {
-                    // Chưa bấm «Áp dụng vào dòng» mà lỗi chỉ vì thiếu dữ liệu
-                    // người dùng chưa nhập ⇒ giữ trạng thái trung tính, ⛔ dội
-                    // cảnh báo lúc mở dialog.
-                    if (!this._calc_attempted && this._saved_failure_is_missing_data(r)) {
+                    // Chưa bấm «Áp dụng vào dòng» ⇒ mọi lỗi đã lưu (thiếu dữ
+                    // liệu, cấu hình hay hệ thống) giữ trạng thái trung tính,
+                    // ⛔ dội khung đỏ/cảnh báo lúc mở dialog.
+                    if (this._calc_attempted !== true) {
                         this._show_idle_pending();
                         return;
                     }
@@ -255,14 +255,10 @@ alumglass.BOMDialog = class BOMDialog {
     // Tách nhóm lỗi THIẾU LỰA CHỌN phụ kiện khỏi `errors` trước khi vẽ
     // banner/popup: chỉ hiện lời nhắc trung tính (xám nhạt), lỗi khác (cấu
     // hình bộ phụ kiện, vượt khổ kính, lỗi công thức…) giữ nguyên cảnh báo.
-    // Trước khi bấm «Áp dụng vào dòng» (`_calc_attempted` chưa bật): ẩn toàn
-    // bộ lỗi thiếu dữ liệu (thiếu biến, chưa chọn kính, mã kính sai, thiếu
-    // lựa chọn phụ kiện); lỗi cấu hình/hệ thống vẫn giữ nguyên.
+    // Trước khi bấm «Áp dụng vào dòng» (`_calc_attempted` chưa bật): ẩn TOÀN
+    // BỘ lỗi/cảnh báo (kể cả lỗi cấu hình/hệ thống) khỏi banner/popup.
     _split_calc_errors(errors) {
-        if (this._calc_attempted !== true) {
-            const stripped = alumglass.quotation.split_missing_data_errors(errors);
-            return { errors: stripped.errors, hint: "" };
-        }
+        if (this._calc_attempted !== true) return { errors: [], hint: "" };
         const split = alumglass.quotation
             .split_accessory_missing_selection_errors(errors);
         if (!split.removed) return { errors: errors, hint: "" };
@@ -354,10 +350,9 @@ alumglass.BOMDialog = class BOMDialog {
     // render thẳng ra màn hình; trace chỉ nằm trong khối <details> ẩn.
     _render_error(error) {
         const info = alumglass.sanitize_calc_error(error);
-        // Chưa bấm «Áp dụng vào dòng» mà lỗi chỉ vì thiếu dữ liệu ⇒ trạng thái
-        // trung tính, ⛔ khung đỏ/cảnh báo khi mở dialog.
-        if (this._calc_attempted !== true
-                && alumglass.quotation.is_missing_data_error_text(info.message)) {
+        // Chưa bấm «Áp dụng vào dòng» ⇒ mọi lỗi (thiếu dữ liệu, cấu hình hay
+        // hệ thống) giữ trạng thái trung tính, ⛔ khung đỏ/cảnh báo khi mở.
+        if (this._calc_attempted !== true) {
             this._show_idle_pending();
             return;
         }
@@ -518,6 +513,7 @@ alumglass.BOMDialog = class BOMDialog {
         const blockMsg = alumglass.quotation._accessory_selection_block_message(result);
         if (blockMsg) {
             frappe.show_alert({ message: blockMsg, indicator: "orange" }, 7);
+            this._render_raw(result);
             return;
         }
         // Còn lỗi THIẾU DỮ LIỆU khác (chưa chọn kính, mã kính sai, thiếu biến)

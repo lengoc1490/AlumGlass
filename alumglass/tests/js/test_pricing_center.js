@@ -274,7 +274,7 @@ test("validate_before_create: thiếu khách hàng ⇒ đúng câu mockup", func
 test("validate_before_create: còn dòng cần kiểm tra ⇒ nêu số dòng + đúng nút thật", function () {
 	const msg = logic.validate_before_create({
 		customer: "KH-1",
-		rows: [{ calc_status: "priced" }, { calc_status: "error", item_code: "SP-02", product_name: "Cửa sổ" }],
+		rows: [{ calc_status: "priced" }, { calc_status: "error", calc_attempted: true, item_code: "SP-02", product_name: "Cửa sổ" }],
 	});
 	assert.strictEqual(msg,
 		"Dòng 2 (SP-02 — Cửa sổ) đang lỗi tính giá — mở dòng đó rồi bấm «Tính lại» hoặc «Chọn tham số & tính giá», hoặc «Xoá sản phẩm» nếu không cần.");
@@ -768,7 +768,7 @@ test("F: row_with_result xoá stale, cập nhật vars/params và giữ mô tả
 test("F: validate_before_create chặn dòng đã đổi tham số nhưng chưa tính lại", function () {
 	const msg = logic.validate_before_create({
 		customer: "KH-1", quote_date: "2026-12-15", valid_till: "2026-12-30",
-		rows: [{ calc_status: "priced", stale: true }],
+		rows: [{ calc_status: "priced", stale: true, calc_attempted: true }],
 	});
 	assert(msg.indexOf("đổi tham số") !== -1, msg);
 	assert(msg.indexOf("Tính lại") !== -1 || msg.indexOf("«Tính lại»") !== -1, msg);
@@ -938,8 +938,8 @@ test("F: params_text_from_vars bỏ biến hệ thống và biến ẩn theo c�
 test("F: compute_totals không cộng dòng stale (đổi tham số chưa tính lại)", function () {
 	const t = logic.compute_totals([
 		{ qty: 2, weight_kg: 10, amount: 1000000, calc_status: "priced" },
-		{ qty: 1, weight_kg: 5, amount: 999999, calc_status: "priced", stale: true },
-		{ qty: 1, weight_kg: 3, amount: 500000, calc_status: "error" },
+		{ qty: 1, weight_kg: 5, amount: 999999, calc_status: "priced", stale: true, calc_attempted: true },
+		{ qty: 1, weight_kg: 3, amount: 500000, calc_status: "error", calc_attempted: true },
 	], 10);
 	assert.strictEqual(t.priced_count, 1);
 	assert.strictEqual(t.stale_count, 1);
@@ -954,8 +954,8 @@ test("F: validate_before_report chặn mở báo cáo khi còn dòng lỗi/stale
 	const msg = logic.validate_before_report({
 		rows: [
 			{ item_code: "SP-01", product_name: "Cửa đi", calc_status: "priced" },
-			{ item_code: "SP-02", product_name: "Cửa sổ", calc_status: "priced", stale: true },
-			{ item_code: "SP-03", product_name: "Cửa lùa", calc_status: "unpriced" },
+			{ item_code: "SP-02", product_name: "Cửa sổ", calc_status: "priced", stale: true, calc_attempted: true },
+			{ item_code: "SP-03", product_name: "Cửa lùa", calc_status: "unpriced", calc_attempted: true },
 		],
 	});
 	assert(msg.indexOf("Chưa thể mở báo cáo") !== -1, msg);
@@ -1599,11 +1599,26 @@ test("🔴2/UX1: cảnh báo kính đại diện dùng tên đọc được, kh�
 	assert(!/KINH-|Item Price|composite|dimension/i.test(msg), msg);
 });
 
-test("🟢4/UX1: nhãn màu chờ tải tên thay vì hiện 'Màu chưa đặt tên'", function () {
+test("🟢4/UX1: nhãn màu chờ tải tên thay vì hiện 'Màu chưa đặt tên' (ưu tiên nhãn vừa chọn)", function () {
 	assert.strictEqual(logic.color_display_while_loading("WHITE", {}, { WHITE: true }), "Đang tải tên màu…");
 	assert.strictEqual(logic.color_display_while_loading("WHITE", { WHITE: "Trắng sứ" }, {}), "Trắng sứ");
 	assert.strictEqual(logic.color_display_while_loading("WHITE", { WHITE: "" }, {}), "Màu chưa đặt tên");
 	assert.strictEqual(logic.color_display_while_loading("", {}, {}), "");
+	// Chọn màu mới từ Link: giữ tạm nhãn vừa chọn, ⛔ nháy «Đang tải tên màu…».
+	assert.strictEqual(
+		logic.color_display_while_loading("WHITE", {}, { WHITE: true }, "Trắng sứ"),
+		"Trắng sứ");
+	assert.strictEqual(
+		logic.color_display_while_loading("WHITE", { WHITE: "" }, {}, "Trắng sứ"),
+		"Trắng sứ");
+	// Tên máy chủ trả về vẫn thắng nhãn tạm.
+	assert.strictEqual(
+		logic.color_display_while_loading("WHITE", { WHITE: "Trắng sứ" }, { WHITE: true }, "Nhãn khác"),
+		"Trắng sứ");
+	// Mã người-đọc-được giữ nguyên; mã kỹ thuật chưa có tên nào mới báo đang tải.
+	assert.strictEqual(logic.color_display_while_loading("Trắng sứ", {}, {}), "Trắng sứ");
+	assert.strictEqual(logic.color_display_while_loading("WHITE", {}, { WHITE: true }, "WHITE"),
+		"Đang tải tên màu…");
 });
 
 test("UX1 vòng 3: link bản ghi mở cùng thẻ, không mũi tên thêm tay, thu gọn cả hàng", function () {
@@ -1654,30 +1669,54 @@ test("2026-12-21: kính theo vị trí dùng AL Glass Master chuẩn, mỗi mã 
 		"lỗi mã kính không hợp lệ phải hiển thị đúng câu máy chủ");
 });
 
-test("2026-12-21: màu sắc không lọc đại diện, chọn tất cả màu hoặc nhập tự do", function () {
+test("2026-12-21: màu sắc là Link toàn bộ danh mục màu chuẩn, hiện tên màu đọc được", function () {
 	const src = fs.readFileSync(PAGE_JS, "utf8");
 	assert(src.indexOf("is_representative: 1") === -1, "còn lọc màu đại diện trong JS");
-	assert(src.indexOf("color_input_config") !== -1, "thiếu cấu hình ô màu chọn/điền tự do");
-	assert(src.indexOf("attach_color_datalist") !== -1, "thiếu datalist toàn bộ màu");
-	assert(src.indexOf('fieldtype: "Data"') !== -1, "ô màu phải cho nhập tự do");
-	assert(src.indexOf("remember_free_color") !== -1, "màu ngoài danh mục phải được ghi nhớ hiển thị");
-	const opts = [
-		{ value: "WHITE", label: "Trắng sứ" },
-		{ value: "GREEN", label: "Xanh lá" },
-	];
-	const cfg = logic.color_input_config(opts, "XANH-TU-PHA", {});
-	assert.strictEqual(cfg.display("WHITE"), "Trắng sứ");
-	assert.strictEqual(cfg.parse("Trắng sứ"), "WHITE", "khớp nhãn danh mục ⇒ lưu mã chuẩn");
-	assert.strictEqual(cfg.parse("Hồng cánh sen"), "Hồng cánh sen",
-		"nhập ngoài danh mục ⇒ lưu nguyên chuỗi");
-	assert.strictEqual(cfg.display("XANH-TU-PHA"), "XANH-TU-PHA",
-		"màu tự do đang dùng phải hiển thị lại được");
-	assert(cfg.labels.indexOf("Xanh lá") !== -1, "phải có toàn bộ màu trong datalist");
-	assert(cfg.hasValue("WHITE") === true && cfg.hasValue("Hồng cánh sen") === false);
-	const state = { color_names: {} };
-	const freeCfg = logic.color_input_config(opts, "", {});
-	// remember_free_color là hàm nội bộ; kiểm qua mã nguồn đã có trong nguồn trang.
-	assert(src.indexOf("function remember_free_color(state, value, cfg)") !== -1);
+	assert(src.indexOf("is_representative") === -1 || src.indexOf("g.is_representative_glass") !== -1,
+		"chỉ được dùng cờ kính đại diện, không lọc màu đại diện");
+	// Khôi phục ô màu dạng Link AL Color Standard (⛔ Data + datalist/nhập tự do).
+	assert(src.indexOf("color_input_config") === -1, "còn ô màu nhập tự do cũ");
+	assert(src.indexOf("attach_color_datalist") === -1, "còn datalist màu cũ");
+	assert(src.indexOf("remember_free_color") === -1, "còn ghi nhớ màu tự do cũ");
+	assert(src.indexOf('fieldtype: "Link"') !== -1, "thiếu ô màu dạng Link");
+	assert(src.indexOf("function color_link_df(") !== -1, "thiếu dựng df Link màu");
+	assert(src.indexOf("fieldtype: \"Link\"") !== -1);
+	assert(src.indexOf("options: color_doctype_for(") !== -1,
+		"DocType màu phải lấy động từ máy chủ (color_doctype)");
+	assert(src.indexOf("query: query") !== -1 && src.indexOf("function color_query_for(") !== -1,
+		"query màu phải lấy động từ máy chủ");
+	assert(src.indexOf("get_display: (val) => color_display_value(state, val)") !== -1,
+		"ô màu phải hiện tên màu đọc được (color_name)");
+	assert(src.indexOf("function mount_line_color_controls(") !== -1,
+		"bảng chi tiết vật tư phải gắn ô màu Link");
+	assert(src.indexOf("function refresh_color_link_controls(") !== -1,
+		"phải cập nhật tên màu trên ô Link sau khi tải xong");
+	assert(src.indexOf("__al_capture_display") !== -1,
+		"phải giữ nhãn vừa chọn từ ô Link trước khi đổi tên hiển thị");
+	assert(src.indexOf("color_choice_labels") !== -1,
+		"phải nhớ tạm nhãn màu vừa chọn theo mã");
+	// Tên màu đọc được khi chưa tải xong / đã tải xong.
+	const names = { WHITE: "Trắng sứ" };
+	const pending = {};
+	const shown = logic.color_display_while_loading("WHITE", names, pending);
+	assert.strictEqual(shown, "Trắng sứ");
+	const loading = logic.color_display_while_loading("NEW-CODE", names, { "NEW-CODE": true });
+	assert(loading && loading !== "NEW-CODE" && loading !== "Màu chưa đặt tên",
+		"mã màu chưa tải xong phải ở trạng thái đang tải trung tính: " + loading);
+	const chosen = logic.color_display_while_loading(
+		"NEW-CODE", names, { "NEW-CODE": true }, "Xanh ngọc");
+	assert.strictEqual(chosen, "Xanh ngọc",
+		"đã có nhãn vừa chọn thì ⛔ nháy «Đang tải tên màu…»");
+	// CSS phủ ô Link màu trong bảng Chi tiết vật tư và khối Màu sắc theo nhóm.
+	const css = fs.readFileSync(path.join(
+		__dirname, "..", "..", "al_selling", "page", "pricing_center", "pricing_center.css"
+	), "utf8");
+	assert(css.indexOf("td[data-line-color-cell] .frappe-control") !== -1,
+		"CSS thiếu phủ control Link màu trong cột Màu sắc bảng vật tư");
+	assert(css.indexOf(".al-pc-color-field .frappe-control") !== -1,
+		"CSS thiếu phủ control Link màu trong khối Màu sắc theo nhóm");
+	assert(css.indexOf(".al-pc-color-input") === -1,
+		"còn luật CSS cũ .al-pc-color-input không áp cho control Link");
 });
 
 test("2026-12-21: diễn giải mẫu A — Vách kính cố định có chia đố", function () {
@@ -1936,6 +1975,8 @@ test("2026-12-21: pricing_center bật/tắt cờ calc_attempted và nối ghi c
 	const loadedStart = src.indexOf("function normalize_loaded_row(");
 	const loadedBody = src.slice(loadedStart, src.indexOf("function restore_draft(", loadedStart));
 	assert(loadedBody.indexOf("calc_attempted: false") !== -1, "nạp báo giá/nháp mới phải tắt cờ");
+	assert(loadedBody.indexOf('note: ""') !== -1,
+		"nạp báo giá/nháp mới ⛔ mang ghi chú/lỗi tính giá cũ ra màn hình");
 	const resetStart = src.indexOf("function reset_row_calc_for_product(");
 	const resetBody = src.slice(resetStart, src.indexOf("function change_row_item(", resetStart));
 	assert(resetBody.indexOf("calc_attempted = false") !== -1, "đổi sản phẩm phải tắt cờ");
@@ -2195,6 +2236,88 @@ test("2026-12-21: thu gọn khối Sản phẩm trong báo giá + Chi tiết bá
 	assert(css.indexOf(".al-pc-collapsible-head { cursor: pointer; }") !== -1);
 	assert(src.indexOf('$main.on("click.alpc", "[data-toggle-block-head]"') !== -1,
 		"phải bấm được cả hàng tiêu đề để thu gọn/mở rộng");
+});
+
+test("2026-12-21: dòng thiếu cờ calc_attempted coi như chưa bấm tính, không cảnh báo", function () {
+	const legacy = { calc_status: "error", note: "Thiếu tham số bắt buộc" };
+	assert.strictEqual(logic.row_calc_attempted(legacy), false);
+	assert.strictEqual(logic.row_show_warning(legacy), false);
+	assert.strictEqual(logic.row_display_status(legacy), "unpriced");
+	assert.strictEqual(logic.row_status_text(legacy), "Chưa tính giá");
+	const t = logic.compute_totals([legacy], 10);
+	assert.strictEqual(t.error_count, 0, "thiếu cờ ⇒ ⛔ đếm lỗi/cảnh báo");
+	assert.strictEqual(t.unpriced_count, 1);
+	const legacyStale = { calc_status: "priced", stale: true };
+	assert.strictEqual(logic.row_display_status(legacyStale), "unpriced");
+	assert.strictEqual(logic.compute_totals([legacyStale], 10).stale_count, 0,
+		"thiếu cờ ⇒ ⛔ đếm dòng stale");
+	// Chỉ đúng boolean true mới bật cảnh báo (chuỗi "false" không bật oan).
+	assert.strictEqual(logic.row_calc_attempted({ calc_attempted: "false" }), false);
+});
+
+test("2026-12-21: chữ ký tính giá đổi theo tham số/Bảng giá/Loại tiền, giữ nguyên khi trùng", function () {
+	const opts = { price_list: "BG-1", currency: "VND" };
+	const row = {
+		al_bom: "BOM-1", al_bom_version: "V1", al_bom_vars: JSON.stringify({ W_mm: 1200 }),
+		qty: 1, uom: "Bộ", item_code: "SP-01",
+	};
+	const sig = logic.calc_signature(row, opts);
+	assert.strictEqual(logic.calc_signature(Object.assign({}, row), opts), sig,
+		"cùng dữ liệu ⇒ cùng chữ ký (không tự tính lặp)");
+	assert.notStrictEqual(logic.calc_signature(Object.assign({}, row, { al_bom_vars: JSON.stringify({ W_mm: 1300 }) }), opts), sig);
+	assert.notStrictEqual(logic.calc_signature(Object.assign({}, row, { qty: 2 }), opts), sig);
+	assert.notStrictEqual(logic.calc_signature(row, { price_list: "BG-2", currency: "VND" }), sig);
+	assert.notStrictEqual(logic.calc_signature(row, { price_list: "BG-1", currency: "USD" }), sig);
+});
+
+test("2026-12-21: Pricing Center gọi API batch meta/preview, cache và chống tự tính lặp", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const preStart = src.indexOf("function preload_rows_meta(");
+	assert(preStart !== -1);
+	const preEnd = src.indexOf("// Nội dung Chi tiết sản phẩm", preStart);
+	const preBody = src.slice(preStart, preEnd);
+	assert(preBody.indexOf("alumglass.api.pricing_center.get_pricing_rows_meta") !== -1,
+		"preload phải gọi API batch meta 1 request");
+	assert(preBody.indexOf("fetch_row_meta(state, row") !== -1,
+		"lỗi batch/dòng lỗi phải rơi về nạp lẻ từng dòng");
+	assert(preBody.indexOf("apply_preloaded_meta") !== -1,
+		"phải ghi meta/config/var_meta batch vào cache dòng");
+	// Meta key chỉ theo cấu hình BOM (⛔ đổi biến làm mất cache meta).
+	const k1 = logic.meta_key_for_row({ al_bom: "BOM-1", al_bom_version: "V1", profile_system: "P1", accessory_set: "A1", accessory_brand: "B1", al_bom_vars: JSON.stringify({ W_mm: 1 }) });
+	const k2 = logic.meta_key_for_row({ al_bom: "BOM-1", al_bom_version: "V1", profile_system: "P1", accessory_set: "A1", accessory_brand: "B1", al_bom_vars: JSON.stringify({ W_mm: 2 }) });
+	assert.strictEqual(k1, k2, "đổi tham số ⛔ làm mất cache meta cấu hình");
+	assert.strictEqual(k1, "BOM-1|V1|P1|A1|B1");
+	// Cache nhóm biến theo tập tên.
+	assert(src.indexOf("function fetch_var_groups_cached(") !== -1);
+	assert(src.indexOf("state.var_groups_cache") !== -1);
+	// Auto recalc & «Tính lại tất cả» dùng batch preview; dòng đơn vẫn preview_bom_pricing.
+	const autoStart = src.indexOf("function maybe_auto_recalc_all(");
+	const autoEnd = src.indexOf("function apply_auto_batch_outcomes(", autoStart);
+	const autoBody = src.slice(autoStart, autoEnd);
+	assert(autoBody.indexOf("preview_bom_pricing_batch") !== -1, "tự tính nhiều dòng phải gộp 1 request batch");
+	assert(autoBody.indexOf("_auto_calc_key === sig") !== -1, "phải chặn tự tính lặp theo chữ ký");
+	assert(autoBody.indexOf("state.param_dialog_open") !== -1, "đang mở hộp thoại ⛔ tự tính nền");
+	assert(autoBody.indexOf("state.read_only") !== -1, "chỉ xem ⛔ tự tính");
+	const allStart = src.indexOf("function recalc_all_rows(");
+	const allBody = src.slice(allStart, src.indexOf("function on_line_edit(", allStart));
+	assert(allBody.indexOf("preload_rows_meta(state, rows") !== -1, "tính lại tất cả phải nạp meta 1 batch");
+	assert(allBody.indexOf("preview_bom_pricing_batch") !== -1, "tính lại tất cả phải gọi preview batch");
+	assert(src.indexOf('method: "alumglass.api.pricing_center.preview_bom_pricing"') !== -1,
+		"một dòng vẫn dùng preview_bom_pricing đơn");
+	// Sửa dòng chi tiết chỉ vẽ lại bảng/tab, ⛔ dựng lại toàn bộ form tham số.
+	const editStart = src.indexOf("function on_line_edit(");
+	const editBody = src.slice(editStart, src.indexOf("function delete_row(", editStart));
+	assert(editBody.indexOf("render_detail_body(state)") === -1);
+	assert(editBody.indexOf("render_detail_tabs(state)") !== -1);
+	// Danh mục mặc định gộp lượt gọi trùng + cache ngắn.
+	assert(src.indexOf("state.quote_defaults_loading") !== -1);
+	assert(src.indexOf("apply_quote_defaults_data") !== -1);
+	// Lỗi mất kết nối tra giá kính chưa bấm tính giữ trung tính.
+	const glassStart = src.indexOf("function fetch_glass_price(");
+	const glassEnd = src.indexOf("function render_extra_vars(", glassStart);
+	const glassBody = src.slice(glassStart, glassEnd);
+	assert(glassBody.indexOf("if (!current.calc_attempted)") !== -1);
+	assert(glassBody.indexOf("warning: true") !== -1);
 });
 
 console.log("");

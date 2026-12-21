@@ -124,43 +124,214 @@
         return formatNumberUi(to);
     }
 
-    // ── 1. Nhãn hiển thị cho các field của dòng vật tư ──────────────────
-    // Tên CHUẨN là `total_thick_mm` (xem variable_sources/field_provenance.py);
-    // `glass_thick` chỉ là tên cũ vẫn được engine nhận.
-    var ITEM_FIELD_LABELS = {
-        total_thick_mm: "Độ dày kính",
-        glass_thick: "Độ dày kính",
-        glass_type: "Loại kính",
-        width: "Rộng",
-        height: "Cao",
-    };
-    var ITEM_FIELD_UNITS = {
-        total_thick_mm: "mm",
-        glass_thick: "mm",
-        width: "mm",
-        height: "mm",
-    };
-    var GLASS_VALUE_FIELDS = ["total_thick_mm", "glass_thick", "glass_type"];
-    // Alias độ dày: dữ liệu cũ ghi `glass_thick`, danh sách mời dùng tên chuẩn
-    // `total_thick_mm`. So khớp phải coi 2 tên là MỘT, nếu không công thức cũ
-    // bị hiện thành ô "Nhập tay" kỹ thuật.
-    var ITEM_FIELD_ALIASES = {
-        glass_thick: "total_thick_mm",
-        total_thick_mm: "glass_thick",
-    };
-    // Cột dữ liệu kính engine đọc được ở bước chọn mã (độ dày/loại kính của
-    // dòng kính). Mời "Rộng"/"Cao" cho biến kính ⇒ engine đọc ra 0 ÂM THẦM.
-    var RULE_INPUT_ALLOWED_FIELDS = ["total_thick_mm", "glass_thick", "glass_type"];
+    // ── 1. Metadata field/biến — KHÔNG danh sách field cứng ──────────────
+    // Mọi field của dòng nguồn (AL Bom Item, AL Glass Master, Item…) đều đọc
+    // theo metadata: tên hiển thị lấy từ meta field / AL Variable Library;
+    // alias lấy từ `source_doctype` + `source_field` (không từ bảng cứng).
     var GROUP_ITEM = "Dòng trong BOM";
     var GROUP_VARIABLE = "Biến của chứng từ";
+    // Trường kỹ thuật của bản ghi không phải dữ liệu tra.
+    var TECHNICAL_ROW_FIELDS = [
+        "name", "parent", "parentfield", "parenttype", "idx", "docstatus",
+        "doctype", "creation", "modified", "modified_by", "owner", "_checked",
+        "_deleted", "slug",
+    ];
+    // Chỉ dùng cho hộp chèn công thức số lượng (`buildInputOptions`): ô
+    // công thức qty/qty_formula không được tự tham chiếu cột `qty` của dòng.
+    // Đường rule/lookup (buildRuleInputOptions, validateRuleInput,
+    // isRuleInputReadable, điều kiện LOOKUP) KHÔNG chặn qty — đọc mọi field.
+    var FORMULA_SELF_FIELDS = ["qty"];
+    var LOOKUP_OPERATOR_LABELS = {
+        "=": "bằng",
+        "!=": "khác",
+        ">": "lớn hơn",
+        ">=": "lớn hơn hoặc bằng",
+        "<": "nhỏ hơn",
+        "<=": "nhỏ hơn hoặc bằng",
+        "between": "trong khoảng",
+        "contains": "chứa",
+        "not_contains": "không chứa",
+        "starts_with": "bắt đầu bằng",
+        "ends_with": "kết thúc bằng",
+        "is_empty": "đang trống",
+        "is_not_empty": "có giá trị",
+        "in": "thuộc danh sách",
+        "not_in": "không thuộc danh sách",
+    };
 
-    // Cột kích thước mời cho MỖI dòng của bảng đang sửa (hộp "Chọn công thức").
-    // Dòng kính của AL Bom Item có Rộng/Cao; dòng phụ kiện (AL Accessory Item)
-    // KHÔNG có 2 cột đó ⇒ mời vào là chèn `items.ban_le.height` và Lưu báo
-    // "Biến 'ban_le__height' chưa được khai báo".
-    var DEFAULT_ITEM_FIELDS = ["width", "height"];
-    // `qty` không bao giờ được mời: ô công thức số lượng tự tham chiếu chính nó.
-    var FORBIDDEN_ITEM_FIELDS = ["qty"];
+    function lookupOperatorLabel(operator) {
+        var key = trim(operator) || "=";
+        return translate(LOOKUP_OPERATOR_LABELS[key] || key);
+    }
+
+    /** Danh mục biến (mảng hoặc map) → mảng. */
+    function _catalogList(variables) {
+        if (Array.isArray(variables)) return variables;
+        if (variables && typeof variables === "object") {
+            return Object.keys(variables).map(function (key) {
+                var entry = variables[key];
+                if (!entry || typeof entry !== "object") return null;
+                if (!entry.name) {
+                    var copy = {};
+                    Object.keys(entry).forEach(function (k) { copy[k] = entry[k]; });
+                    copy.name = key;
+                    return copy;
+                }
+                return entry;
+            }).filter(Boolean);
+        }
+        return [];
+    }
+
+    function _catalogEntry(name, variables) {
+        var want = trim(name);
+        if (!want) return null;
+        var list = _catalogList(variables);
+        for (var i = 0; i < list.length; i++) {
+            var entry = list[i];
+            if (entry && trim(entry.name) === want) return entry;
+        }
+        return null;
+    }
+
+    /** Các tên biến (kể cả alias) cùng trỏ về `name` theo metadata. */
+    function variableAliases(name, variables) {
+        var key = trim(name);
+        if (!key) return [];
+        var canonical = canonicalVariableName(key, variables);
+        var out = [];
+        function push(value) {
+            var text = trim(value);
+            if (text && out.indexOf(text) === -1) out.push(text);
+        }
+        push(key);
+        push(canonical);
+        _catalogList(variables).forEach(function (entry) {
+            if (!entry) return;
+            var entryName = trim(entry.name);
+            if (!entryName) return;
+            if (canonicalVariableName(entryName, variables) === canonical) {
+                push(entryName);
+            }
+        });
+        return out;
+    }
+
+    /** Tên chuẩn của biến — suy từ metadata danh mục (source_field/canonical_name). */
+    function canonicalVariableName(name, variables) {
+        var key = trim(name);
+        if (!key) return "";
+        var entry = _catalogEntry(key, variables);
+        if (!entry) return key;
+        var canonical = trim(entry.canonical_name);
+        if (canonical) return canonical;
+        var source = trim(entry.source_field);
+        if (source && source !== key) {
+            var sourceEntry = _catalogEntry(source, variables);
+            var legacy = _flagIsTrue(entry.legacy_alias, false)
+                || !!trim(entry.source_doctype);
+            if (sourceEntry || legacy) return source;
+        }
+        return key;
+    }
+
+    /** True nếu tên là alias tên cũ theo metadata (source_field khác tên). */
+    function isLegacyVariableAlias(name, variables) {
+        var key = trim(name);
+        if (!key) return false;
+        var entry = _catalogEntry(key, variables);
+        if (!entry) return false;
+        if (_flagIsTrue(entry.legacy_alias, false)) return true;
+        var canonical = canonicalVariableName(key, variables);
+        return !!canonical && canonical !== key;
+    }
+
+    /**
+     * Lọc danh mục biến để MỜI CHỌN: gom theo tên chuẩn, bỏ alias trùng khi
+     * danh mục đã có biến tên chuẩn — ⛔ hiện 2 biến cùng nghĩa.
+     */
+    function filterInputVariableEntries(variables) {
+        var list = _catalogList(variables);
+        var names = {};
+        list.forEach(function (entry) {
+            var name = trim(entry && entry.name);
+            if (name) names[name] = true;
+        });
+        var out = [];
+        var seen = {};
+        list.forEach(function (entry) {
+            if (!entry) return;
+            var name = trim(entry.name);
+            if (!name) return;
+            var canonical = canonicalVariableName(name, variables);
+            if (canonical !== name && names[canonical]) return;
+            var key = canonical || name;
+            if (seen[key]) return;
+            seen[key] = true;
+            out.push(entry);
+        });
+        return out;
+    }
+
+    /** Danh mục metadata field (mảng API hoặc map) → map theo fieldname. */
+    function _fieldMetaMap(fieldMeta) {
+        var out = {};
+        if (!fieldMeta) return out;
+        if (Array.isArray(fieldMeta)) {
+            fieldMeta.forEach(function (df) {
+                if (df && df.fieldname) out[df.fieldname] = df;
+            });
+            return out;
+        }
+        if (typeof fieldMeta === "object") {
+            Object.keys(fieldMeta).forEach(function (key) {
+                var value = fieldMeta[key];
+                if (value && typeof value === "object") out[key] = value;
+            });
+        }
+        return out;
+    }
+
+    function _fieldMetaEntry(field, meta) {
+        var map = _fieldMetaMap(meta);
+        return map[trim(field)] || null;
+    }
+
+    function fieldLabel(field, meta) {
+        var name = trim(field);
+        if (!name) return "";
+        var entry = _fieldMetaEntry(name, meta);
+        if (entry && trim(entry.label)) return translate(trim(entry.label));
+        return translate(name.replace(/_/g, " "));
+    }
+
+    function fieldUnit(field, meta) {
+        var entry = _fieldMetaEntry(field, meta);
+        return trim(entry && entry.unit);
+    }
+
+    function _normalizeFieldMetaInput(meta) {
+        if (!meta) return null;
+        if (meta.field_meta !== undefined) return meta.field_meta;
+        if (meta.fieldMeta !== undefined) return meta.fieldMeta;
+        return meta;
+    }
+
+    function _variablesListFrom(metaOrVariables) {
+        if (Array.isArray(metaOrVariables)) return metaOrVariables;
+        if (metaOrVariables && Array.isArray(metaOrVariables.variables)) {
+            return metaOrVariables.variables;
+        }
+        if (metaOrVariables && Array.isArray(metaOrVariables.input_variables)) {
+            return metaOrVariables.input_variables;
+        }
+        if (metaOrVariables && typeof metaOrVariables === "object"
+                && !metaOrVariables.field_meta && !metaOrVariables.fieldMeta) {
+            return metaOrVariables;
+        }
+        return metaOrVariables && typeof metaOrVariables === "object"
+            ? metaOrVariables : null;
+    }
 
     // ── 2. Quy tắc: lọc + nhãn ─────────────────────────────────────────
     function normalizeRule(row) {
@@ -171,6 +342,7 @@
         // Chặng 3: quy tắc tự khai "tra theo cái gì". Site chưa migrate ⇒
         // 2 field này không có ⇒ chuỗi rỗng (mọi nơi đọc ra "chưa khai").
         out.input_variable = trim(out.input_variable);
+        out.input_expression = trim(out.input_expression);
         out.input_scope = ruleInputScope(out);
         return out;
     }
@@ -223,26 +395,74 @@
      * uỷ quyền cho hàm này khi helper đã nạp.
      * HÀM THUẦN — test Node: alumglass/tests/js/test_rule_helper.js
      */
-    function readableInputLabel(label, variable, fallback) {
+    function readableInputLabel(label, variable, fallback, variables) {
         var text = trim(label);
         var variableText = trim(variable);
         var emptyLabel = (fallback === null || fallback === undefined)
             ? translate("dữ liệu quy tắc đọc") : String(fallback);
         if (!text) return emptyLabel;
-        if (variableText && _inputLabelKey(text) === _inputLabelKey(variableText)) {
-            return emptyLabel;
+        if (variableText) {
+            var key = _inputLabelKey(text);
+            var canonical = canonicalVariableName(variableText, variables);
+            if (key === _inputLabelKey(variableText)
+                    || (canonical && key === _inputLabelKey(canonical))) {
+                return emptyLabel;
+            }
         }
         return text;
     }
 
     /** Nhãn "dữ liệu đem tra" của quy tắc (kèm đơn vị nếu có). */
-    function ruleInputLabel(rule) {
+    function ruleInputExpression(rule) {
+        return trim(rule && rule.input_expression);
+    }
+
+    /**
+     * Nhãn gợi ý khi `input_label` trống — đọc được, ⛔ phô field/biến kỹ
+     * thuật: có biến ⇒ `var_label`; chỉ có công thức ⇒ nếu là 1 tên biến đơn
+     * có nhãn trong thư viện thì dùng nhãn đó, còn lại "Công thức dữ liệu đem
+     * tra". HÀM THUẦN.
+     */
+    function ruleInputSuggestedLabel(rule, variables) {
+        var variable = trim(rule && rule.input_variable);
+        var expression = ruleInputExpression(rule);
+        // Công thức được dùng thay ô "Tra theo" ⇒ gợi ý nhãn theo công thức.
+        if (expression) {
+            if (/^[A-Za-z_]\w*$/.test(expression)) {
+                var exprEntry = _catalogEntry(expression, variables);
+                var exprLabel = trim(exprEntry
+                    && (exprEntry.label || exprEntry.var_label));
+                if (exprLabel) return translate(exprLabel);
+            }
+            return translate("Công thức dữ liệu đem tra");
+        }
+        if (variable) {
+            var entry = _catalogEntry(variable, variables);
+            var label = trim(entry && (entry.label || entry.var_label));
+            if (label && _inputLabelKey(label) !== _inputLabelKey(variable)) {
+                return translate(label);
+            }
+            return translate("dữ liệu quy tắc đọc");
+        }
+        return "";
+    }
+
+    function ruleInputLabel(rule, variables) {
         if (!rule) return translate("giá trị đem tra");
         var variable = trim(rule.input_variable);
+        var expression = ruleInputExpression(rule);
         // UX1 chấm chặn: câu người dùng đọc ⛔ chứa MÃ BIẾN (`H_mm`) — nhãn
-        // rỗng hoặc trùng tên biến ⇒ "dữ liệu quy tắc đọc".
-        var label = readableInputLabel(rule.input_label, variable,
-            variable ? translate("dữ liệu quy tắc đọc") : translate("giá trị đem tra"));
+        // rỗng hoặc trùng tên biến ⇒ "dữ liệu quy tắc đọc". Công thức không
+        // có biến ⇒ nhãn gợi ý đọc được "Công thức dữ liệu đem tra".
+        var fallback;
+        if (variable) {
+            fallback = translate("dữ liệu quy tắc đọc");
+        } else if (expression) {
+            fallback = ruleInputSuggestedLabel(rule, variables);
+        } else {
+            fallback = translate("giá trị đem tra");
+        }
+        var label = readableInputLabel(rule.input_label, variable, fallback, variables);
         var unit = trim(rule.input_unit);
         if (unit && label.indexOf("(") === -1) return label + " (" + unit + ")";
         return label;
@@ -263,6 +483,174 @@
         if (!rule) return "";
         return translate("tra theo") + " " + ruleInputLabel(rule)
             + " → " + ruleOutputLabel(rule);
+    }
+
+    /** Viết hoa chữ đầu — nhãn kết quả "Mã vật tư"/"Số" cho câu tóm tắt. */
+    function _capitalizeFirst(text) {
+        var value = String(text === null || text === undefined ? "" : text);
+        if (!value) return "";
+        return value.charAt(0).toUpperCase() + value.slice(1);
+    }
+
+    /** Nhãn kết quả người đọc (viết hoa đầu) cho câu tóm tắt tường minh. */
+    function ruleResultDisplayLabel(rule) {
+        return _capitalizeFirst(ruleOutputLabel(rule));
+    }
+
+    /** Dữ liệu quy tắc lấy ở đâu: dòng BOM hay thông số lượt tính. */
+    function ruleInputOwnerText(rule) {
+        var scope = ruleInputScope(rule);
+        if (scope === "ROW") {
+            return translate("đọc từ dòng BOM chọn ở AL Bom Item");
+        }
+        if (scope === "GLOBAL") {
+            return translate("đọc từ thông số của lượt tính");
+        }
+        return translate("đọc từ dữ liệu của lượt tính");
+    }
+
+    /**
+     * Câu tóm tắt TƯỜNG MINH của quy tắc — thuần, test Node:
+     *   "Tra theo: Độ dày kính (mm) — đọc từ dòng BOM chọn ở AL Bom Item;
+     *    Kết quả: Mã vật tư"
+     * `opts.source_text` (vd "AL Glass Master → total_thick_mm") ghép vào
+     * trong ngoặc nếu có.
+     */
+    function ruleSummaryDetailed(rule, opts) {
+        opts = opts || {};
+        if (!rule) return "";
+        var source = trim(opts.source_text || opts.source);
+        var expression = ruleInputExpression(rule);
+        var text = translate("Tra theo:") + " " + ruleInputLabel(rule);
+        if (expression) {
+            text += " (" + translate("công thức:") + " " + expression + ")";
+        }
+        text += " — " + ruleInputOwnerText(rule);
+        if (source) {
+            text += " (" + translate("nguồn:") + " " + source + ")";
+        }
+        return text + "; " + translate("Kết quả:") + " "
+            + ruleResultDisplayLabel(rule);
+    }
+
+    /** Nguồn của biến từ metadata `AL Variable Library`:
+     *  "AL Glass Master → total_thick_mm"; rỗng khi chưa khai nguồn. */
+    function variableSourceText(meta) {
+        if (!meta || typeof meta !== "object") return "";
+        var doctype = trim(meta.source_doctype || meta.doctype);
+        var field = trim(meta.source_field || meta.field);
+        if (!doctype && !field) return "";
+        if (doctype && field) return doctype + " → " + field;
+        return doctype || field;
+    }
+
+    /** Cảnh báo khi quy tắc còn dùng alias tên cũ (suy từ metadata biến). */
+    function legacyInputAliasNotice(rule, variables) {
+        var variable = rule && typeof rule === "object"
+            ? trim(rule.input_variable) : trim(rule);
+        if (!isLegacyVariableAlias(variable, variables)) return "";
+        return fillPlaceholders(
+            "Biến \"{0}\" là tên cũ — nên đổi sang \"{1}\" (trùng field nguồn).",
+            [variable, canonicalVariableName(variable, variables)]);
+    }
+
+    /**
+     * Câu thông tin biến của quy tắc cho màn cấu hình:
+     *   "Biến: total_thick_mm — Độ dày kính · Nguồn: AL Glass Master → total_thick_mm"
+     * Dùng tên chuẩn cho alias tên cũ và nêu rõ nên đổi.
+     */
+    function variableInfoText(rule, meta, variables) {
+        var ruleObj = (rule && typeof rule === "object") ? rule : null;
+        var variable = trim(ruleObj ? ruleObj.input_variable : rule);
+        if (!variable) return "";
+        var canonical = canonicalVariableName(variable, variables);
+        var label = trim(meta && (meta.var_label || meta.label));
+        var ruleLabel = trim(ruleObj && ruleObj.input_label);
+        var parts = [];
+        var variableText = variable;
+        if (canonical !== variable) {
+            variableText += " (" + translate("tên cũ") + " → " + canonical + ")";
+        } else if (label && _inputLabelKey(label) !== _inputLabelKey(variable)
+                && _inputLabelKey(label) !== _inputLabelKey(ruleLabel)) {
+            variableText += " — " + label;
+        }
+        parts.push(translate("Biến:") + " " + variableText);
+        // Nguồn: bỏ field trùng ĐÚNG tên biến (đã nêu ở vế "Biến") để khỏi
+        // lặp "total_thick_mm … → total_thick_mm".
+        var doctype = trim(meta && (meta.source_doctype || meta.doctype));
+        var field = trim(meta && (meta.source_field || meta.field));
+        var showField = field && field !== variable && field !== canonical;
+        if (doctype && showField) {
+            parts.push(translate("Nguồn:") + " " + doctype + " → " + field);
+        } else if (doctype) {
+            parts.push(translate("Nguồn:") + " " + doctype);
+        } else if (showField) {
+            parts.push(translate("Nguồn:") + " " + field);
+        }
+        return parts.join(" · ");
+    }
+
+    /**
+     * Câu tham chiếu TƯỜNG MINH dạng HTML cho form AL Bom Item / AL Rule:
+     * quy tắc nào · tra theo dữ liệu gì · biến nào · nguồn nào · lấy từ dòng
+     * BOM nào · kết quả là gì. `opts`: {line_name, variable_meta, rule_name}.
+     * HÀM THUẦN — test Node.
+     */
+    function ruleReferenceHtml(rule, opts) {
+        opts = opts || {};
+        if (!rule) return "";
+        var ruleName = trim(opts.rule_name || rule.rule_name
+            || rule.rule_code || rule.name);
+        var meta = opts.variable_meta || opts.variableMeta || null;
+        var variable = ruleInputVariable(rule);
+        var expression = ruleInputExpression(rule);
+        var displayRule = rule;
+        if (!trim(rule.input_label) && meta && trim(meta.var_label)) {
+            displayRule = {};
+            Object.keys(rule).forEach(function (key) { displayRule[key] = rule[key]; });
+            displayRule.input_label = meta.var_label;
+        }
+        var compact = !!opts.compact;
+        var parts = [];
+        if (ruleName) {
+            parts.push(translate("Quy tắc:") + " <b>"
+                + escapeHtml(ruleName) + "</b>");
+        }
+        if (!compact) {
+            parts.push(translate("Tra theo:") + " <b>"
+                + escapeHtml(ruleInputLabel(displayRule)) + "</b>");
+        }
+        if (expression) {
+            parts.push(translate("Công thức:") + " <code>"
+                + escapeHtml(expression) + "</code>");
+        }
+        if (variable) {
+            var variables = opts.variables || opts.input_variables || null;
+            var canonical = canonicalVariableName(variable, variables);
+            var varText = canonical !== variable
+                ? variable + " → " + canonical : variable;
+            parts.push(translate("Biến:") + " <code>"
+                + escapeHtml(varText) + "</code>");
+            var source = variableSourceText(meta);
+            if (source) {
+                parts.push(translate("Nguồn:") + " <b>"
+                    + escapeHtml(source) + "</b>");
+            }
+        }
+        var scope = ruleInputScope(rule);
+        if (!compact) {
+            if (scope === "ROW") {
+                var lineName = trim(opts.line_name || opts.lineName);
+                parts.push(translate("Lấy từ dòng:") + " <b>"
+                    + escapeHtml(lineName || translate("(chưa chọn)")) + "</b>");
+            } else if (scope === "GLOBAL") {
+                parts.push(translate("Lấy từ:") + " "
+                    + translate("thông số của lượt tính"));
+            }
+        }
+        parts.push(translate("Kết quả:") + " <b>"
+            + escapeHtml(ruleResultDisplayLabel(displayRule)) + "</b>");
+        return parts.join(" · ");
     }
 
     // ── 2a. Nhãn TIẾNG VIỆT cho enum của AL Rule ───────────────────────
@@ -321,9 +709,10 @@
         return "";
     }
 
-    /** Quy tắc đã khai đủ "tra theo" (biến + phạm vi) hay chưa. */
+    /** Quy tắc đã khai đủ "tra theo" (biến/biểu thức + phạm vi) hay chưa. */
     function hasDeclaredRuleInput(rule) {
-        return !!ruleInputVariable(rule) && !!ruleInputScope(rule);
+        return (!!ruleInputVariable(rule) || !!ruleInputExpression(rule))
+            && !!ruleInputScope(rule);
     }
 
     /** Cờ boolean chịu được 3 kiểu server trả (bool / 0-1 / chữ); thiếu ⇒ mặc định. */
@@ -346,8 +735,7 @@
     function ruleInputResolvableNames(variables) {
         var out = [];
         var seen = {};
-        (Array.isArray(variables) ? variables : []).forEach(function (entry) {
-            if (!entry) return;
+        filterInputVariableEntries(variables).forEach(function (entry) {
             var name = trim(entry.name);
             if (!name || seen[name]) return;
             if (!_flagIsTrue(entry.resolvable, true)) return;
@@ -368,7 +756,12 @@
         if (!Array.isArray(variables)) return true;
         var names = ruleInputResolvableNames(variables);
         if (!names.length) return true;
-        return names.indexOf(want) !== -1;
+        var canonical = canonicalVariableName(want, variables);
+        return names.indexOf(want) !== -1
+            || (!!canonical && names.indexOf(canonical) !== -1)
+            || variableAliases(want, variables).some(function (alias) {
+                return names.indexOf(alias) !== -1;
+            });
     }
 
     /**
@@ -380,15 +773,17 @@
      */
     function ruleInsertPlan(rule) {
         var variable = ruleInputVariable(rule);
+        var expression = ruleInputExpression(rule);
         var scope = ruleInputScope(rule);
-        var declared = !!variable && !!scope;
+        var declared = (!!variable || !!expression) && !!scope;
         return {
             declared: declared,
             scope: declared ? scope : "",
             variable: declared ? variable : "",
+            expression: declared ? expression : "",
             label: ruleInputLabel(rule),
             needs_input: declared ? scope !== "GLOBAL" : true,
-            single_arg: declared ? scope === "GLOBAL" : false,
+            single_arg: declared ? (scope === "GLOBAL" || (!variable && !!expression)) : false,
         };
     }
 
@@ -489,6 +884,95 @@
         return isFinite(num) ? num : null;
     }
 
+    /** Ngày dd/mm/yyyy hoặc YYYY-MM-DD → mốc thời gian; lỗi ⇒ null. */
+    function _parseConditionDate(value) {
+        if (value instanceof Date && !isNaN(value.getTime())) {
+            return value.getTime();
+        }
+        var text = trim(value);
+        if (!text) return null;
+        if (text.indexOf("T") !== -1) text = text.split("T", 1)[0];
+        var match;
+        var year;
+        var month;
+        var day;
+        match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:\s.*)?$/.exec(text);
+        if (match) {
+            year = Number(match[1]); month = Number(match[2]); day = Number(match[3]);
+        } else if ((match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text))) {
+            day = Number(match[1]); month = Number(match[2]); year = Number(match[3]);
+        } else if ((match = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(text))) {
+            day = Number(match[1]); month = Number(match[2]); year = Number(match[3]);
+        } else if ((match = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(text))) {
+            year = Number(match[1]); month = Number(match[2]); day = Number(match[3]);
+        } else {
+            return null;
+        }
+        if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+        var stamp = Date.UTC(year, month - 1, day);
+        var check = new Date(stamp);
+        if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1
+                || check.getUTCDate() !== day) {
+            return null;
+        }
+        return stamp;
+    }
+
+    /** Dòng ngưỡng dùng mốc chữ/ngày như server (`*_value_text`). */
+    function _conditionRowIsText(row) {
+        return !!(row && (trim(row.from_value_text)
+            || trim(row.to_value_text)));
+    }
+
+    function _conditionThresholdBounds(row) {
+        if (_conditionRowIsText(row)) {
+            return {
+                from: trim(row.from_value_text),
+                to: trim(row.to_value_text),
+                is_text: true,
+            };
+        }
+        return {
+            from: _conditionNumber(row && row.from_value),
+            to: _conditionNumber(row && row.to_value),
+            is_text: false,
+        };
+    }
+
+    /** So sánh 2 mốc như server: ngày → số → chuỗi (không phân biệt hoa/thường). */
+    function _conditionCompareValues(left, right) {
+        if (left === null || left === undefined
+                || right === null || right === undefined) return null;
+        var leftDate = _parseConditionDate(left);
+        var rightDate = _parseConditionDate(right);
+        if (leftDate !== null && rightDate !== null) {
+            return leftDate < rightDate ? -1 : (leftDate > rightDate ? 1 : 0);
+        }
+        var leftNum = _conditionNumber(left);
+        var rightNum = _conditionNumber(right);
+        if (leftNum !== null && rightNum !== null) {
+            return leftNum < rightNum ? -1 : (leftNum > rightNum ? 1 : 0);
+        }
+        var leftText = String(left).replace(/\s+/g, " ").trim().toLowerCase();
+        var rightText = String(right).replace(/\s+/g, " ").trim().toLowerCase();
+        return leftText < rightText ? -1 : (leftText > rightText ? 1 : 0);
+    }
+
+    function _conditionThresholdSortKey(range) {
+        if (range.is_text) {
+            var stamp = _parseConditionDate(range.from);
+            if (stamp !== null) return [0, stamp, ""];
+            return [1, 0, String(range.from || "").toLowerCase()];
+        }
+        return [0, range.from, ""];
+    }
+
+    function _conditionCompareSortKeys(a, b) {
+        if (a[0] !== b[0]) return a[0] - b[0];
+        if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
+        return a[2] < b[2] ? -1 : (a[2] > b[2] ? 1 : 0);
+    }
+
     function _conditionUnit(rule, opts) {
         if (opts && opts.unit !== undefined && opts.unit !== null) {
             return trim(opts.unit);
@@ -537,18 +1021,160 @@
         return { has_table: true, rows: rows };
     }
 
-    /** Dòng ngưỡng đọc được: phải có "Từ" (dòng thiếu là dòng đang khai dở). */
+    /**
+     * Dòng ngưỡng đọc được: mốc số phải có "Từ"; dòng mốc chữ/ngày có
+     * `from_value_text` hoặc `to_value_text` vẫn đọc được (⛔ báo "chưa có
+     * điều kiện" khi có dòng ngày/chữ). Xếp theo mốc bắt đầu như server.
+     */
     function _readableThresholdRows(rows) {
+        var out = [];
+        (Array.isArray(rows) ? rows : []).forEach(function (row) {
+            if (!row) return;
+            if (_conditionRowIsText(row)) {
+                if (!trim(row.from_value_text) && !trim(row.to_value_text)) return;
+                out.push(row);
+                return;
+            }
+            if (_conditionNumber(row.from_value) === null) return;
+            out.push(row);
+        });
+        out.sort(function (a, b) {
+            var left = _conditionThresholdBounds(a);
+            var right = _conditionThresholdBounds(b);
+            return _conditionCompareSortKeys(
+                _conditionThresholdSortKey(left),
+                _conditionThresholdSortKey(right));
+        });
+        return out;
+    }
+
+    /** Dòng tra bảng đọc được: có giá trị, field điều kiện hoặc biểu thức điều kiện. */
+    function _readableLookupRows(rows) {
         return (Array.isArray(rows) ? rows : []).filter(function (row) {
-            return row && _conditionNumber(row.from_value) !== null;
+            return row && (!!trim(row.key_field)
+                || !!trim(row.condition_field)
+                || !!trim(row.condition_expr));
         });
     }
 
-    /** Dòng tra bảng đọc được: phải có giá trị cần tra. */
-    function _readableLookupRows(rows) {
-        return (Array.isArray(rows) ? rows : []).filter(function (row) {
-            return row && !!trim(row.key_field);
-        });
+    var _CONDITION_EXPR_KEYWORDS = {
+        and: true, or: true, not: true, in: true, is: true,
+        if: true, else: true, true: true, false: true, none: true,
+    };
+
+    function _conditionFieldDisplayLabel(field, opts) {
+        var name = trim(field);
+        if (!name) return "";
+        opts = opts || {};
+        var fieldMeta = _normalizeFieldMetaInput(opts.field_meta || opts.fieldMeta);
+        var variables = _variablesListFrom(opts.variables)
+            || (cachedInputVariables().length ? cachedInputVariables() : null);
+        var meta = opts.variable_meta || _catalogEntry(name, variables);
+        if (!meta && variables) {
+            var catalog = _catalogList(variables);
+            for (var mi = 0; mi < catalog.length; mi++) {
+                var variable = catalog[mi];
+                if (variable && trim(variable.source_field) === name
+                        && trim(variable.var_label || variable.label)) {
+                    meta = variable;
+                    break;
+                }
+            }
+        }
+        if (meta && trim(meta.label || meta.var_label)) {
+            return translate(trim(meta.label || meta.var_label));
+        }
+        var df = _fieldMetaEntry(name, fieldMeta);
+        if (df && trim(df.label)) return translate(trim(df.label));
+        var fallbackLabel = fieldLabel(name, fieldMeta);
+        return fallbackLabel || name;
+    }
+
+    /**
+     * Biểu thức điều kiện hiển thị gọn cho người đọc: thay tên field/biến
+     * bằng nhãn khi có metadata (`field_meta`/`variables`), giữ nguyên phần
+     * còn lại. Không đổi chuỗi khi thiếu metadata.
+     */
+    function describeConditionExpression(expr, opts) {
+        var text = trim(expr);
+        if (!text) return "";
+        opts = opts || {};
+        var out = "";
+        var index = 0;
+        while (index < text.length) {
+            var ch = text.charAt(index);
+            if (ch === "'" || ch === '"') {
+                var endQuote = index + 1;
+                while (endQuote < text.length) {
+                    if (text.charAt(endQuote) === "\\") {
+                        endQuote += 2;
+                        continue;
+                    }
+                    if (text.charAt(endQuote) === ch) {
+                        endQuote += 1;
+                        break;
+                    }
+                    endQuote += 1;
+                }
+                out += text.slice(index, endQuote);
+                index = endQuote;
+                continue;
+            }
+            var isIdentStart = /[A-Za-z_]/.test(ch);
+            var prevChar = index > 0 ? text.charAt(index - 1) : "";
+            if (isIdentStart && !/[\w.]/.test(prevChar)) {
+                var match = /^[A-Za-z_]\w*/.exec(text.slice(index));
+                var word = match[0];
+                var wordEnd = index + word.length;
+                var rest = text.slice(wordEnd);
+                if (/^\s*\(/.test(rest) || text.charAt(wordEnd) === "."
+                        || _CONDITION_EXPR_KEYWORDS[word.toLowerCase()]) {
+                    out += word;
+                    index = wordEnd;
+                    continue;
+                }
+                var label = _conditionFieldDisplayLabel(word, opts);
+                out += (label && _inputLabelKey(label) !== _inputLabelKey(word))
+                    ? label : word;
+                index = wordEnd;
+                continue;
+            }
+            out += ch;
+            index += 1;
+        }
+        return out;
+    }
+
+    /**
+     * Câu điều kiện của 1 dòng LOOKUP — hỗ trợ điều kiện tổng quát
+     * (`condition_expr`, `condition_field` + `operator` + giá trị/`value_to`)
+     * và dòng cũ chỉ có `key_field`.
+     */
+    function lookupConditionText(row, opts) {
+        row = row || {};
+        opts = opts || {};
+        var expr = trim(row.condition_expr);
+        if (expr) {
+            return translate("Nếu") + " "
+                + describeConditionExpression(expr, opts);
+        }
+        var field = trim(row.condition_field);
+        var operator = trim(row.operator) || "=";
+        if (field) {
+            var label = _conditionFieldDisplayLabel(field, opts);
+            var right = trim(row.key_field);
+            var to = trim(row.value_to);
+            if (operator === "between") {
+                return label + " " + lookupOperatorLabel(operator)
+                    + " " + right + " – " + to;
+            }
+            if (operator === "is_empty" || operator === "is_not_empty") {
+                return label + " " + lookupOperatorLabel(operator);
+            }
+            return label + " " + lookupOperatorLabel(operator)
+                + (right ? " " + right : "");
+        }
+        return trim(row.key_field);
     }
 
     /** Câu khi không đọc được điều kiện — nói việc cần làm, ⛔ đoán số. */
@@ -563,18 +1189,43 @@
      */
     function _conditionInputLabel(rule) {
         var variable = trim(rule && rule.input_variable);
-        return readableInputLabel(rule && rule.input_label, variable,
-            variable ? translate("dữ liệu quy tắc đọc") : translate("giá trị đem tra"));
+        var expression = ruleInputExpression(rule);
+        var fallback = variable
+            ? translate("dữ liệu quy tắc đọc")
+            : (expression
+                ? ruleInputSuggestedLabel(rule)
+                : translate("giá trị đem tra"));
+        return readableInputLabel(rule && rule.input_label, variable, fallback);
     }
 
     /** "0–10 mm" / "≥ 20 mm" / "20 mm trở lên"; đơn vị rỗng ⇒ ⛔ khoảng trắng thừa. */
     function _conditionReachText(from, to, unit) {
         var suffix = unit ? " " + unit : "";
-        if (to === null || to === undefined) {
+        if (to === null || to === undefined || to === "") {
             return "≥ " + _formatConditionNumber(from) + suffix;
         }
         return _formatConditionNumber(from) + CONDITION_DASH
             + _formatConditionNumber(to) + suffix;
+    }
+
+    /** Mốc chữ/ngày: "2026-01-01–2026-06-30" / "2026-06-01 trở lên". */
+    function _conditionTextReach(from, to) {
+        var low = trim(from);
+        var high = trim(to);
+        if (!low && high) return translate("đến") + " " + high;
+        if (!high) return low + " " + translate("trở lên");
+        return low + " – " + high;
+    }
+
+    /** Câu phạm vi 1 dòng ngưỡng theo đúng kiểu dữ liệu (số vs chữ/ngày). */
+    function _conditionThresholdWhen(row, unit) {
+        if (_conditionRowIsText(row)) {
+            return _conditionTextReach(row.from_value_text, row.to_value_text);
+        }
+        return _conditionReachText(
+            _conditionNumber(row.from_value),
+            _conditionNumber(row.to_value),
+            unit);
     }
 
     /**
@@ -617,10 +1268,8 @@
             var threshold = _conditionThresholdRows(ruleDoc);
             if (!threshold.has_table) return [ruleConditionsUnreadableText()];
             return _readableThresholdRows(threshold.rows).map(function (row) {
-                var from = _conditionNumber(row.from_value);
-                var to = _conditionNumber(row.to_value);
                 var result = _conditionResultText(row, resultType, opts);
-                return _conditionReachText(from, to, unit) + CONDITION_ARROW
+                return _conditionThresholdWhen(row, unit) + CONDITION_ARROW
                     + (result || missingResult);
             });
         }
@@ -629,9 +1278,10 @@
             if (!lookup.has_table) return [ruleConditionsUnreadableText()];
             return _readableLookupRows(lookup.rows).map(function (row) {
                 var result = _conditionResultText(row, resultType, opts);
-                return trim(row.key_field) + CONDITION_ARROW
-                    + (result || missingResult);
-            });
+                var when = lookupConditionText(row, opts);
+                if (!when) return "";
+                return when + CONDITION_ARROW + (result || missingResult);
+            }).filter(Boolean);
         }
         return [ruleConditionsUnreadableText()];
     }
@@ -660,26 +1310,49 @@
         var ranges = [];
         (Array.isArray(rows) ? rows : []).forEach(function (row) {
             if (!row) return;
-            var from = _conditionNumber(row.from_value);
-            if (from === null) return;
-            ranges.push({ from: from, to: _conditionNumber(row.to_value) });
+            var bounds = _conditionThresholdBounds(row);
+            if (bounds.is_text) {
+                if (!bounds.from) return;
+                ranges.push({
+                    from: bounds.from,
+                    to: bounds.to || null,
+                    is_text: true,
+                });
+                return;
+            }
+            if (bounds.from === null) return;
+            ranges.push({ from: bounds.from, to: bounds.to, is_text: false });
         });
-        ranges.sort(function (a, b) { return a.from - b.from; });
+        ranges.sort(function (a, b) {
+            return _conditionCompareSortKeys(
+                _conditionThresholdSortKey(a),
+                _conditionThresholdSortKey(b));
+        });
         return ranges;
     }
 
     function _localFindGaps(ranges) {
         if (!ranges.length) return [];
         var gaps = [];
-        if (ranges[0].from > 0) gaps.push({ from: 0, to: ranges[0].from });
+        if (!ranges[0].is_text && ranges[0].from > 0) {
+            gaps.push({ from: 0, to: ranges[0].from });
+        }
         var reach = ranges[0].to;
         for (var i = 1; i < ranges.length; i++) {
             var range = ranges[i];
-            if (reach !== null && range.from > reach) {
-                gaps.push({ from: reach, to: range.from });
+            if (reach !== null) {
+                var order = _conditionCompareValues(reach, range.from);
+                if (order !== null && order < 0) {
+                    gaps.push({ from: reach, to: range.from });
+                }
             }
             if (reach === null) continue;
-            if (range.to === null || range.to > reach) reach = range.to;
+            if (range.to === null) {
+                reach = null;
+                continue;
+            }
+            var extend = _conditionCompareValues(range.to, reach);
+            if (extend !== null && extend > 0) reach = range.to;
         }
         return gaps;
     }
@@ -688,20 +1361,49 @@
         var overlaps = [];
         var furthest = null;
         ranges.forEach(function (range) {
-            if (furthest && (furthest.to === null || furthest.to > range.from)) {
-                overlaps.push({
-                    first: { from: furthest.from, to: furthest.to },
-                    second: { from: range.from, to: range.to },
-                });
+            if (furthest) {
+                var overlapsNow = furthest.to === null;
+                if (!overlapsNow && furthest.to !== null) {
+                    var order = _conditionCompareValues(
+                        furthest.to, range.from);
+                    overlapsNow = order !== null && order > 0;
+                }
+                if (overlapsNow) {
+                    overlaps.push({
+                        first: { from: furthest.from, to: furthest.to },
+                        second: { from: range.from, to: range.to },
+                    });
+                }
             }
             if (!furthest) {
                 furthest = range;
                 return;
             }
             if (furthest.to === null) return;
-            if (range.to === null || range.to > furthest.to) furthest = range;
+            if (range.to === null) {
+                furthest = range;
+                return;
+            }
+            var extend = _conditionCompareValues(range.to, furthest.to);
+            if (extend !== null && extend > 0) furthest = range;
         });
         return overlaps;
+    }
+
+    function _conditionBoundText(value) {
+        if (typeof value === "string") return value;
+        return _formatConditionNumber(value);
+    }
+
+    function _conditionRangeLabelText(from, to, unit, isText) {
+        var suffix = (!isText && unit) ? " " + unit : "";
+        if (to === null || to === undefined || to === "") {
+            return _conditionBoundText(from) + suffix + " "
+                + translate("trở lên");
+        }
+        var dash = isText ? " – " : CONDITION_DASH;
+        return _conditionBoundText(from) + dash
+            + _conditionBoundText(to) + suffix;
     }
 
     /** Phạm vi đang phủ ("0–30 mm", "20 mm trở lên") — bản dự phòng. */
@@ -710,30 +1412,31 @@
         var from = null;
         var to = null;
         var openEnded = false;
+        var hasText = false;
         ranges.forEach(function (range) {
-            if (from === null || range.from < from) from = range.from;
+            if (range.is_text) hasText = true;
+            if (from === null) from = range.from;
+            else {
+                var lowOrder = _conditionCompareValues(range.from, from);
+                if (lowOrder !== null && lowOrder < 0) from = range.from;
+            }
             if (range.to === null) openEnded = true;
-            else if (to === null || range.to > to) to = range.to;
+            else if (to === null) to = range.to;
+            else {
+                var highOrder = _conditionCompareValues(range.to, to);
+                if (highOrder !== null && highOrder > 0) to = range.to;
+            }
         });
-        var suffix = unit ? " " + unit : "";
-        if (openEnded) return _formatConditionNumber(from) + suffix + " "
-            + translate("trở lên");
-        if (to !== null) {
-            return _formatConditionNumber(from) + CONDITION_DASH
-                + _formatConditionNumber(to) + suffix;
-        }
-        return _formatConditionNumber(from) + suffix;
+        return _conditionRangeLabelText(
+            from, openEnded ? null : to, unit, hasText);
     }
 
     /** "0–10 mm" cho 1 khe hở; mở tới trên cùng ⇒ "40 mm trở lên". */
     function _conditionGapLabel(gap, unit) {
-        var suffix = unit ? " " + unit : "";
-        if (gap && gap.to === null) {
-            return _formatConditionNumber(gap.from) + suffix + " "
-                + translate("trở lên");
-        }
-        return _formatConditionNumber(gap.from) + CONDITION_DASH
-            + _formatConditionNumber(gap.to) + suffix;
+        if (!gap) return "";
+        var isText = typeof gap.from === "string"
+            || typeof gap.to === "string";
+        return _conditionRangeLabelText(gap.from, gap.to, unit, isText);
     }
 
     /**
@@ -1194,17 +1897,6 @@
     // `qty_formula` đang chứa gì. Câu dưới đây dựng từ CHÍNH chuỗi công thức
     // (`parseFormulaSnippet`), dùng nhãn người đọc — ⛔ mã biến/mã quy tắc
     // trong câu (UX1 #3).
-    var VARIABLE_DISPLAY = {
-        H_mm: "chiều cao",
-        W_mm: "chiều rộng",
-        n_panel: "số cánh",
-        total_thick_mm: "độ dày kính",
-        glass_thick: "độ dày kính",
-        glass_type: "loại kính",
-        width: "chiều rộng",
-        height: "chiều cao",
-    };
-
     /** "{0}" thay bằng tham số — `__()` của Frappe chỉ nhận 1 chuỗi ở đây. */
     function fillPlaceholders(text, values) {
         var out = translate(text);
@@ -1214,17 +1906,30 @@
         return out;
     }
 
-    /** Mô tả 1 biểu thức nguồn dữ liệu bằng lời; không nhận ra ⇒ "". */
-    function _describeSource(expr) {
+    /** Nhãn người đọc từ metadata field/biến; không có metadata ⇒ "". */
+    function _describeSource(expr, opts) {
+        opts = opts || {};
         var text = trim(expr);
         if (!text) return "";
+        var fieldMeta = _normalizeFieldMetaInput(opts.field_meta || opts.fieldMeta);
+        var variables = _variablesListFrom(opts.variables)
+            || (cachedInputVariables().length ? cachedInputVariables() : null);
         var ref = parseItemExpr(text);
         if (ref) {
-            var fieldLabel = ITEM_FIELD_LABELS[ref.field];
-            return fieldLabel ? translate(fieldLabel).toLowerCase() : "";
+            var df = _fieldMetaEntry(ref.field, fieldMeta);
+            if (df && trim(df.label)) return translate(trim(df.label)).toLowerCase();
+            var varEntry = _catalogEntry(ref.field, variables);
+            if (varEntry && trim(varEntry.label || varEntry.var_label)) {
+                return translate(trim(varEntry.label || varEntry.var_label)).toLowerCase();
+            }
+            return "";
         }
-        if (/^[A-Za-z_]\w*$/.test(text) && VARIABLE_DISPLAY[text]) {
-            return translate(VARIABLE_DISPLAY[text]);
+        if (/^[A-Za-z_]\w*$/.test(text)) {
+            var meta = opts.variable_meta || _catalogEntry(text, variables);
+            if (meta && trim(meta.label || meta.var_label)) {
+                return translate(trim(meta.label || meta.var_label)).toLowerCase();
+            }
+            return "";
         }
         // Số thật trong biểu thức nhân ⇒ được đọc thành số (không phải mã).
         if (/^-?\d+(?:[.,]\d+)?$/.test(text)) return text.replace(",", ".");
@@ -1238,7 +1943,7 @@
      * "Xem quy tắc" (⛔ đưa mã vào câu). Công thức lạ ⇒ câu trung tính
      * "Công thức tự nhập", ⛔ đoán số.
      */
-    function describeFormula(value) {
+    function describeFormula(value, opts) {
         var parsed = parseFormulaSnippet(value);
         var result = { text: translate("Công thức tự nhập"), rule_code: "", linkable: false };
         if (!parsed.raw) {
@@ -1260,9 +1965,9 @@
         if (parsed.preset !== "rule") return result;
 
         var text = translate("Số lượng = kết quả tra quy tắc");
-        var source = _describeSource(parsed.input);
+        var source = _describeSource(parsed.input, opts);
         if (source) text += " " + fillPlaceholders("theo {0}", [source]);
-        var multiplier = _describeSource(parsed.multiplier);
+        var multiplier = _describeSource(parsed.multiplier, opts);
         if (multiplier) text += " × " + multiplier;
         result.text = text;
         result.rule_code = trim(parsed.rule);
@@ -1394,15 +2099,6 @@
             .replace(/đ/g, "d");
     }
 
-    /** Dòng kính: có khai kính mặc định, hoặc tên/nhóm/slug chứa "kính". */
-    function isGlassRow(row) {
-        if (!row) return false;
-        if (!isBlank(row.default_glass_master)) return true;
-        var hay = plainText(row.line_name) + " " + plainText(row.category)
-            + " " + plainText(row.slug);
-        return /(^|[^a-z])kinh([^a-z]|$)/.test(hay);
-    }
-
     /**
      * Nhãn người-đọc của 1 dòng BOM: `line_name`; chưa đặt tên ⇒
      * "Dòng chưa đặt tên (Dòng N)" — ⛔ slug kỹ thuật trong mọi danh sách
@@ -1443,33 +2139,58 @@
         return null;
     }
 
+    /** Danh sách field của 1 dòng: caller truyền hoặc suy từ metadata/khoá dòng. */
+    function _rowFieldNames(row, itemFields, fieldMeta) {
+        if (Array.isArray(itemFields)) {
+            return itemFields.map(trim).filter(function (name) {
+                return !!name;
+            });
+        }
+        var names = [];
+        var seen = {};
+        function push(name) {
+            var key = trim(name);
+            if (!key || seen[key]) return;
+            if (TECHNICAL_ROW_FIELDS.indexOf(key) !== -1) return;
+            seen[key] = true;
+            names.push(key);
+        }
+        if (row && typeof row === "object") Object.keys(row).forEach(push);
+        return names;
+    }
+
     /**
      * Đọc giá trị hiện tại của `items.<slug>.<field>` từ các dòng đang có.
-     * Alias độ dày: `glass_thick` ↔ `total_thick_mm` (engine nhận cả hai).
+     * Alias suy từ metadata danh mục biến (`source_field`/`canonical_name`).
      * Trả {value, row, field} hoặc null.
      */
-    function resolveItemValue(items, expr) {
+    function resolveItemValue(items, expr, opts) {
         var ref = parseItemExpr(expr);
         if (!ref) return null;
         var row = findRowBySlug(items, ref.slug);
         if (!row) return null;
-        var candidates = [ref.field];
-        if (ref.field === "glass_thick" || ref.field === "total_thick_mm") {
-            candidates = ["total_thick_mm", "glass_thick"];
-        }
-        for (var i = 0; i < candidates.length; i++) {
-            var value = row[candidates[i]];
+        var variables = _variablesListFrom(
+            (opts && opts.variable_meta) || opts);
+        var candidates = variableAliases(ref.field, variables);
+        var canonical = canonicalVariableName(ref.field, variables);
+        var fields = [];
+        candidates.concat([ref.field, canonical]).forEach(function (name) {
+            var text = trim(name);
+            if (text && fields.indexOf(text) === -1) fields.push(text);
+        });
+        for (var i = 0; i < fields.length; i++) {
+            var value = row[fields[i]];
             if (!isBlank(value)) {
-                return { value: value, row: row, field: candidates[i] };
+                return { value: value, row: row, field: fields[i] };
             }
         }
         return null;
     }
 
-    function _optionLabel(lineName, field) {
-        var label = translate(ITEM_FIELD_LABELS[field] || field);
-        var unit = ITEM_FIELD_UNITS[field];
-        if (unit) label += " (" + unit + ")";
+    function _optionLabel(lineName, field, fieldMeta) {
+        var label = fieldLabel(field, fieldMeta);
+        var unit = fieldUnit(field, fieldMeta);
+        if (unit && label.indexOf("(") === -1) label += " (" + unit + ")";
         return lineName + " — " + label;
     }
 
@@ -1478,20 +2199,27 @@
         return toNumberOrNull(value) === null ? null : toNumberOrNull(value);
     }
 
+    function _sampleValue(value) {
+        if (isBlank(value)) return null;
+        var number = toNumberOrNull(value);
+        if (number !== null) return number;
+        var text = trim(value);
+        // Ô đang giữ biểu thức công thức ⇒ không lấy làm mẫu thử.
+        if (/[()+\-*/]/.test(text)) return null;
+        return value;
+    }
+
     /**
      * Dựng danh sách option "dữ liệu đem tra" từ dòng của bộ + biến chứng từ.
      * Mỗi option: {value, label, group, sample_value} — KHÔNG trùng `value`.
-     *
-     * `input.item_fields` — cột kích thước được mời cho MỖI dòng (mặc định
-     * `["width","height"]`). Bảng phụ kiện không có 2 cột đó ⇒ truyền `[]`.
-     * `qty` luôn bị loại (ô công thức số lượng tự tham chiếu).
+     * Field lấy từ `input.item_fields` hoặc metadata/khoá dòng (mọi field).
      */
     function buildInputOptions(input) {
         input = input || {};
         var items = Array.isArray(input.items) ? input.items : [];
-        var variables = Array.isArray(input.variables) ? input.variables : [];
-        var itemFields = Array.isArray(input.item_fields)
-            ? input.item_fields : DEFAULT_ITEM_FIELDS;
+        var variables = _catalogList(input.variables);
+        var variableMeta = _variablesListFrom(input.variable_meta) || variables;
+        var fieldMeta = _normalizeFieldMetaInput(input.field_meta || input.fieldMeta);
         var out = [];
         var seen = {};
 
@@ -1508,33 +2236,23 @@
 
         items.forEach(function (row, rowIndex) {
             if (!row || isBlank(row.slug)) return;
-            // ⛔ slug làm nhãn: dòng chưa đặt tên hiện "Dòng chưa đặt tên (Dòng N)".
             var lineName = rowDisplayName(row, rowIndex);
-            var glass = isGlassRow(row);
-            if (glass) {
-                var thick = row.total_thick_mm;
-                if (isBlank(thick)) thick = row.glass_thick;
-                push("items." + row.slug + ".total_thick_mm",
-                    _optionLabel(lineName, "total_thick_mm"), translate(GROUP_ITEM),
-                    _numericSample(thick));
-                push("items." + row.slug + ".glass_type",
-                    _optionLabel(lineName, "glass_type"), translate(GROUP_ITEM),
-                    isBlank(row.glass_type) ? null : row.glass_type);
-            }
-            itemFields.forEach(function (field) {
-                var name = trim(field);
-                if (!name || FORBIDDEN_ITEM_FIELDS.indexOf(name) !== -1) return;
-                push("items." + row.slug + "." + name,
-                    _optionLabel(lineName, name), translate(GROUP_ITEM),
-                    _numericSample(row[name]));
+            var fields = _rowFieldNames(row, input.item_fields, fieldMeta);
+            fields.forEach(function (field) {
+                var canonical = canonicalVariableName(field, variableMeta);
+                var resolved = resolveItemValue(items, "items." + row.slug + "." + field,
+                    { variable_meta: variableMeta });
+                var optionField = canonical || field;
+                if (FORMULA_SELF_FIELDS.indexOf(optionField) !== -1) return;
+                push("items." + row.slug + "." + optionField,
+                    _optionLabel(lineName, optionField, fieldMeta), translate(GROUP_ITEM),
+                    resolved ? _sampleValue(resolved.value) : null);
             });
         });
 
-        variables.forEach(function (variable) {
-            if (!variable) return;
+        filterInputVariableEntries(variables).forEach(function (variable) {
             var name = trim(variable.name);
-            if (!name) return;
-            var label = trim(variable.label) || name;
+            var label = trim(variable.label || variable.var_label) || name;
             if (label !== name) label += " (" + name + ")";
             push(name, label, translate(GROUP_VARIABLE), isBlank(variable.value) ? null : variable.value);
         });
@@ -1550,40 +2268,33 @@
     }
 
     /**
-     * Option nguồn dữ liệu dạng `items.<dòng>.<cột>` (giữ cho tương thích
-     * công cụ nội bộ) — chỉ dòng kính × {độ dày kính, loại kính}.
+     * Option nguồn dữ liệu dạng `items.<dòng>.<cột>` — MỌI dòng × MỌI field
+     * theo metadata (không giới hạn dòng kính hay cột kính).
      */
-    function buildRuleInputOptions(items) {
+    function buildRuleInputOptions(items, opts) {
+        opts = opts || {};
+        var fieldMeta = _normalizeFieldMetaInput(opts);
+        var variables = _variablesListFrom(opts.variables || opts.variable_meta);
         var out = [];
         var seen = {};
         (Array.isArray(items) ? items : []).forEach(function (row, rowIndex) {
-            if (!row || isBlank(row.slug) || !isGlassRow(row)) return;
+            if (!row || isBlank(row.slug)) return;
             var lineName = rowDisplayName(row, rowIndex);
-
-            var thickField = "total_thick_mm";
-            var thickValue = "items." + row.slug + "." + thickField;
-            if (!seen[thickValue]) {
-                seen[thickValue] = true;
-                var thick = row.total_thick_mm;
-                if (isBlank(thick)) thick = row.glass_thick;
+            var fields = _rowFieldNames(row, opts.item_fields, fieldMeta);
+            fields.forEach(function (field) {
+                var canonical = canonicalVariableName(field, variables) || field;
+                var value = "items." + row.slug + "." + canonical;
+                if (seen[value]) return;
+                seen[value] = true;
+                var resolved = resolveItemValue(items, value,
+                    { variable_meta: variables });
                 out.push({
-                    value: thickValue,
-                    label: _optionLabel(lineName, thickField),
+                    value: value,
+                    label: _optionLabel(lineName, canonical, fieldMeta),
                     group: translate(GROUP_ITEM),
-                    sample_value: _numericSample(thick),
+                    sample_value: resolved ? _sampleValue(resolved.value) : null,
                 });
-            }
-
-            var typeValue = "items." + row.slug + ".glass_type";
-            if (!seen[typeValue]) {
-                seen[typeValue] = true;
-                out.push({
-                    value: typeValue,
-                    label: _optionLabel(lineName, "glass_type"),
-                    group: translate(GROUP_ITEM),
-                    sample_value: isBlank(row.glass_type) ? null : row.glass_type,
-                });
-            }
+            });
         });
         return out;
     }
@@ -1594,14 +2305,19 @@
     // suy từ chính biến của quy tắc — ⛔ danh sách field cứng của từng bảng.
     var ROW_SLUG_PATTERN = /^[A-Za-z_][\w-]*$/;
 
-    /** Giá trị của `variable` trên 1 dòng (nhận alias độ dày); rỗng ⇒ null. */
-    function rowVariableValue(row, variable) {
+    /** Giá trị của `variable` trên 1 dòng (alias theo metadata danh mục); rỗng ⇒ null. */
+    function rowVariableValue(row, variable, opts) {
         if (!row) return null;
         var name = trim(variable);
         if (!name) return null;
-        var candidates = [name];
-        var alias = ITEM_FIELD_ALIASES[name];
-        if (alias) candidates.push(alias);
+        var variables = _variablesListFrom(opts);
+        var entry = _catalogEntry(name, variables) || {};
+        var candidates = variableAliases(name, variables);
+        [name, canonicalVariableName(name, variables),
+            trim(entry.source_field)].forEach(function (candidate) {
+            var text = trim(candidate);
+            if (text && candidates.indexOf(text) === -1) candidates.push(text);
+        });
         for (var i = 0; i < candidates.length; i++) {
             if (!isBlank(row[candidates[i]])) return row[candidates[i]];
         }
@@ -1610,16 +2326,14 @@
 
     /**
      * Dòng có cung cấp được `variable` cho quy tắc hay không.
-     * - Biến lấy từ dữ liệu KÍNH (`GLASS_VALUE_FIELDS`) ⇒ chỉ dòng kính.
-     * - Biến khác ⇒ dòng phải THẬT SỰ có giá trị; dòng trống thì engine đọc ra
-     *   rỗng ⇒ chọn vào là dòng không có mã (lỗi im lặng phải chặn từ UI).
+     * Không danh sách field cứng: dòng phải THẬT SỰ có giá trị của biến/cột
+     * (đọc theo metadata alias). Dòng trống ⇒ engine đọc ra rỗng.
      */
-    function rowSupportsVariable(row, variable) {
+    function rowSupportsVariable(row, variable, opts) {
         if (!row || isBlank(row.slug)) return false;
         var name = trim(variable);
         if (!name) return false;
-        if (GLASS_VALUE_FIELDS.indexOf(name) !== -1) return isGlassRow(row);
-        return !isBlank(rowVariableValue(row, name));
+        return !isBlank(rowVariableValue(row, name, opts));
     }
 
     /** Biểu thức `items.<slug>.<variable>` cho 1 dòng nguồn. */
@@ -1631,8 +2345,8 @@
     }
 
     /** Mẫu thử tra của 1 dòng: số nếu đọc được số, còn lại giữ nguyên chữ. */
-    function _rowVariableSample(row, variable) {
-        var value = rowVariableValue(row, variable);
+    function _rowVariableSample(row, variable, opts) {
+        var value = rowVariableValue(row, variable, opts);
         if (isBlank(value)) return null;
         var number = toNumberOrNull(value);
         return number === null ? value : number;
@@ -1678,16 +2392,19 @@
      */
     function buildRuleRowOptions(rule, items, opts) {
         var variable = ruleInputVariable(rule);
-        if (!variable) return [];
-        var label = ruleInputLabel(rule);
+        var expression = ruleInputExpression(rule);
+        if (!variable && !expression) return [];
+        var label = ruleInputLabel(rule, opts && opts.variables);
         var computed = ruleVariableIsComputed(rule, opts);
         var out = [];
         var seen = {};
         (Array.isArray(items) ? items : []).forEach(function (row, rowIndex) {
             if (!row || isBlank(row.slug)) return;
-            // Biến engine TỰ TÍNH theo dòng ⇒ dòng nào cũng dùng được. Biến
-            // thường vẫn phải dòng đó THẬT SỰ có dữ liệu.
-            if (!computed && !rowSupportsVariable(row, variable)) return;
+            // Quy tắc chỉ khai CÔNG THỨC (không có biến Tra theo) vẫn cho
+            // chọn dòng nguồn — dòng nào cũng có thể là nguồn của field mà
+            // công thức đọc. Biến thường vẫn phải dòng đó THẬT SỰ có dữ liệu.
+            if (variable && !computed
+                    && !rowSupportsVariable(row, variable, opts)) return;
             var slug = trim(row.slug);
             if (seen[slug]) return;
             seen[slug] = true;
@@ -1695,10 +2412,11 @@
             out.push({
                 slug: slug,
                 line_name: lineName,
-                value: ruleRowOptionExpr(slug, variable),
+                value: variable ? ruleRowOptionExpr(slug, variable) : "",
                 label: lineName + " — " + label,
                 group: translate(GROUP_ITEM),
-                sample_value: computed ? null : _rowVariableSample(row, variable),
+                sample_value: (variable && !computed)
+                    ? _rowVariableSample(row, variable, opts) : null,
                 computed: !!computed,
             });
         });
@@ -1745,33 +2463,69 @@
         return buildInputOptions({
             items: input.items,
             variables: input.variables,
+            variable_meta: input.input_variables,
             item_fields: input.item_fields,
+            field_meta: input.field_meta,
         });
     }
 
-    /**
-     * Cột dữ liệu kính mà ENGINE đọc được cho dòng kính
-     * (`glass_data[slug]` — xem `bom_orchestrator` dựng `glass_data`).
-     * Rộng hơn allowlist của ô chọn (3 cột) vì dữ liệu cũ có thể dùng
-     * `max_area_m2`/`glass_name`/`glass_type_name` — vẫn chạy đúng.
-     */
-    var RULE_INPUT_READABLE_FIELDS = RULE_INPUT_ALLOWED_FIELDS.concat(
-        ["max_area_m2", "glass_name", "glass_type_name"]);
+    function _rowFieldKnown(row, field, opts) {
+        var name = trim(field);
+        if (!name) return false;
+        if (row && Object.prototype.hasOwnProperty.call(row, name)) return true;
+        var fieldMeta = _normalizeFieldMetaInput(opts);
+        var variables = _variablesListFrom(opts);
+        var entry = _catalogEntry(name, variables);
+        if (!entry && variables) {
+            _catalogList(variables).some(function (item) {
+                if (!item) return false;
+                if (canonicalVariableName(item.name, variables) ===
+                        canonicalVariableName(name, variables)) {
+                    entry = item;
+                    return true;
+                }
+                return false;
+            });
+        }
+        // Field không khai nguồn khác ⇒ có trong metadata bảng dòng là đủ.
+        if (!entry || !trim(entry.source_doctype)) {
+            if (_fieldMetaEntry(name, fieldMeta)) return true;
+            return !!(row && Object.prototype.hasOwnProperty.call(
+                row, canonicalVariableName(name, variables)));
+        }
+        // Biến có nguồn doctype khác: cần link tường minh/field Link meta
+        // trỏ tới doctype nguồn đang có giá trị trên dòng.
+        var linkField = trim(entry.source_link_field);
+        if (linkField && row && !isBlank(row[linkField])) return true;
+        if (row) {
+            var fmap = _fieldMetaMap(fieldMeta);
+            var linked = Object.keys(fmap).some(function (key) {
+                var df = fmap[key];
+                return df && df.fieldtype === "Link"
+                    && trim(df.options) === trim(entry.source_doctype)
+                    && !isBlank(row[key]);
+            });
+            if (linked) return true;
+        }
+        return !!(row && Object.prototype.hasOwnProperty.call(
+            row, canonicalVariableName(name, variables)));
+    }
 
-    function isRuleInputReadable(expr, items) {
+    function isRuleInputReadable(expr, items, opts) {
         var ref = parseItemExpr(expr);
         if (!ref) return false;
         var row = findRowBySlug(items, ref.slug);
-        if (!row || !isGlassRow(row)) return false;
-        return RULE_INPUT_READABLE_FIELDS.indexOf(ref.field) !== -1;
+        if (!row) return false;
+        return _rowFieldKnown(row, ref.field, opts);
     }
 
     /**
      * Kiểm 1 giá trị `items.<dòng>.<cột>` có phải nguồn dữ liệu engine đọc
      * được hay không. Trả `{ok, message}` — message là câu người-đọc-được nêu
-     * việc cần làm.
+     * việc cần làm. Không whitelist cột cứng: nhận mọi field có trên dòng /
+     * theo metadata field/nguồn.
      */
-    function validateRuleInput(expr, items) {
+    function validateRuleInput(expr, items, opts) {
         var text = trim(expr);
         if (!text) {
             return {
@@ -1793,16 +2547,10 @@
                 message: translate("Dòng dữ liệu đã chọn không còn trong bộ này — chọn lại."),
             };
         }
-        if (!isGlassRow(row)) {
+        if (!_rowFieldKnown(row, ref.field, opts)) {
             return {
                 ok: false,
-                message: translate("Quy tắc chỉ đọc được độ dày kính hoặc loại kính của DÒNG KÍNH — dòng đang chọn không phải dòng kính."),
-            };
-        }
-        if (RULE_INPUT_ALLOWED_FIELDS.indexOf(ref.field) === -1) {
-            return {
-                ok: false,
-                message: translate("Quy tắc chỉ đọc được độ dày kính hoặc loại kính của dòng kính — cột đang chọn không đọc được."),
+                message: translate("Dòng đang chọn không có dữ liệu đó — chọn cột khác hoặc dòng khác."),
             };
         }
         return { ok: true, message: "" };
@@ -1824,14 +2572,51 @@
         return "";
     }
 
-    /** "Khớp dải 0 – 10,38" / "Khớp khóa LOWE" / "Quy tắc hằng số". */
-    function matchText(resp) {
+    /** "Khớp dải 0 – 10,38" / "Khớp khoá LOWE" / "Khớp điều kiện …" / "Quy tắc hằng số". */
+    function matchText(resp, opts) {
         if (!resp || !resp.matched || typeof resp.matched !== "object") return "";
         var matched = resp.matched;
-        if (matched.from !== undefined && matched.from !== null
-                && matched.to !== undefined && matched.to !== null) {
-            return translate("Khớp dải") + " " + formatNumberUi(matched.from)
+        opts = opts || {};
+        if (matched.from !== undefined && matched.from !== null) {
+            var isText = typeof matched.from === "string"
+                || typeof matched.to === "string";
+            var openEnded = matched.to === undefined || matched.to === null
+                || (isText && trim(matched.to) === "");
+            var fromText = isText ? trim(matched.from)
+                : formatNumberUi(matched.from);
+            if (isText) {
+                if (openEnded) {
+                    return translate("Khớp dải") + " " + fromText + " "
+                        + translate("trở lên");
+                }
+                return translate("Khớp dải") + " " + fromText
+                    + " – " + trim(matched.to);
+            }
+            if (openEnded) {
+                return translate("Khớp dải") + " " + fromText + " "
+                    + translate("trở lên");
+            }
+            return translate("Khớp dải") + " " + fromText
                 + " – " + formatNumberUi(matched.to);
+        }
+        if (!isBlank(matched.condition_expr)) {
+            return translate("Khớp điều kiện") + " "
+                + describeConditionExpression(matched.condition_expr, opts);
+        }
+        if (!isBlank(matched.operator) || !isBlank(matched.condition_field)) {
+            var field = trim(matched.condition_field);
+            if (field) {
+                var op = trim(matched.operator) || "=";
+                var fieldText = _conditionFieldDisplayLabel(field, opts);
+                var value = !isBlank(matched.value_to)
+                    && op === "between"
+                    ? formatNumberUi(matched.key) + " – " + formatNumberUi(matched.value_to)
+                    : (!isBlank(matched.key) ? String(matched.key) : "");
+                var text = fieldText + " " + lookupOperatorLabel(op);
+                return translate("Khớp điều kiện") + " " + text
+                    + (value ? " " + value : "");
+            }
+            return translate("Khớp điều kiện bảng tra");
         }
         if (!isBlank(matched.key)) {
             return translate("Khớp khóa") + " " + String(matched.key);
@@ -1887,6 +2672,7 @@
     // Danh mục biến "Tra theo" — giữ cả cờ `computed` để hộp chọn dòng biết
     // biến nào do engine tự tính (liệt kê MỌI dòng BOM).
     var _inputVariablesCache = { rows: null, ts: 0 };
+    var _inputFieldsCache = {};
     var RULES_TTL = 60000;
 
     // Object đánh dấu "lượt gọi thử tra THẤT BẠI" — tách khỏi payload nghiệp
@@ -1971,7 +2757,7 @@
             "rule_type", "result_type",
             // Chặng 3: quy tắc tự khai "tra theo cái gì" (site chưa migrate ⇒
             // lượt đọc này lỗi, tự lùi về `basic` bên dưới).
-            "input_variable", "input_scope"];
+            "input_variable", "input_expression", "input_scope"];
         var basic = ["name", "rule_code", "rule_name", "is_active",
             "rule_type", "result_type"];
         return _listRules(full).catch(function () {
@@ -2020,6 +2806,194 @@
             ? _inputVariablesCache.rows : [];
     }
 
+    /** Metadata field của 1 DocType đã cache (rỗng khi chưa nạp). */
+    function cachedInputFields(doctype) {
+        var key = trim(doctype);
+        var cached = key ? _inputFieldsCache[key] : null;
+        return (cached && Array.isArray(cached.rows)) ? cached.rows : [];
+    }
+
+    /** DocType dòng nguồn dùng để mời field điều kiện (metadata động). */
+    var RULE_ROW_SOURCE_DOCTYPE = "AL Bom Item";
+
+    function _ruleFieldDoctypes(variables) {
+        var out = [RULE_ROW_SOURCE_DOCTYPE];
+        var seen = {};
+        seen[RULE_ROW_SOURCE_DOCTYPE] = true;
+        _catalogList(variables || cachedInputVariables()).forEach(function (entry) {
+            var doctype = trim(entry && entry.source_doctype);
+            if (!doctype || seen[doctype]) return;
+            seen[doctype] = true;
+            out.push(doctype);
+        });
+        return out;
+    }
+
+    /** Gộp metadata field đã cache (AL Bom Item + doctype nguồn của biến). */
+    function cachedRuleFieldMeta(variables) {
+        var out = [];
+        var seen = {};
+        function add(rows) {
+            (Array.isArray(rows) ? rows : []).forEach(function (df) {
+                if (!df || !df.fieldname || seen[df.fieldname]) return;
+                seen[df.fieldname] = true;
+                out.push(df);
+            });
+        }
+        _ruleFieldDoctypes(variables).forEach(function (doctype) {
+            add(cachedInputFields(doctype));
+        });
+        return out;
+    }
+
+    /**
+     * Nạp metadata field cho điều kiện bảng tra: AL Bom Item + mọi
+     * `source_doctype` khai trong Thư viện biến. Nguồn là API
+     * `get_rule_input_fields` (metadata thật, kể cả custom field), ⛔ danh
+     * sách field cứng.
+     */
+    function fetchRuleFieldMeta(variables) {
+        var resolveVariables = Array.isArray(variables)
+            ? Promise.resolve(variables)
+            : fetchInputVariables();
+        return resolveVariables.then(function (vars) {
+            var doctypes = _ruleFieldDoctypes(vars);
+            return Promise.all(doctypes.map(function (doctype) {
+                return fetchInputFields(doctype);
+            }));
+        }).then(function () {
+            return cachedRuleFieldMeta(
+                Array.isArray(variables) ? variables : cachedInputVariables());
+        });
+    }
+
+    /**
+     * Nạp metadata field của DocType qua `alumglass.api.get_rule_input_fields`
+     * để mời được MỌI field (kể cả custom field) kèm nhãn người đọc.
+     */
+    function fetchInputFields(doctype, opts) {
+        opts = opts || {};
+        var key = trim(doctype);
+        if (!key) return Promise.resolve([]);
+        var now = Date.now();
+        if (!opts.force && _inputFieldsCache[key]) {
+            var cached = _inputFieldsCache[key];
+            if (!cached.ts || (now - cached.ts) < RULES_TTL) {
+                return Promise.resolve(cached.rows || []);
+            }
+        }
+        return new Promise(function (resolve) {
+            if (!_hasFrappe() || typeof frappe.call !== "function") {
+                return resolve([]);
+            }
+            frappe.call({
+                method: "alumglass.api.get_rule_input_fields",
+                args: { doctype: key },
+            }).then(function (r) {
+                var rows = r && Array.isArray(r.message) ? r.message
+                    : (Array.isArray(r) ? r : []);
+                _inputFieldsCache[key] = { rows: rows, ts: Date.now() };
+                resolve(rows);
+            }).catch(function (e) {
+                console.warn("[AlumGlass] Không tải được field của " + key + ":", e);
+                _inputFieldsCache[key] = { rows: [], ts: Date.now() };
+                resolve([]);
+            });
+        });
+    }
+
+    // ── Metadata 1 biến "Tra theo" (nguồn: AL Variable Library) ──────────
+    // Form AL Bom Item / AL Rule cần nói rõ biến + nguồn (`source_doctype` →
+    // `source_field`, vd AL Glass Master → total_thick_mm) để tham chiếu
+    // tường minh. Đọc qua API whitelist của server (cùng cổng quyền AL Rule);
+    // lỗi/không có API ⇒ null, form tự lùi về câu từ metadata quy tắc.
+    var _variableInfoCache = {};
+
+    function _normalizeVariableInfo(entry, fallbackName) {
+        if (!entry || typeof entry !== "object") return null;
+        var name = trim(entry.name || entry.var_name || fallbackName);
+        if (!name) return null;
+        var variables = cachedInputVariables();
+        return {
+            name: name,
+            var_label: trim(entry.var_label || entry.label),
+            group_label: trim(entry.group_label || entry.category),
+            source_doctype: trim(entry.source_doctype),
+            source_field: trim(entry.source_field),
+            source_link_field: trim(entry.source_link_field),
+            scope: trim(entry.scope),
+            canonical_name: trim(entry.canonical_name)
+                || canonicalVariableName(name, variables.length ? variables : null),
+            legacy_alias: !!entry.legacy_alias
+                || isLegacyVariableAlias(name, variables.length ? variables : null),
+        };
+    }
+
+    /** Metadata biến đã cache theo tên chuẩn — null khi chưa nạp. */
+    function cachedVariableInfo(name) {
+        var variables = cachedInputVariables();
+        var key = canonicalVariableName(name, variables.length ? variables : null);
+        if (!key) return null;
+        return _variableInfoCache[key] || null;
+    }
+
+    /**
+     * Nạp metadata 1 biến từ `AL Variable Library` (cache trong phiên trang).
+     * Trả Promise `{name, var_label, source_doctype, source_field, ...}` hoặc
+     * null. Lỗi ⇒ null — ⛔ chặn hiển thị form.
+     */
+    function fetchInputVariableInfo(name) {
+        var vars = cachedInputVariables();
+        var key = canonicalVariableName(name, vars.length ? vars : null);
+        if (!key) return Promise.resolve(null);
+        if (_variableInfoCache[key] !== undefined) {
+            return Promise.resolve(_variableInfoCache[key]);
+        }
+        return new Promise(function (resolve) {
+            if (!_hasFrappe()) return resolve(null);
+            var finish = function (entry) {
+                var data = _normalizeVariableInfo(entry, key);
+                _variableInfoCache[key] = data || null;
+                resolve(data);
+            };
+            if (typeof frappe.call === "function") {
+                frappe.call({
+                    method: "alumglass.al_formula_rules.doctype.al_rule."
+                        + "al_rule.get_input_variable_info",
+                    args: { var_name: key },
+                }).then(function (r) {
+                    var message = r && r.message;
+                    if (message && typeof message === "object" && message.name) {
+                        return finish(message);
+                    }
+                    // Server cũ chưa có API ⇒ thử đọc metadata trực tiếp.
+                    _fetchVariableInfoViaDb(key, finish);
+                }).catch(function () {
+                    _fetchVariableInfoViaDb(key, finish);
+                });
+                return;
+            }
+            _fetchVariableInfoViaDb(key, finish);
+        });
+    }
+
+    function _fetchVariableInfoViaDb(name, finish) {
+        try {
+            if (!_hasFrappe() || !frappe.db
+                    || typeof frappe.db.get_value !== "function") {
+                return finish(null);
+            }
+            frappe.db.get_value("AL Variable Library", name,
+                ["var_label", "group_label", "source_doctype", "source_field"]
+            ).then(function (res) {
+                var data = (res && res.message) ? res.message : (res || {});
+                finish(data && typeof data === "object" ? data : null);
+            }).catch(function () { finish(null); });
+        } catch (e) {
+            finish(null);
+        }
+    }
+
     /** Đọc 1 quy tắc (có cache) — chịu được meta/DB chưa có field mô tả. */
     function fetchRuleMeta(code) {
         var want = trim(code);
@@ -2054,8 +3028,9 @@
     }
 
     /**
-     * Mẫu để thử tra cho 1 option: ưu tiên `sample_value`; thiếu thì lấy từ
-     * kính mặc định của dòng (độ dày/loại kính) nếu có.
+     * Mẫu để thử tra cho 1 option: ưu tiên `sample_value`; thiếu thì đọc giá
+     * trị dòng; nếu là biến có metadata nguồn + link trên dòng thì đọc bản
+     * ghi nguồn theo metadata (bất kỳ doctype/field nào).
      */
     function fetchOptionSample(option, items) {
         return new Promise(function (resolve) {
@@ -2063,29 +3038,57 @@
             if (!isBlank(option.sample_value)) return resolve(option.sample_value);
             var ref = parseItemExpr(option.value);
             if (!ref) return resolve(null);
+            var variables = cachedInputVariables();
+            var catalog = variables.length ? variables : null;
 
-            // 1. Dòng đang giữ GIÁ TRỊ THẬT (số hoặc khoá) ⇒ dùng luôn.
-            //    Ô đang giữ CÔNG THỨC (vd `W_mm / n_panel`) thì bỏ — ⛔ gửi
-            //    biểu thức lên server rồi báo "không khớp" gây hiểu nhầm.
-            var direct = resolveItemValue(items, option.value);
+            // 1. Dòng đang giữ GIÁ TRỊ THẬT ⇒ dùng luôn; chữ không phải số
+            //    trả nguyên (trường chữ), trừ biểu thức công thức.
+            var direct = resolveItemValue(items, option.value, { variables: catalog });
             if (direct && !isBlank(direct.value)) {
-                if (ref.field === "glass_type") return resolve(direct.value);
                 var number = toNumberOrNull(direct.value);
                 if (number !== null) return resolve(number);
+                if (typeof direct.value === "string"
+                        && !/[()+\-*/]/.test(direct.value)) {
+                    return resolve(direct.value);
+                }
             }
 
-            // 2. Độ dày/loại kính của dòng kính: lấy từ kính mặc định.
+            // 2. Biến có metadata nguồn (source_doctype + source_field): đọc
+            //    bản ghi nguồn qua link field tường minh / trên dòng.
+            var meta = _catalogEntry(ref.field, catalog) || {};
+            if (!catalog) {
+                var known = cachedVariableInfo(ref.field);
+                meta = known || {};
+            }
+            var sourceDoctype = trim(option.source_doctype || meta.source_doctype);
+            var sourceField = trim(option.source_field || meta.source_field
+                || canonicalVariableName(ref.field, catalog));
+            if (!sourceDoctype || !sourceField) return resolve(null);
             var row = findRowBySlug(items, ref.slug);
-            if (!row || isBlank(row.default_glass_master)) return resolve(null);
-            if (GLASS_VALUE_FIELDS.indexOf(ref.field) === -1) return resolve(null);
+            if (!row) return resolve(null);
+            var linkField = trim(option.source_link_field || meta.source_link_field);
+            var recordName = linkField ? trim(row[linkField]) : "";
+            if (!recordName) {
+                // Tìm khoá link trên dòng trỏ tới source_doctype theo metadata
+                // field (nếu caller truyền), hoặc giá trị đầu tiên dạng Link.
+                var fieldMeta = _fieldMetaMap(option.field_meta);
+                Object.keys(fieldMeta).some(function (field) {
+                    var df = fieldMeta[field];
+                    if (df && df.fieldtype === "Link" && trim(df.options) === sourceDoctype
+                            && !isBlank(row[field])) {
+                        recordName = trim(row[field]);
+                        return true;
+                    }
+                    return false;
+                });
+            }
+            if (!recordName) return resolve(null);
             if (!_hasFrappe() || !frappe.db || typeof frappe.db.get_value !== "function") {
                 return resolve(null);
             }
-            frappe.db.get_value("AL Glass Master", row.default_glass_master,
-                ["total_thick_mm", "glass_type"]).then(function (res) {
+            frappe.db.get_value(sourceDoctype, recordName, [sourceField]).then(function (res) {
                 var data = (res && res.message) ? res.message : (res || {});
-                var value = data[ref.field];
-                if (ref.field === "glass_thick") value = data.total_thick_mm;
+                var value = data[sourceField];
                 resolve(isBlank(value) ? null : value);
             }).catch(function () { resolve(null); });
         });
@@ -2125,15 +3128,20 @@
      * Lỗi ⇒ object `{__preview_error: "<câu server hoặc ''>"}` — KHÔNG nuốt
      * thành null, để hộp thoại hiện đúng lý do thay vì luôn đổ cho quyền.
      */
-    function callPreviewRule(ruleCode, inputValue) {
+    function callPreviewRule(ruleCode, inputValue, context) {
         return new Promise(function (resolve) {
             var code = trim(ruleCode);
             if (!code || !_hasFrappe() || typeof frappe.call !== "function") {
                 return resolve(makePreviewError(""));
             }
+            var args = { rule_code: code, input_value: inputValue };
+            if (context && typeof context === "object"
+                    && Object.keys(context).length) {
+                args.context = context;
+            }
             frappe.call({
                 method: "alumglass.api.preview_rule",
-                args: { rule_code: code, input_value: inputValue },
+                args: args,
             }).then(function (r) {
                 if (r && r.message && typeof r.message === "object") {
                     return resolve(r.message);
@@ -2267,20 +3275,30 @@
         return null;
     }
 
-    // Alias độ dày `glass_thick` ↔ `total_thick_mm` khai ở §1 (ITEM_FIELD_ALIASES)
-    // — dùng chung cho cả danh sách option lẫn cách đọc dữ liệu theo dòng.
-
-    /** Tìm option khớp `value`, tính cả alias `glass_thick` ↔ `total_thick_mm`. */
-    function findEquivalentOption(options, value) {
+    /**
+     * Tìm option khớp `value`; alias suy theo metadata danh mục biến
+     * (`source_field`/`canonical_name`) — không bảng alias cứng.
+     */
+    function findEquivalentOption(options, value, variables) {
         var want = trim(value);
         if (!want) return null;
         var exact = _optionByValue(options, want);
         if (exact) return exact;
         var ref = parseItemExpr(want);
         if (!ref) return null;
-        var alias = ITEM_FIELD_ALIASES[ref.field];
-        if (!alias) return null;
-        return _optionByValue(options, "items." + ref.slug + "." + alias);
+        var catalog = _variablesListFrom(variables);
+        var aliases = variableAliases(ref.field, catalog);
+        for (var i = 0; i < aliases.length; i++) {
+            if (trim(aliases[i]) === ref.field) continue;
+            var found = _optionByValue(options, "items." + ref.slug + "." + aliases[i]);
+            if (found) return found;
+        }
+        // Option có thể mang sẵn metadata nguồn.
+        var canonical = canonicalVariableName(ref.field, catalog);
+        if (canonical && canonical !== ref.field) {
+            return _optionByValue(options, "items." + ref.slug + "." + canonical);
+        }
+        return null;
     }
 
     /** Nhãn dòng đang sửa cho tiêu đề hộp thoại (⛔ không dùng slug kỹ thuật nếu có tên). */
@@ -2372,6 +3390,8 @@
             rules_error: false,
             items: items,
             item_fields: Array.isArray(opts.item_fields) ? opts.item_fields : null,
+            field_meta: opts.field_meta || null,
+            child_doctype: opts.child_doctype || _childDoctype(frm, table),
             variables: contextVariables,
             options: [],
             var_options: [],
@@ -2430,6 +3450,7 @@
                 items: items,
                 variables: state.variables,
                 item_fields: state.item_fields,
+                field_meta: state.field_meta,
                 input_variables: state.input_variables,
             });
             state.var_options = buildVariableOptions({
@@ -2560,7 +3581,8 @@
             var current = trim(state.input);
             if (!current) return;
             if (_optionByValue(state.options, current)
-                    || findEquivalentOption(state.options, current)) return;
+                    || findEquivalentOption(state.options, current,
+                        state.input_variables)) return;
             state.input = "__manual__";
             state.manual = current;
         }
@@ -3100,6 +4122,17 @@
         // Cache biến chưa có ⇒ nạp rồi vẽ lại (ô "Nhân với" không được rỗng
         // câm lặng khi người dùng vừa mở form).
         if (state.vars_loading) loadVariables();
+        // Metadata field của bảng con (kể cả custom field) chưa có ⇒ nạp nền
+        // để nhãn field hiển thị người đọc.
+        if (!state.field_meta && state.child_doctype
+                && typeof fetchInputFields === "function") {
+            fetchInputFields(state.child_doctype).then(function (rows) {
+                if (!rows || !rows.length) return;
+                state.field_meta = rows;
+                rebuildOptions();
+                render(true);
+            });
+        }
         // Danh mục biến "Tra theo" (cờ `computed`) chưa có ⇒ nạp nền rồi vẽ
         // lại: biến engine tự tính phải liệt kê MỌI dòng BOM (#4).
         if (!state.input_variables.length) {
@@ -3112,20 +4145,107 @@
     }
 
     // ── 9. Hộp thoại "Thử tra" ────────────────────────────────────────
-    function _previewInputLabel(state) {
-        var resp = state.resp || {};
-        var variable = trim(resp.input_variable);
-        // `state.label` do caller truyền (đã làm sạch ở form/BOM) — nhưng
-        // `resp.input_label` là giá trị ĐỌC TỪ DB, dữ liệu cũ có thể đã lưu
-        // đúng MÃ BIẾN ⇒ vẫn phải đi qua hàm chung.
-        var raw = trim(state.label) || trim(resp.input_label);
+    /**
+     * Nhãn ô nhập của hộp "Thử tra". Quy tắc có công thức dữ liệu đem tra
+     * (`input_expression`) ⇒ ô dưới nhận giá trị SAU công thức (giả định),
+     * ⛔ gọi là "Công thức dữ liệu đem tra" như thể gõ đúng công thức.
+     * HÀM THUẦN — test Node: alumglass/tests/js/test_rule_helper.js
+     */
+    function previewInputLabel(rule, fallbackLabel) {
+        rule = rule || {};
+        if (ruleInputExpression(rule)) {
+            return translate("Giá trị đem tra sau công thức (giả định)");
+        }
+        var variable = trim(rule.input_variable);
+        var raw = trim(fallbackLabel) || trim(rule.input_label);
         var base = readableInputLabel(raw, variable, translate("Giá trị đem tra"));
-        var unit = state.unit || resp.input_unit || "";
+        var unit = trim(rule.input_unit);
         if (unit && base.indexOf("(") === -1) return base + " (" + unit + ")";
         return base;
     }
 
-    function _rowsTable(rows) {
+    /** Câu ghi chú của hộp/ô "Thử tra" khi quy tắc khai công thức đem tra. */
+    function previewExpressionNote(expression) {
+        var expr = trim(expression);
+        if (!expr) return "";
+        return translate("Quy tắc tự tính dữ liệu đem tra từ công thức")
+            + " " + expr + " — "
+            + translate("ô dưới nhận giá trị SAU khi tính công thức; muốn thử với dữ liệu thật, bấm Thử tra trên dòng BOM đã chọn dòng nguồn.");
+    }
+
+    function _previewExpressionNoteHtml(expression) {
+        var expr = trim(expression);
+        if (!expr) return "";
+        return escapeHtml(translate("Quy tắc tự tính dữ liệu đem tra từ công thức"))
+            + " <code>" + escapeHtml(expr) + "</code> — "
+            + escapeHtml(translate("ô dưới nhận giá trị SAU khi tính công thức; muốn thử với dữ liệu thật, bấm Thử tra trên dòng BOM đã chọn dòng nguồn."));
+    }
+
+    function _previewInputLabel(state) {
+        var resp = state.resp || {};
+        // `state.label` do caller truyền (đã làm sạch ở form/BOM) — nhưng
+        // `resp.input_label` là giá trị ĐỌC TỪ DB, dữ liệu cũ có thể đã lưu
+        // đúng MÃ BIẾN ⇒ vẫn phải đi qua hàm chung.
+        return previewInputLabel({
+            input_expression: trim(state.input_expression)
+                || trim(resp.input_expression),
+            input_variable: resp.input_variable,
+            input_label: trim(state.label) || trim(resp.input_label),
+            input_unit: state.unit || resp.input_unit || "",
+        }, trim(state.label) || trim(resp.input_label));
+    }
+
+    /** Bản sao field dòng cho ngữ cảnh tính thử (bỏ khoá nội bộ `_`). */
+    function _previewRowSnapshot(row, variables) {
+        var out = {};
+        if (!row || typeof row !== "object") return out;
+        Object.keys(row).forEach(function (key) {
+            if (!key || key.charAt(0) === "_") return;
+            var value = row[key];
+            if (typeof value === "function" || value === undefined) return;
+            out[key] = value;
+        });
+        if (!Array.isArray(variables)) return out;
+        variables.forEach(function (entry) {
+            var name = trim(entry && entry.name);
+            if (!name || !isBlank(out[name])) return;
+            var value = rowVariableValue(row, name, { variables: variables });
+            if (isBlank(value)) return;
+            out[name] = value;
+        });
+        return out;
+    }
+
+    /**
+     * Ngữ cảnh dòng nguồn gửi kèm "Thử tra": field/variable của dòng đang
+     * chọn + toàn bộ `items.<slug>` để server tính `input_expression` đúng
+     * ngữ cảnh dòng. HÀM THUẦN — test Node.
+     */
+    function buildRulePreviewContext(items, rowSlug, variables) {
+        var list = Array.isArray(items) ? items : [];
+        var slug = trim(rowSlug);
+        if (!slug) return null;
+        var variablesList = Array.isArray(variables) ? variables : null;
+        var refRow = null;
+        var itemsMap = {};
+        list.forEach(function (row) {
+            if (!row || typeof row !== "object") return;
+            var key = trim(row.slug);
+            if (!key) return;
+            if (!refRow && key === slug) refRow = row;
+            if (!itemsMap[key]) {
+                itemsMap[key] = _previewRowSnapshot(row, variablesList);
+            }
+        });
+        if (!refRow) return null;
+        return {
+            slug: slug,
+            row: _previewRowSnapshot(refRow, variablesList),
+            items: itemsMap,
+        };
+    }
+
+    function _rowsTable(rows, opts) {
         rows = Array.isArray(rows) ? rows : [];
         if (!rows.length) return "";
         var hasFrom = rows.some(function (r) { return r && r.from !== undefined && r.from !== null; });
@@ -3138,10 +4258,15 @@
             return hasToValue || hasFromValue;
         });
         var hasKey = rows.some(function (r) { return r && !isBlank(r.key); });
+        var hasCondition = rows.some(function (r) {
+            return r && (!isBlank(r.condition_expr) || !isBlank(r.condition_field)
+                || !isBlank(r.operator));
+        });
         var head = "";
         if (hasFrom) head += "<th>" + escapeHtml(translate("Từ")) + "</th>";
         if (hasTo) head += "<th>" + escapeHtml(translate("Đến")) + "</th>";
         if (hasKey) head += "<th>" + escapeHtml(translate("Khóa")) + "</th>";
+        if (hasCondition) head += "<th>" + escapeHtml(translate("Điều kiện")) + "</th>";
         head += "<th>" + escapeHtml(translate("Kết quả")) + "</th>";
         var body = rows.map(function (row) {
             row = row || {};
@@ -3151,6 +4276,15 @@
             if (hasFrom) cells += "<td>" + escapeHtml(formatNumberUi(row.from)) + "</td>";
             if (hasTo) cells += "<td>" + escapeHtml(rangeToCellText(row.from, row.to)) + "</td>";
             if (hasKey) cells += "<td>" + escapeHtml(formatNumberUi(row.key)) + "</td>";
+            if (hasCondition) {
+                cells += "<td>" + escapeHtml(lookupConditionText({
+                    condition_expr: row.condition_expr,
+                    condition_field: row.condition_field,
+                    operator: row.operator,
+                    key_field: row.key,
+                    value_to: row.value_to,
+                }, opts || {})) + "</td>";
+            }
             cells += "<td>" + escapeHtml(row.result_text || "") + "</td>";
             return "<tr" + style + ">" + cells + "</tr>";
         }).join("");
@@ -3190,7 +4324,11 @@
             html += '<div style="font-size:12px;color:#64748b;margin-bottom:6px;">'
                 + escapeHtml(resp.rule_description) + "</div>";
         }
-        var matched = matchText(resp);
+        var metaOpts = {
+            field_meta: state.field_meta || [],
+            variables: state.variables || null,
+        };
+        var matched = matchText(resp, metaOpts);
         var result = resultText(resp);
         if (matched) {
             html += '<div style="font-size:13px;margin-bottom:2px;">'
@@ -3206,7 +4344,20 @@
             html += '<div style="font-size:12px;color:' + color + ';margin:4px 0;">'
                 + escapeHtml(resp.message) + "</div>";
         }
-        html += _rowsTable(resp.rows);
+        var rows = Array.isArray(resp.rows) ? resp.rows : [];
+        var rowsHaveFieldConditions = rows.some(function (row) {
+            return row && (!isBlank(row.condition_field)
+                || !isBlank(row.condition_expr));
+        });
+        // Ghi chú chính đã nằm sát ô nhập (hiện cả trước khi bấm Thử tra);
+        // chỉ bổ sung ở đây nếu caller cũ không truyền cờ `has_field_conditions`.
+        if (!state.has_field_conditions && rowsHaveFieldConditions) {
+            html += '<div style="font-size:11px;color:#64748b;margin:4px 0;">'
+                + escapeHtml(translate(
+                    "Điều kiện đọc field của dòng/BOM chỉ thử được khi dòng có dữ liệu đó — nếu thiếu dữ liệu, kết quả có thể không khớp."))
+                + "</div>";
+        }
+        html += _rowsTable(rows, metaOpts);
         return html;
     }
 
@@ -3235,10 +4386,20 @@
             label: trim(opts.input_label),
             unit: trim(opts.input_unit),
             rule_name: trim(opts.rule_name),
+            input_expression: trim(opts.input_expression),
+            context: (opts.context && typeof opts.context === "object")
+                ? opts.context : null,
             // Lượt tính CHƯA có giá trị cho biến quy tắc đọc (GLOBAL) ⇒ nói
             // hổ phách + việc cần làm, ⛔ để người dùng tưởng đã có số (#6).
             global_value_missing: !!opts.global_value_missing,
             variable_label: trim(opts.variable_label),
+            // Điều kiện tổng quát đọc field dòng/BOM ⇒ panel ghi chú rằng
+            // chỉ thử được khi dòng có dữ liệu đó.
+            has_field_conditions: !!opts.has_field_conditions,
+            field_meta: (Array.isArray(opts.field_meta) && opts.field_meta.length)
+                ? opts.field_meta : cachedRuleFieldMeta(opts.variables || null),
+            variables: opts.variables
+                || (cachedInputVariables().length ? cachedInputVariables() : null),
             // Hộp thoại thử trên BẢN ĐÃ LƯU (API đọc DB) — phải nói rõ để
             // quản trị không tưởng là đang thử bản vừa sửa.
             notice: opts.draft_dirty
@@ -3267,8 +4428,24 @@
                 : "")
             + '<label class="control-label" data-role="input-label">'
             + escapeHtml(_previewInputLabel(state)) + "</label>"
+            + (state.input_expression
+                ? '<div data-role="expression-note" '
+                    + 'style="font-size:11px;color:#64748b;margin-bottom:6px;">'
+                    + _previewExpressionNoteHtml(state.input_expression)
+                    + "</div>"
+                : "")
+            + (state.has_field_conditions
+                ? '<div data-role="field-conditions-note" '
+                    + 'style="font-size:11px;color:#64748b;margin-bottom:6px;">'
+                    + escapeHtml(translate(
+                        "Điều kiện đọc field của dòng/BOM chỉ thử được khi dòng có dữ liệu đó — nếu thiếu dữ liệu, kết quả có thể không khớp."))
+                    + "</div>"
+                : "")
             + '<div style="display:flex;gap:6px;align-items:center;">'
             + '<input type="text" class="form-control input-sm" data-role="input" '
+            + (state.input_expression
+                ? 'placeholder="' + escapeHtml(translate("VD: 6.52")) + '" '
+                : "")
             + 'style="max-width:220px;" value="' + escapeHtml(state.input) + '">'
             + '<button type="button" class="btn btn-sm btn-primary" data-role="run">'
             + escapeHtml(translate("Thử tra")) + "</button></div>"
@@ -3291,7 +4468,7 @@
             state.error = "";
             var seq = ++state.seq;
             renderResult();
-            callPreviewRule(ruleCode, value).then(function (resp) {
+            callPreviewRule(ruleCode, value, state.context).then(function (resp) {
                 if (seq !== state.seq) return;
                 state.loading = false;
                 if (isPreviewError(resp)) {
@@ -3321,7 +4498,12 @@
         });
 
         renderResult();
-        if (!isBlank(state.input)) run(state.input);
+        var hasContext = !!(state.context && typeof state.context === "object"
+            && Object.keys(state.context).length);
+        if (!isBlank(state.input)
+                || (state.input_expression && hasContext)) {
+            run(state.input);
+        }
     }
 
 
@@ -3346,6 +4528,7 @@
         ruleStateNoticeText: ruleStateNoticeText,
         // Chặng 3 — quy tắc tự khai "tra theo cái gì"
         ruleInputVariable: ruleInputVariable,
+        ruleInputExpression: ruleInputExpression,
         ruleInputScope: ruleInputScope,
         hasDeclaredRuleInput: hasDeclaredRuleInput,
         ruleInputResolvableNames: ruleInputResolvableNames,
@@ -3356,12 +4539,19 @@
         ruleGlobalSentenceHtml: ruleGlobalSentenceHtml,
         ruleRowSentenceHtml: ruleRowSentenceHtml,
         ruleCurrentValueHtml: ruleCurrentValueHtml,
+        previewInputLabel: previewInputLabel,
+        previewExpressionNote: previewExpressionNote,
+        buildRulePreviewContext: buildRulePreviewContext,
         // Chặng 4 — điều kiện tra ngay tại chỗ chọn quy tắc
         ruleConditionsUnreadableText: ruleConditionsUnreadableText,
         ruleConditionLines: ruleConditionLines,
         ruleConditionSummary: ruleConditionSummary,
         ruleConditionPreviewHtml: ruleConditionPreviewHtml,
         ruleConditionItemCodes: ruleConditionItemCodes,
+        lookupConditionText: lookupConditionText,
+        lookupOperatorLabel: lookupOperatorLabel,
+        fieldLabel: fieldLabel,
+        fieldUnit: fieldUnit,
         cachedItemNames: cachedItemNames,
         rowVariableValue: rowVariableValue,
         rowSupportsVariable: rowSupportsVariable,
@@ -3371,7 +4561,6 @@
         buildRuleInsertOptions: buildRuleInsertOptions,
         validateRuleInput: validateRuleInput,
         isRuleInputReadable: isRuleInputReadable,
-        isGlassRow: isGlassRow,
         parseItemExpr: parseItemExpr,
         findRowBySlug: findRowBySlug,
         findEquivalentOption: findEquivalentOption,
@@ -3380,9 +4569,23 @@
         normalizeRule: normalizeRule,
         findRule: findRule,
         ruleInputLabel: ruleInputLabel,
+        ruleInputSuggestedLabel: ruleInputSuggestedLabel,
+        describeConditionExpression: describeConditionExpression,
         readableInputLabel: readableInputLabel,
         ruleOutputLabel: ruleOutputLabel,
         ruleSummary: ruleSummary,
+        // Tham chiếu tường minh: tên chuẩn total_thick_mm, nguồn biến, câu
+        // tóm tắt + tham chiếu cho AL Bom Item / AL Rule.
+        canonicalVariableName: canonicalVariableName,
+        isLegacyVariableAlias: isLegacyVariableAlias,
+        filterInputVariableEntries: filterInputVariableEntries,
+        ruleResultDisplayLabel: ruleResultDisplayLabel,
+        ruleInputOwnerText: ruleInputOwnerText,
+        ruleSummaryDetailed: ruleSummaryDetailed,
+        variableSourceText: variableSourceText,
+        legacyInputAliasNotice: legacyInputAliasNotice,
+        variableInfoText: variableInfoText,
+        ruleReferenceHtml: ruleReferenceHtml,
         // Nhãn tiếng Việt cho enum (form + danh sách dùng CHUNG một bản)
         ruleTypeOptions: ruleTypeOptions,
         ruleResultTypeOptions: ruleResultTypeOptions,
@@ -3404,6 +4607,12 @@
         fetchItemNames: fetchItemNames,
         fetchInputVariables: fetchInputVariables,
         cachedInputVariables: cachedInputVariables,
+        fetchInputFields: fetchInputFields,
+        cachedInputFields: cachedInputFields,
+        fetchRuleFieldMeta: fetchRuleFieldMeta,
+        cachedRuleFieldMeta: cachedRuleFieldMeta,
+        fetchInputVariableInfo: fetchInputVariableInfo,
+        cachedVariableInfo: cachedVariableInfo,
         fetchOptionSample: fetchOptionSample,
         fetchVariableSample: fetchVariableSample,
         callPreviewRule: callPreviewRule,
