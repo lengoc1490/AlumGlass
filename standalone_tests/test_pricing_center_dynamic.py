@@ -1468,7 +1468,7 @@ class _FakeQuotationDoc:
             self._data[key] = value
 
 
-def _setup_update_stubs(module, existing_doc, allow_write=True):
+def _setup_update_stubs(module, existing_doc, allow_write=True, item_image=""):
     frappe_mod = module.frappe
     state = {"new_doc": 0, "list_filters": None, "permissions": []}
 
@@ -1477,7 +1477,7 @@ def _setup_update_stubs(module, existing_doc, allow_write=True):
         if doctype == "Item":
             wanted = (filters or {}).get("name", ["in", []])
             names = wanted[1] if isinstance(wanted, list) and len(wanted) > 1 else []
-            rows = [{"name": "SP-MOI", "item_name": "Cửa mới", "image": "",
+            rows = [{"name": "SP-MOI", "item_name": "Cửa mới", "image": item_image,
                      "stock_uom": "Bộ", "sales_uom": ""}]
             rows = [r for r in rows if r["name"] in names]
             return [r.get(pluck) for r in rows] if pluck else rows
@@ -1679,6 +1679,220 @@ def test_update_quotation_guard_submitted_and_update_items():
     print("ok - update_quotation_from_rows chặn submit/thiếu quyền, cập nhật đúng phiếu + items")
 
 
+def test_update_quotation_syncs_image_fields_and_clear_flag():
+    """Pricing Center → Quotation nháp: đổi/xoá ảnh + các trường sửa được."""
+    module, _ = _load_module()
+
+    def _update_with(row, item_image=""):
+        draft = _FakeQuotationDoc("QTN-01", {
+            "docstatus": 0, "company": "CT1", "items": [],
+            "taxes": [{"name": "TAX-OLD"}],
+        })
+        _setup_update_stubs(module, draft, item_image=item_image)
+        result = module.update_quotation_from_rows(
+            quotation="QTN-01", customer="KH-1",
+            transaction_date="2026-12-21", valid_till="",
+            note="", vat_rate=0, rows=json.dumps([row]),
+            payment_terms="", project="", contact_person="",
+            contact_mobile="", contact_email="", customer_address="",
+            price_list="Standard Selling", currency="VND",
+            prepared_by="tester@example.com", taxes_and_charges="",
+            payment_terms_template="",
+        )
+        assert result["updated"] is True, result
+        return draft.get("items")[0]
+
+    row = _sample_quotation_row()
+    row.update({
+        "item_image": "/files/new.png",
+        "image": "/files/new.png",
+        "customer_product_code": "KH-MOI",
+        "description": "Mô tả mới",
+        "qty": 3,
+        "price_before_vat": 1500,
+        "unit_price": 1500,
+        "amount": 4500,
+    })
+    item = _update_with(row, item_image="/files/item.png")
+    assert item["image"] == "/files/new.png", item
+    assert item["customer_item_code"] == "KH-MOI", item
+    assert item["qty"] == 3 and item["rate"] == 1500, item
+    assert "Mô tả mới" in item["description"], item
+
+    # Xoá ảnh ở Pricing Center ⇒ lưu trống đúng ý, ⛔ điền lại ảnh Item mặc định.
+    cleared_row = _sample_quotation_row()
+    cleared_row.update({"item_image": "", "image": "", "image_cleared": True})
+    cleared_item = _update_with(cleared_row, item_image="/files/item.png")
+    assert cleared_item["image"] == "", cleared_item
+
+    # Dòng không gửi ảnh riêng ⇒ dùng ảnh Item hiện tại như trước.
+    fallback_row = _sample_quotation_row()
+    fallback_row.update({"item_image": "", "image": ""})
+    fallback_item = _update_with(fallback_row, item_image="/files/item.png")
+    assert fallback_item["image"] == "/files/item.png", fallback_item
+    print("ok - update lưu đúng ảnh (đổi/xoá) + mô tả/số lượng/đơn giá/Mã KH")
+
+
+def test_load_quotation_reflects_direct_edits_and_bom_version():
+    """Quotation sửa trực tiếp → Pricing Center tải lại thấy đúng giá trị mới."""
+    module, frappe_mod = _load_module()
+    result = {
+        "lines": [{"item_code": "SP-1", "qty": 1, "total_qty": 1,
+                   "unit_price": 100, "line_total": 100}],
+        "cost_template": {"GIA_BAN": 1000, "GIA_VAT": 1100},
+        "total_weight": 5.0,
+    }
+    doc = _FakeQuotationDoc("QTN-01", {
+        "docstatus": 0, "status": "Draft", "party_name": "KH-MOI",
+        "customer_name": "Khách mới", "contact_person": "CT-1",
+        "contact_display": "Anh A", "contact_mobile": "0900",
+        "contact_email": "a@b.c", "transaction_date": "2026-12-25",
+        "valid_till": "2027-01-24", "project": "PRJ-1",
+        "customer_address": "ADDR-1", "address_display": "123 Đường B",
+        "selling_price_list": "Bảng giá mới", "currency": "VND",
+        "taxes_and_charges": "", "taxes": [
+            {"charge_type": "On Net Total", "rate": 8}],
+        "terms": "<p><strong>Điều khoản thanh toán</strong><br>15 ngày</p><p>Ghi chú trực tiếp</p>",
+        "owner": "owner@example.com", "grand_total": 5000,
+        "items": [
+            {
+                "name": "QI-1", "item_code": "SP-1", "item_name": "Tên trực tiếp",
+                "customer_item_code": "KH-D", "qty": 5, "uom": "Bộ",
+                "rate": 1234, "amount": 6170,
+                "description": "<p>Mô tả trực tiếp</p><p><strong>Thông số:</strong> Rộng: 1500</p>",
+                "image": "/files/q.png", "al_bom": "BOM-1",
+                "al_bom_version": "V-1",
+                "al_bom_vars": json.dumps({"W_mm": 1500}),
+                "al_bom_result": json.dumps(result, ensure_ascii=False),
+                "al_calc_status": "Success",
+            },
+            {
+                "name": "QI-2", "item_code": "SP-2", "item_name": "Vách",
+                "qty": 1, "uom": "Bộ", "rate": 100, "amount": 100,
+                "description": "Vách",
+                "image": "", "al_bom": "BOM-2",
+                "al_bom_version": "V-1",
+                "al_bom_vars": "{}",
+                "al_bom_result": json.dumps({"lines": [], "cost_template": {"GIA_BAN": 100}}),
+                "al_calc_status": "Success",
+            },
+        ],
+    })
+
+    def _get_all(doctype, filters=None, fields=None, limit_page_length=0,
+                 pluck=None, **kw):
+        if doctype == "AL BOM":
+            return [
+                {"name": "BOM-1", "current_version": "V-2"},
+                {"name": "BOM-2", "current_version": "V-1"},
+            ]
+        if doctype == "AL BOM Version":
+            return [
+                {"name": "V-1", "version_name": "v1.0"},
+                {"name": "V-2", "version_name": "v2.0"},
+            ]
+        if doctype == "Item":
+            return [{"name": "SP-2", "image": "/files/item2.png"}]
+        return []
+
+    frappe_mod.get_doc = lambda doctype, name=None, *a, **k: (
+        doc if doctype == "Quotation" else None)
+    frappe_mod.get_all = _get_all
+    frappe_mod.has_permission = lambda *a, **k: True
+    frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=lambda fieldname: True, fields=[])
+    frappe_mod.db = types.SimpleNamespace(
+        exists=lambda *a, **k: True,
+        get_value=lambda *a, **k: None,
+        get_single_value=lambda *a, **k: None,
+    )
+    module._report_helpers = lambda: types.SimpleNamespace(
+        enrich_rows_display=lambda rows: rows)
+
+    payload = module.load_quotation_for_pricing("QTN-01")
+    rows = payload["rows"]
+    assert len(rows) == 2, rows
+    first = rows[0]
+    assert first["item_name"] == "Tên trực tiếp", first
+    assert first["customer_product_code"] == "KH-D", first
+    assert first["customer_product_code_auto"] is False, first
+    assert first["description"] == "Mô tả trực tiếp", first
+    assert first["params_text"] == "Rộng: 1500", first
+    assert first["qty"] == 5, first
+    assert first["unit_price"] == 1234 and first["amount"] == 6170, first
+    assert first["item_image"] == "/files/q.png", first
+    assert first["vars"] == {"W_mm": 1500}, first
+    # BOM đã xuất bản phiên bản mới ⇒ dùng bản hiện tại + đánh dấu cần tính lại.
+    assert first["al_bom_version"] == "V-2", first
+    assert first["al_bom_version_name"] == "v2.0", first
+    assert first["stale"] is True, first
+    # Dòng chưa có ảnh riêng ⇒ lấy ảnh Item hiện tại; phiên bản còn khớp ⇒ không stale.
+    second = rows[1]
+    assert second["item_image"] == "/files/item2.png", second
+    assert second["al_bom_version"] == "V-1", second
+    assert second["al_bom_version_name"] == "v1.0", second
+    assert second["stale"] is False, second
+
+    info = payload["quote_info"]
+    assert info["customer"] == "KH-MOI" and info["customer_name"] == "Khách mới", info
+    assert info["company"] == "", info
+    assert info["quote_date"] == "2026-12-25", info
+    assert info["valid_till"] == "2027-01-24", info
+    assert info["validity_days"] == 30, info
+    assert info["payment_terms"] == "15 ngày", info
+    assert info["note"] == "Ghi chú trực tiếp", info
+    assert info["price_list"] == "Bảng giá mới", info
+    assert info["vat_rate"] == 8, info
+    assert payload["docstatus"] == 0 and payload["editable"] is True
+    print("ok - tải lại Quotation phản ánh đúng sửa trực tiếp + ảnh Item + phiên bản BOM")
+
+
+def test_get_bom_config_doc_reads_current_data_each_call():
+    """Cấu hình BOM đọc dữ liệu hiện tại mỗi lần gọi (⛔ cache/snapshot cũ)."""
+    module, frappe_mod = _load_module()
+    bom_state = {
+        "name": "BOM-1", "bom_code": "BOM-1", "bom_name": "Cửa A",
+        "product_type": "", "profile_system": "PS-1",
+        "default_accessory_set": "", "variable_set": "",
+        "default_cost_template": "", "representative_item": "",
+        "current_version": "",
+    }
+    ps_state = {"system_code": "PS-1", "system_name": "Hệ nhôm A",
+                "system_variables": []}
+
+    def _get_doc(doctype, name=None, *a, **k):
+        if doctype == "AL BOM":
+            return _FakeQuotationDoc(name or "BOM-1", bom_state)
+        if doctype == "AL Profile System":
+            return _FakeQuotationDoc(name or "PS-1", ps_state)
+        return None
+
+    frappe_mod.get_doc = _get_doc
+    frappe_mod.get_all = lambda *a, **k: []
+    frappe_mod.has_permission = lambda *a, **k: True
+    frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=lambda fieldname: True, fields=[])
+    frappe_mod.db = types.SimpleNamespace(
+        exists=lambda *a, **k: True,
+        get_value=lambda *a, **k: None,
+        get_single_value=lambda *a, **k: None,
+    )
+    module._bucket_meta_by_code = lambda: {}
+    module._bucket_names = lambda: {}
+    module._cost_line_labels = lambda: {}
+
+    first = module.get_bom_config("BOM-1")
+    assert first["bom_name"] == "Cửa A", first
+    assert first["profile_system_name"] == "Hệ nhôm A", first
+    # BOM/hệ nhôm bị sửa sau lần đọc đầu ⇒ lần đọc lại thấy ngay giá trị mới.
+    bom_state["bom_name"] = "Cửa B"
+    ps_state["system_name"] = "Hệ nhôm B"
+    second = module.get_bom_config("BOM-1")
+    assert second["bom_name"] == "Cửa B", second
+    assert second["profile_system_name"] == "Hệ nhôm B", second
+    print("ok - get_bom_config đọc lại dữ liệu BOM/hệ nhôm hiện tại mỗi lần gọi")
+
+
 def main():
     tests = [
         test_split_description_and_params,
@@ -1710,6 +1924,9 @@ def main():
         test_list_quotations_only_draft_and_submit,
         test_load_quotation_for_pricing_flags,
         test_update_quotation_guard_submitted_and_update_items,
+        test_update_quotation_syncs_image_fields_and_clear_flag,
+        test_load_quotation_reflects_direct_edits_and_bom_version,
+        test_get_bom_config_doc_reads_current_data_each_call,
     ]
     passed = 0
     for fn in tests:

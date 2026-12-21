@@ -1457,8 +1457,61 @@ def _load_cost_template_snapshot_for(bom_code, version_name):
         return []
 
 
+def _bom_current_version_map(bom_names):
+    """Tra `AL BOM.current_version` theo lô — dữ liệu hiện tại, ⛔ cache cũ."""
+    names = sorted({str(n or "").strip() for n in (bom_names or [])} - {""})
+    if not names:
+        return {}
+    try:
+        rows = frappe.get_all(
+            "AL BOM",
+            filters={"name": ["in", names]},
+            fields=["name", "current_version"],
+            limit_page_length=len(names),
+        ) or []
+    except Exception:
+        return {}
+    out = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        if name:
+            out[name] = str(row.get("current_version") or "").strip()
+    return out
+
+
+def _item_image_map(item_codes):
+    """Tra ảnh hiện tại của Item theo lô (dòng chưa có ảnh riêng dùng ảnh Item)."""
+    codes = sorted({str(c or "").strip() for c in (item_codes or [])} - {""})
+    if not codes:
+        return {}
+    try:
+        rows = frappe.get_all(
+            "Item",
+            filters={"name": ["in", codes]},
+            fields=["name", "image"],
+            limit_page_length=len(codes),
+        ) or []
+    except Exception:
+        return {}
+    out = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        if name:
+            out[name] = str(row.get("image") or "").strip()
+    return out
+
+
 def _resolve_quotation_payload(quotation):
-    """Đọc đầy đủ 1 Quotation (thông tin đầu + các dòng AlumGlass) cho trang."""
+    """Đọc đầy đủ 1 Quotation (thông tin đầu + các dòng AlumGlass) cho trang.
+
+    Mọi giá trị đọc từ chính Quotation đang lưu (người dùng có thể đã sửa
+    trực tiếp trên form Quotation): mô tả, ảnh, số lượng, đơn giá, Mã KH,
+    thông tin đầu báo giá… ⛔ dùng snapshot cũ.
+    """
     name = str(quotation or "").strip()
     if not name:
         frappe.throw(_("Chưa chọn báo giá cần tải."))
@@ -1471,12 +1524,24 @@ def _resolve_quotation_payload(quotation):
         item for item in (doc.get("items") or [])
         if item.get("al_bom") or item.get("al_bom_result")
     ]
-    version_names = _version_names_map(
-        [item.get("al_bom_version") for item in pricing_items]
+    bom_current_versions = _bom_current_version_map(
+        [item.get("al_bom") for item in pricing_items]
     )
+    wanted_versions = [item.get("al_bom_version") for item in pricing_items]
+    wanted_versions.extend(bom_current_versions.values())
+    version_names = _version_names_map(wanted_versions)
+    missing_images = [
+        item.get("item_code") for item in pricing_items
+        if not str(item.get("image") or item.get("item_image") or "").strip()
+    ]
+    item_images = _item_image_map(missing_images)
     rows = []
     for idx, item in enumerate(pricing_items, 1):
-        row = _quotation_item_to_row(item, idx, prepared_field, version_names)
+        row = _quotation_item_to_row(
+            item, idx, prepared_field, version_names,
+            item_images=item_images,
+            bom_current_versions=bom_current_versions,
+        )
         rows.append(row)
     if not rows:
         frappe.throw(_(
@@ -1490,8 +1555,15 @@ def _resolve_quotation_payload(quotation):
     return doc, prepared_field, rows
 
 
-def _quotation_item_to_row(item, index, prepared_field="", version_names=None):
-    """Chuyển 1 Quotation Item đã lưu thành dòng của trang Pricing Center."""
+def _quotation_item_to_row(item, index, prepared_field="", version_names=None,
+                           item_images=None, bom_current_versions=None):
+    """Chuyển 1 Quotation Item đã lưu thành dòng của trang Pricing Center.
+
+    `item_images`/`bom_current_versions` (tuỳ chọn) là bản đồ tra theo lô đã
+    nạp sẵn — tránh N+1. Thiếu Quotation Item.image thì lấy ảnh Item hiện tại;
+    BOM đã xuất bản phiên bản mới thì dùng phiên bản hiện tại và đánh dấu
+    «cần tính lại» (trung tính, ⛔ tự báo cảnh báo trước khi bấm tính).
+    """
     result = _parse_json_obj(item.get("al_bom_result"))
     vars_dict = _parse_json_obj(item.get("al_bom_vars"))
     raw_desc = item.get("description") or ""
@@ -1524,6 +1596,34 @@ def _quotation_item_to_row(item, index, prepared_field="", version_names=None):
     else:
         calc_status = "error" if status_raw in ("failed", "error") else "unpriced"
         note = str(item.get("al_calc_error") or _("Dòng chưa có kết quả tính giá — bấm «Tính lại» để tính."))
+
+    image = str(item.get("image") or item.get("item_image") or "").strip()
+    if not image:
+        if item_images is not None:
+            image = str((item_images or {}).get(item_code) or "").strip()
+        elif item_code:
+            try:
+                image = str(frappe.db.get_value("Item", item_code, "image") or "").strip()
+            except Exception:
+                image = ""
+
+    al_bom = str(item.get("al_bom") or "").strip()
+    saved_version = str(item.get("al_bom_version") or "").strip()
+    current_version = ""
+    if bom_current_versions:
+        entry = bom_current_versions.get(al_bom)
+        if isinstance(entry, dict):
+            current_version = str(entry.get("current_version") or "").strip()
+        else:
+            current_version = str(entry or "").strip()
+    version_value = saved_version
+    stale = False
+    if current_version and current_version != saved_version:
+        # BOM đã xuất bản phiên bản mới (hoặc phiên bản đã chọn không còn):
+        # dùng bản hiện tại; kết quả đã lưu có thể lệch ⇒ đánh dấu cần tính lại.
+        version_value = current_version
+        if saved_version and result:
+            stale = True
     row = {
         "id": "loaded-" + str(item.get("name") or index),
         "item_code": item_code,
@@ -1544,18 +1644,18 @@ def _quotation_item_to_row(item, index, prepared_field="", version_names=None):
         "amount": amount,
         "calc_status": calc_status,
         "note": note,
-        "stale": False,
-        "al_bom": str(item.get("al_bom") or ""),
-        "al_bom_version": str(item.get("al_bom_version") or ""),
+        "stale": stale,
+        "al_bom": al_bom,
+        "al_bom_version": version_value,
         "al_bom_version_name": str(
-            (version_names or {}).get(str(item.get("al_bom_version") or ""), "") or ""
+            (version_names or {}).get(version_value, "") or ""
         ),
         "al_bom_vars": json.dumps(vars_dict, ensure_ascii=False),
         "vars": vars_dict,
         "al_bom_result": result_json,
         "result": result or None,
         "weight_kg": _as_number(totals.get("weight_kg")) or 0.0,
-        "item_image": str(item.get("image") or item.get("item_image") or ""),
+        "item_image": image,
         "brand": str(item.get("brand") or ""),
         "sizes": [],
         "glass_summary": "",
@@ -1640,6 +1740,7 @@ def _quotation_quote_info(doc, prepared_field=""):
         "docstatus": cint(doc.get("docstatus")),
         "customer": str(doc.get("party_name") or doc.get("customer") or ""),
         "customer_name": str(doc.get("customer_name") or ""),
+        "company": str(doc.get("company") or ""),
         "customer_display": str(doc.get("customer_name") or doc.get("party_name") or ""),
         "contact_person": str(doc.get("contact_person") or ""),
         "contact_display": str(doc.get("contact_display") or ""),
@@ -4185,7 +4286,16 @@ def _save_quotation_from_rows(quotation=None, customer=None, transaction_date=No
                 "Dòng {0}: sản phẩm '{1}' chưa có đơn vị tính. Nhờ quản trị khai Đơn vị tính mặc định "
                 "cho sản phẩm rồi tạo lại báo giá."
             ).format(index, item_code))
-        row_image = _safe_image_field(row.get("image") or row.get("item_image") or item_info.get("image"))
+        image_cleared = bool(
+            row.get("image_cleared") or row.get("remove_image") or row.get("clear_image")
+        )
+        if image_cleared:
+            # Người dùng bấm «Xoá ảnh» ở Pricing Center ⇒ lưu ảnh trống đúng ý,
+            # ⛔ tự điền lại ảnh Item mặc định.
+            row_image = ""
+        else:
+            raw_image = row.get("item_image") or row.get("image") or item_info.get("image")
+            row_image = _safe_image_field(raw_image)
         customer_item_code = _clean_text(
             row.get("customer_product_code") or row.get("customer_item_code") or "",
             140, _("Mã sản phẩm khách hàng dòng {0}").format(index),

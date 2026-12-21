@@ -376,6 +376,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				result: result,
 				product_code: p.product_code || p.item_code || "",
 				item_image: o.item_image !== undefined ? o.item_image : (p.item_image || ""),
+				image_cleared: !!(o.image_cleared !== undefined
+					? o.image_cleared : p.image_cleared),
 				al_bom_name: p.al_bom_name || (p.bom_meta && p.bom_meta.bom_name) || p.al_bom || "",
 				bom_code: p.bom_code || (p.bom_meta && p.bom_meta.bom_code) || p.al_bom || "",
 				customer_product_code: o.customer_product_code !== undefined
@@ -473,6 +475,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				al_bom_result: "",
 				result: null,
 				item_image: String(o.image !== undefined ? o.image : (m.item_image || cfg.item_image || "")),
+				image_cleared: false,
 				al_bom_name: m.bom_name || cfg.bom_name || "",
 				bom_code: bom_code,
 				uom: String(o.uom || m.uom || cfg.uom || ""),
@@ -517,6 +520,22 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				}
 			}
 			return "";
+		},
+
+		// Toàn bộ tên khoá kỹ thuật máy chủ khai (`variable_keys`) — dùng để
+		// giữ lại khi gộp biến theo metadata BOM hiện tại.
+		variable_key_names: function (metadata) {
+			const out = [];
+			const sources = logic._variable_role_sources(metadata);
+			sources.forEach((src) => {
+				const keys = src && src.variable_keys;
+				if (!keys || typeof keys !== "object") return;
+				Object.keys(keys).forEach((k) => {
+					const name = String(keys[k] || "").trim();
+					if (name && out.indexOf(name) < 0) out.push(name);
+				});
+			});
+			return out;
 		},
 
 		// Vai trò hiển thị của biến (Rộng/Cao/Vị trí lắp/Độ dày/Màu) chỉ đọc
@@ -936,8 +955,37 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			return out;
 		},
 
+		// Bỏ biến đã lưu không còn định nghĩa trong metadata BOM hiện tại; vẫn
+		// giữ khoá kỹ thuật máy chủ khai (`variable_keys`, vd _profile_system,
+		// map kính/màu, extra_vars) để ⛔ mất cấu hình/override người dùng.
+		prune_vars_to_metadata: function (vars, meta, config) {
+			const source = vars && typeof vars === "object" ? vars : {};
+			const m = meta || {};
+			if (!Array.isArray(m.variables)) return Object.assign({}, source);
+			const allowed = {};
+			m.variables.forEach((v) => {
+				if (v && v.var_name) allowed[String(v.var_name)] = true;
+			});
+			const cfg = config || {};
+			(Array.isArray(cfg.selection_variables) ? cfg.selection_variables : []).forEach((sv) => {
+				if (sv && sv.var_name) allowed[String(sv.var_name)] = true;
+			});
+			logic.variable_key_names({ meta: m, config: cfg }).forEach((name) => {
+				if (name) allowed[name] = true;
+			});
+			const extraKey = logic.variable_key({ meta: m, config: cfg }, "extra_vars") || "extra_vars";
+			allowed[extraKey] = true;
+			const out = {};
+			Object.keys(source).forEach((name) => {
+				// Khoá hệ thống nội bộ còn lại (nếu metadata chưa kịp khai) giữ nguyên.
+				if (allowed[name] || name.charAt(0) === "_") out[name] = source[name];
+			});
+			return out;
+		},
+
 		// Gộp mặc định biến từ cấu hình BOM (hệ nhôm + lựa chọn phụ kiện) và
-		// metadata biến — ⛔ ghi đè giá trị người dùng đã chọn.
+		// metadata biến — ⛔ ghi đè giá trị người dùng đã chọn; đồng thời bỏ
+		// biến không còn định nghĩa theo metadata BOM hiện tại.
 		vars_with_config_defaults: function (vars, meta, config) {
 			const variables = (meta && Array.isArray(meta.variables)) ? meta.variables : [];
 			const cfg = config || {};
@@ -958,7 +1006,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					.map((x) => x.trim()).filter(Boolean);
 				if (opts.length) defaults[name] = opts[0];
 			});
-			return logic.merge_variable_defaults(vars, variables, defaults);
+			const merged = logic.merge_variable_defaults(vars, variables, defaults);
+			return logic.prune_vars_to_metadata(merged, meta, config);
 		},
 
 		// Đủ giá trị đầu vào để tính tự động? (biến bắt buộc + biến nhập không có mặc định)
@@ -1819,6 +1868,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 						result: r.result || null,
 						item_image: r.item_image || "",
 						image: r.item_image || "",
+						image_cleared: !!r.image_cleared,
 						brand: r.brand || "",
 						accessory_brand: r.accessory_brand || "",
 					};
@@ -2695,6 +2745,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		row.al_bom_name = "";
 		row.al_bom_version = "";
 		row.al_bom_version_name = "";
+		row.image_cleared = false;
 	}
 
 	// Đổi Mã SP ở khối chi tiết: cập nhật thông tin Item + BOM mặc định.
@@ -2710,6 +2761,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const keptCustomerCode = keepCustomer ? String(row.customer_product_code || row.customer_item_code || "").trim() : "";
 		row.item_code = code;
 		row.product_code = code;
+		row.image_cleared = false;
 		row.customer_product_code = keptCustomerCode;
 		row.customer_product_code_auto = !keepCustomer;
 		sync_tile_input(state, row.id, "customer_product_code", logic.effective_customer_code(row));
@@ -3003,6 +3055,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			detail_controls: {},
 			detail_seq: 0,
 			// Trạng thái đóng/mở các khối/nhóm (collapsible) đang xem.
+			collapsed_blocks: {},
 			collapsed_panels: {},
 			collapsed_groups: {},
 			link_display: {},
@@ -3119,7 +3172,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				</section>
 
 				<section class="al-pc-card" data-block="products">
-					<div class="al-pc-card-head">
+					<div class="al-pc-card-head al-pc-collapsible-head" tabindex="0" data-toggle-block-head="products" aria-expanded="true" title="${esc(__("Bấm để thu gọn hoặc mở rộng khối"))}">
 						<div>
 							<h3>${esc(__("Sản phẩm trong báo giá"))} <span class="al-pc-count" data-role="product_count">0</span></h3>
 							<div class="al-pc-card-sub">${esc(__("Bấm thẻ sản phẩm để xem và sửa tham số chi tiết."))}</div>
@@ -3127,6 +3180,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 						<div class="al-pc-head-actions">
 							<button type="button" class="btn btn-xs btn-default" data-action="recalc-all">${esc(__("Tính lại tất cả"))}</button>
 							<button type="button" class="btn btn-sm btn-primary" data-action="open-catalog">${esc(__("+ Thêm sản phẩm"))}</button>
+							${collapse_button_html("data-toggle-block", "products", false)}
 						</div>
 					</div>
 					<div class="al-pc-card-body" data-body="products">
@@ -3138,6 +3192,13 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				</section>
 
 				<section class="al-pc-card" data-block="detail">
+					<div class="al-pc-card-head al-pc-collapsible-head" tabindex="0" data-toggle-block-head="detail" aria-expanded="true" title="${esc(__("Bấm để thu gọn hoặc mở rộng khối"))}">
+						<div>
+							<h3>${esc(__("Chi tiết báo giá tính toán"))}</h3>
+							<div class="al-pc-card-sub">${esc(__("Tham số, vật tư & chi phí tính toán của sản phẩm đang chọn."))}</div>
+						</div>
+						${collapse_button_html("data-toggle-block", "detail", false)}
+					</div>
 					<div data-role="detail_root"></div>
 				</section>
 
@@ -3612,30 +3673,37 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		if ($note.length) state.note = $note.val() || "";
 	}
 
-	function load_quote_defaults(state) {
+	// `opts.apply_defaults === false`: chỉ làm mới danh mục/cấu hình hiển thị
+	// (mẫu thuế, điều khoản, màu, nhãn…) từ máy chủ, ⛔ ghi đè đầu báo giá đã
+	// tải từ Quotation (kể cả ô cố ý để trống).
+	function load_quote_defaults(state, opts) {
 		if (typeof frappe === "undefined" || typeof frappe.call !== "function") return;
+		const o = opts || {};
+		const apply_defaults = o.apply_defaults !== false;
 		frappe.call({
 			method: "alumglass.api.pricing_center.get_quote_defaults",
 			callback: (r) => {
 				const d = (r && r.message) || {};
-				if (d.company) state.company = d.company;
-				if (d.price_list && !state.price_list) {
-					state.price_list = d.price_list;
-					set_control(state.controls.price_list, state.price_list);
+				if (d.company && !state.company) state.company = d.company;
+				if (apply_defaults) {
+					if (d.price_list && !state.price_list) {
+						state.price_list = d.price_list;
+						set_control(state.controls.price_list, state.price_list);
+					}
+					if (d.currency && !state.currency) {
+						state.currency = d.currency;
+						set_control(state.controls.currency, state.currency);
+					}
+					if (d.prepared_by && !state.prepared_by) {
+						state.prepared_by = d.prepared_by;
+						state.prepared_by_name = d.prepared_by_name || d.prepared_by;
+						set_control(state.controls.prepared_by, state.prepared_by);
+					}
 				}
-				if (d.currency && !state.currency) {
-					state.currency = d.currency;
-					set_control(state.controls.currency, state.currency);
-				}
-				if (d.prepared_by && !state.prepared_by) {
-					state.prepared_by = d.prepared_by;
-					state.prepared_by_name = d.prepared_by_name || d.prepared_by;
-					set_control(state.controls.prepared_by, state.prepared_by);
-				}
-				if (d.prepared_by_field) state.prepared_by_field = d.prepared_by_field;
+				if (d.prepared_by_field && !state.prepared_by_field) state.prepared_by_field = d.prepared_by_field;
 				if (Array.isArray(d.tax_templates)) {
 					state.tax_templates = d.tax_templates;
-					if (!state.taxes_and_charges && d.taxes_and_charges) {
+					if (apply_defaults && !state.taxes_and_charges && d.taxes_and_charges) {
 						state.taxes_and_charges = d.taxes_and_charges;
 						state.vat_rate = _num(d.vat_rate);
 						set_tax_template_control(state, state.taxes_and_charges);
@@ -3651,7 +3719,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				if (d.tax_templates && Array.isArray(d.tax_templates) && state.controls && state.controls.taxes_and_charges) {
 					apply_link_display(state.controls.taxes_and_charges, state.taxes_and_charges);
 				}
-				if (!state.valid_till_touched && _num(d.validity_days) > 0) {
+				if (apply_defaults && !state.valid_till_touched && _num(d.validity_days) > 0) {
 					const prevDays = _num(state.validity_days);
 					const prevAuto = prevDays > 0
 						? logic.valid_till_from(state.quote_date, prevDays) : "";
@@ -3663,12 +3731,12 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					set_control(state.controls.valid_till, state.valid_till);
 				}
 				if (d.bucket_labels && typeof d.bucket_labels === "object") {
-					state.bucket_labels = Object.assign({}, state.bucket_labels || {}, d.bucket_labels);
+					state.bucket_labels = Object.assign({}, d.bucket_labels);
 					if ((state.rows || []).length) render_detail_tabs(state);
 				}
 				if (Array.isArray(d.bucket_meta)) state.bucket_meta = d.bucket_meta;
 				if (d.cost_labels && typeof d.cost_labels === "object") {
-					state.cost_labels = Object.assign({}, state.cost_labels || {}, d.cost_labels);
+					state.cost_labels = Object.assign({}, d.cost_labels);
 					if ((state.rows || []).length) render_detail_tabs(state);
 				}
 				if (d.cost_roles && typeof d.cost_roles === "object") {
@@ -3692,7 +3760,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					state.color_options = d.color_options;
 					const names = Object.assign({}, state.color_names || {});
 					d.color_options.forEach((opt) => {
-						if (opt && opt.value && !(opt.value in names)) {
+						if (opt && opt.value) {
 							names[opt.value] = String(opt.label || "");
 						}
 					});
@@ -3715,7 +3783,28 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		render_detail(state);
 		render_summary(state);
 		render_totals_bar(state);
+		sync_block_collapse_state(state);
 		apply_read_only_state(state);
+	}
+
+	// Áp trạng thái thu gọn/mở rộng các khối chính (Khách hàng, Sản phẩm,
+	// Chi tiết tính toán, Tổng hợp) đang lưu trong state — giữ nguyên dữ liệu
+	// đang sửa dù bấm ẩn/hiện.
+	function sync_block_collapse_state(state) {
+		if (!state || !state.page || !state.page.main) return;
+		const $main = $(state.page.main);
+		const map = state.collapsed_blocks || {};
+		$main.find("[data-block]").each(function () {
+			const $card = $(this);
+			const block = $card.attr("data-block");
+			if (!block) return;
+			const collapsed = !!map[block];
+			$card.toggleClass("is-collapsed", collapsed);
+			$card.find("[data-toggle-block-head]").attr("aria-expanded", collapsed ? "false" : "true");
+			$card.find("[data-toggle-block]").each(function () {
+				sync_collapse_button($(this), collapsed);
+			});
+		});
 	}
 
 	// ══════════════════════════════════════════════════════════════════
@@ -4071,9 +4160,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				render_detail_error(state);
 				return;
 			}
-			// Version trống (nháp cũ) ⇒ gắn version hiện tại của BOM để tính/lưu đúng bản.
-			if (!current.al_bom_version && config_res && config_res.current_version) {
-				current.al_bom_version = config_res.current_version;
+			// Version trống/không còn ⇒ gắn version hiện tại của BOM để tính/lưu đúng bản.
+			if (sync_row_bom_version(current, config_res)) {
 				target_key = meta_key_for(current);
 			}
 			const names = ((meta_res && Array.isArray(meta_res.variables)) ? meta_res.variables : [])
@@ -4217,8 +4305,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			if (failed || !meta_res) { callback(null); return; }
 			let target_key = key;
 			const current_row = row_by_id(state, row.id) || row;
-			if (!current_row.al_bom_version && config_res && config_res.current_version) {
-				current_row.al_bom_version = config_res.current_version;
+			if (sync_row_bom_version(current_row, config_res)) {
 				target_key = meta_key_for(current_row);
 			}
 			const names = ((meta_res && Array.isArray(meta_res.variables)) ? meta_res.variables : [])
@@ -4603,7 +4690,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		}
 		if (!row.description) row.description = row.product_name;
 		if (!row.uom) row.uom = cfg.uom || mm.uom || "";
-		if (!row.item_image) row.item_image = cfg.item_image || mm.item_image || "";
+		if (!row.item_image && !row.image_cleared) {
+			row.item_image = cfg.item_image || mm.item_image || "";
+		}
 		if (!row.bom_code) row.bom_code = cfg.bom_code || mm.bom_code || row.al_bom || "";
 		if (!row.al_bom_name) row.al_bom_name = cfg.bom_name || mm.bom_name || "";
 		if (!row.product_type) row.product_type = cfg.product_type_name || "";
@@ -4679,11 +4768,47 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const before = JSON.stringify(row_vars(row));
 		const vars = logic.vars_with_config_defaults(row_vars(row), meta, config);
 		const after = JSON.stringify(vars);
-		if (after !== before) save_row_vars(row, vars);
-		if (after !== before || !row.params_text) {
+		const varsChanged = after !== before;
+		if (varsChanged) {
+			save_row_vars(row, vars);
+			// Biến mới thêm/bỏ so với lúc tính ⇒ kết quả đã lưu có thể lệch; đánh
+			// dấu cần tính lại ở dạng trung tính (⛔ tự báo cảnh báo khi chưa bấm tính).
+			if (!(state && state.read_only) && (row.result || row.al_bom_result || row.calc_status === "priced")) {
+				row.stale = true;
+				row.calc_attempted = false;
+			}
+		}
+		if (variables.length || varsChanged || !row.params_text) {
 			row.params_text = logic.params_text_from_vars(vars, variables, state.color_names || {}, state);
 		}
-		return after !== before;
+		return varsChanged;
+	}
+
+	// Đồng bộ phiên bản BOM hiện tại từ cấu hình máy chủ: bản nháp cũ chưa
+	// gắn phiên bản ⇒ gắn bản hiện tại; phiên bản đã chọn không còn ⇒ rơi về
+	// bản hiện tại và đánh dấu cần tính lại (trung tính). Người dùng đổi
+	// phiên bản khác còn tồn tại thì giữ đúng lựa chọn của họ.
+	function sync_row_bom_version(row, config) {
+		if (!row || !config) return false;
+		const current = String(config.current_version || "").trim();
+		if (!current) return false;
+		const existing = String(row.al_bom_version || "").trim();
+		const label = String(config.version_label || "").trim();
+		if (!existing || config.version_missing) {
+			const changed = existing !== current;
+			row.al_bom_version = current;
+			if (label) row.al_bom_version_name = label;
+			if (changed && !row.al_bom_version_name && config.version_name) {
+				row.al_bom_version_name = String(config.version_name || "");
+			}
+			if (changed && (row.result || row.al_bom_result)) {
+				row.stale = true;
+				row.calc_attempted = false;
+			}
+			return changed;
+		}
+		if (label) row.al_bom_version_name = label;
+		return false;
 	}
 
 	// Cập nhật lại ghi chú dưới từng ô kính theo cờ bấm tính của dòng hiện tại
@@ -5482,6 +5607,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		row.vars = {};
 		row.al_bom_vars = "{}";
 		row.item_image = "";
+		row.image_cleared = false;
 		row.glass_summary = "";
 		row.product_name = "";
 		row.description = "";
@@ -5504,6 +5630,14 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 
 	function reload_active_meta(state, row) {
 		if (!row) return;
+		// Đổi BOM/phiên bản ⇒ bỏ cache meta của đúng BOM đó để nạp lại cấu hình
+		// hiện tại từ máy chủ (⛔ dùng bản cũ còn trên trang).
+		if (state.meta_cache && row.al_bom) {
+			const prefix = String(row.al_bom) + "|";
+			Object.keys(state.meta_cache).forEach((key) => {
+				if (String(key).indexOf(prefix) === 0) delete state.meta_cache[key];
+			});
+		}
 		state.meta_loading_key = "";
 		render_detail(state);
 	}
@@ -6714,8 +6848,16 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		state.meta_error = "";
 		state.meta_seq = (state.meta_seq || 0) + 1;
 		state.detail_controls = {};
+		// Đổi báo giá ⇒ bỏ hẳn tên màu/Link cache của lần trước để đọc lại theo
+		// dữ liệu hiện tại của máy chủ.
+		state.color_names = {};
+		state.color_pending = {};
+		state.link_display = {};
 		state.rows = ((payload && payload.rows) || []).map(normalize_loaded_row);
 		state.active_id = state.rows.length ? state.rows[0].id : "";
+		state.bom = state.active_id ? (state.rows[0].al_bom || "") : "";
+		state.bomVersion = state.active_id ? (state.rows[0].al_bom_version || "") : "";
+		if (info.company) state.company = info.company;
 		state.customer = info.customer || "";
 		state.customer_name = info.customer_name || "";
 		state.customer_display = info.customer_display || info.customer_name || info.customer || "";
@@ -6726,10 +6868,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		state.prepared_by = info.prepared_by || "";
 		state.prepared_by_name = info.prepared_by_name || state.prepared_by;
 		if (info.prepared_by_field) state.prepared_by_field = info.prepared_by_field;
-		state.quote_date = info.quote_date || state.quote_date;
+		state.quote_date = info.quote_date || "";
 		state.valid_till = info.valid_till || "";
 		state.valid_till_touched = true;
-		if (_num(info.validity_days) > 0) state.validity_days = _num(info.validity_days);
+		state.validity_days = _num(info.validity_days) > 0 ? _num(info.validity_days) : 0;
 		state.project = info.project || "";
 		state.project_display = info.project_display || info.project || "";
 		state.customer_address = info.customer_address || "";
@@ -6799,6 +6941,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		ensure_color_names(state);
 		show_loaded_banner(state, name);
 		apply_read_only_state(state);
+		// Làm mới danh mục/cấu hình hiển thị từ máy chủ (mẫu thuế, điều khoản,
+		// màu, nhãn…) nhưng ⛔ ghi đè đầu báo giá vừa đọc từ Quotation.
+		load_quote_defaults(state, { apply_defaults: false });
 		const after_meta = (loaded) => {
 			render_all(state);
 			// Báo giá đã submit chỉ xem — ⛔ tự tính lại/sửa dữ liệu.
@@ -7118,6 +7263,13 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			opts.qty = p.qty !== undefined ? p.qty : existing.qty;
 		}
 		const next = logic.row_from_apply(p, opts);
+		if (!next.item_image) {
+			// Giữ trạng thái «đã xoá ảnh» khi áp dụng lại cùng sản phẩm; đổi BOM/
+			// sản phẩm thì bỏ cờ để nhận ảnh theo sản phẩm mới.
+			next.image_cleared = bomChanged ? false : !!existing.image_cleared;
+		} else {
+			next.image_cleared = false;
+		}
 		if (!next.description) next.description = next.product_name || "";
 		if (bomChanged) {
 			next.bom_code = (p.bom_meta && (p.bom_meta.bom_code || p.bom_meta.bom_set_code)) || p.al_bom || "";
@@ -7604,6 +7756,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				const url = file && (file.file_url || file.name || "");
 				if (!url) return;
 				row.item_image = url;
+				row.image_cleared = false;
 				touch(state);
 				render_tiles(state);
 				render_detail_header(state);
@@ -7618,6 +7771,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const row = row_by_id(state, rowId);
 		if (!row) return;
 		row.item_image = "";
+		// Cờ xoá ảnh để máy chủ lưu đúng ảnh trống, ⛔ tự điền lại ảnh Item.
+		row.image_cleared = true;
 		touch(state);
 		render_tiles(state);
 		render_detail_header(state);
@@ -7736,6 +7891,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			qty: _num(r.qty) > 0 ? _num(r.qty) : 1,
 			uom: String(r.uom || ""),
 			item_image: String(r.item_image || r.image || ""),
+			image_cleared: !!r.image_cleared,
 			calc_status: r.calc_status || (result ? "priced" : "unpriced"),
 			// Nạp lại báo giá/nháp mới ⇒ chưa bấm tính trong phiên này.
 			calc_attempted: false,
@@ -7845,6 +8001,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		state.meta_loading_key = "";
 		state.meta_error = "";
 		state.meta_seq = 0;
+		state.collapsed_blocks = {};
 		state.color_names = {};
 		state.color_pending = {};
 		state.recalc_busy = false;
@@ -8070,12 +8227,15 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const $main = $(state.page.main);
 		state.collapsed_panels = state.collapsed_panels || {};
 		state.collapsed_groups = state.collapsed_groups || {};
+		state.collapsed_blocks = state.collapsed_blocks || {};
 
 		$main.find("[data-toggle-block]").each(function () {
 			const $btn = $(this);
 			const block = $btn.attr("data-toggle-block");
 			const $card = $main.find('[data-block="' + block + '"]');
 			if (!$card.length) return;
+			if (collapse) state.collapsed_blocks[block] = true;
+			else delete state.collapsed_blocks[block];
 			$card.toggleClass("is-collapsed", collapse);
 			$card.find("[data-toggle-block-head]").attr("aria-expanded", collapse ? "false" : "true");
 			sync_collapse_button($btn, collapse);
@@ -8234,6 +8394,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			const $card = $main.find('[data-block="' + block + '"]');
 			if (!$card.length) return;
 			const collapsed = !$card.hasClass("is-collapsed");
+			state.collapsed_blocks = state.collapsed_blocks || {};
+			if (collapsed) state.collapsed_blocks[block] = true;
+			else delete state.collapsed_blocks[block];
 			$card.toggleClass("is-collapsed", collapsed);
 			$card.find("[data-toggle-block-head]").attr("aria-expanded", collapsed ? "false" : "true");
 			sync_collapse_button($card.find("[data-toggle-block]"), collapsed);

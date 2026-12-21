@@ -2045,6 +2045,158 @@ test("2026-12-21: khoá UI chỉ-xem + tách bản nháp mới có trong mã tra
 	assert(src.indexOf("if (!o.quiet) close_modal(state);") !== -1);
 });
 
+// ── Đồng bộ hai chiều Pricing Center ↔ Quotation (2026-12-21) ────────
+test("2026-12-21: ảnh sản phẩm gửi kèm cờ xoá ảnh khi cập nhật báo giá", function () {
+	const payload = logic.build_create_payload({
+		customer: "KH-1", quote_date: "2026-12-21",
+		rows: [
+			{ item_code: "SP-1", product_name: "Cửa", qty: 1, calc_status: "priced",
+				price_before_vat: 100, unit_price: 100, amount: 100,
+				item_image: "/files/new.png", al_bom: "BOM-1", al_bom_vars: "{}" },
+			{ item_code: "SP-2", product_name: "Vách", qty: 1, calc_status: "priced",
+				price_before_vat: 200, unit_price: 200, amount: 200,
+				item_image: "", image_cleared: true, al_bom: "BOM-1", al_bom_vars: "{}" },
+		],
+	});
+	assert.strictEqual(payload.rows[0].item_image, "/files/new.png");
+	assert.strictEqual(payload.rows[0].image, "/files/new.png");
+	assert.strictEqual(payload.rows[0].image_cleared, false);
+	assert.strictEqual(payload.rows[1].item_image, "");
+	assert.strictEqual(payload.rows[1].image, "");
+	assert.strictEqual(payload.rows[1].image_cleared, true);
+	// ĐÃ XOÁ ẢNH: cờ đi cùng payload ⇒ máy chủ lưu ảnh trống thay vì điền lại
+	// ảnh Item mặc định.
+	const req = logic.save_quotation_request({
+		loaded_quotation: "QTN-NHAP", read_only: false, loaded_editable: true,
+		loaded_docstatus: 0, customer: "KH-1", quote_date: "2026-12-21",
+		rows: payload.rows,
+	});
+	const sent = JSON.parse(req.args.rows);
+	assert.strictEqual(sent[1].image_cleared, true);
+	assert.strictEqual(sent[1].image, "");
+	// Đổi ảnh/xoá ảnh trong trang cập nhật cờ tương ứng.
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const clearStart = src.indexOf("function clear_row_image(");
+	const clearBody = src.slice(clearStart, src.indexOf("function add_extra_var(", clearStart));
+	assert(clearBody.indexOf("row.image_cleared = true") !== -1, "xoá ảnh phải bật cờ image_cleared");
+	const changeStart = src.indexOf("function change_row_image(");
+	const changeBody = src.slice(changeStart, clearStart);
+	assert(changeBody.indexOf("row.image_cleared = false") !== -1, "đổi ảnh phải tắt cờ image_cleared");
+	const applied = logic.row_from_apply(
+		{ item_name: "Cửa", product_code: "SP-1", al_bom: "BOM-1", qty: 1, price_before_vat: 10 },
+		{ image_cleared: true, item_image: "" }
+	);
+	assert.strictEqual(applied.image_cleared, true);
+});
+
+test("2026-12-21: gộp biến theo metadata BOM hiện tại — giữ giá trị, thêm default, bỏ biến cũ", function () {
+	const meta = {
+		variables: [
+			{ var_name: "keep_var", var_label: "Giữ", var_type: "Float", default_value: 1 },
+			{ var_name: "new_var", var_label: "Biến mới", var_type: "Float", default_value: 7 },
+			{ var_name: "glass_pick", var_label: "Kính", var_type: "Data" },
+		],
+		variable_keys: QUICK_META.variable_keys,
+	};
+	const config = {
+		selection_variables: [
+			{ var_name: "sel_new", var_type: "Select", select_options: "A\nB" },
+		],
+	};
+	const vars = logic.vars_with_config_defaults({
+		keep_var: 99,
+		removed_var: "x",
+		glass_pick: "KINH-01",
+		_brand: "XINGFA",
+		glass_master: "KINH-01",
+		extra_vars: { custom: "1" },
+	}, meta, config);
+	assert.strictEqual(vars.keep_var, 99, "giữ giá trị người dùng đã nhập");
+	assert.strictEqual(vars.new_var, 7, "bổ sung biến mới với default");
+	assert.strictEqual(vars.sel_new, "A", "biến lựa chọn mới lấy option đầu");
+	assert.strictEqual(vars.removed_var, undefined, "bỏ biến không còn định nghĩa");
+	assert.strictEqual(vars.glass_pick, "KINH-01");
+	assert.strictEqual(vars._brand, "XINGFA", "giữ khoá kỹ thuật máy chủ khai");
+	assert.strictEqual(vars.glass_master, "KINH-01", "giữ khoá kỹ thuật máy chủ khai");
+	assert.deepStrictEqual(vars.extra_vars, { custom: "1" }, "giữ extra_vars");
+	// Thiếu danh sách biến (metadata chưa nạp) ⇒ không xoá dữ liệu người dùng.
+	const untouched = logic.vars_with_config_defaults({ a: 1 }, {}, {});
+	assert.deepStrictEqual(untouched, { a: 1 });
+});
+
+test("2026-12-21: tải lại báo giá bỏ cache trang, đọc lại thiết lập máy chủ", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const loadStart = src.indexOf("function apply_loaded_quotation(");
+	const loadEnd = src.indexOf("function show_loaded_banner(", loadStart);
+	const body = src.slice(loadStart, loadEnd);
+	assert(loadStart !== -1 && body.length > 0);
+	assert(body.indexOf("state.meta_cache = {}") !== -1, "phải xoá meta_cache khi tải lại báo giá");
+	assert(body.indexOf("state.color_names = {}") !== -1, "phải bỏ tên màu cũ để nạp lại theo dữ liệu hiện tại");
+	assert(body.indexOf("state.link_display = {}") !== -1, "phải bỏ tên Link cũ");
+	assert(body.indexOf('load_quote_defaults(state, { apply_defaults: false })') !== -1,
+		"phải làm mới danh mục/cấu hình máy chủ khi tải báo giá");
+	assert(body.indexOf('state.quote_date = info.quote_date || ""') !== -1,
+		"ngày báo giá phải lấy đúng giá trị hiện tại");
+	assert(body.indexOf("state.validity_days = _num(info.validity_days) > 0 ? _num(info.validity_days) : 0") !== -1,
+		"hiệu lực phải cập nhật lại kể cả khi về 0");
+	// load_quote_defaults cho phép chỉ làm mới cấu hình, ⛔ ghi đè đầu báo giá đã tải.
+	const defStart = src.indexOf("function load_quote_defaults(");
+	const defEnd = src.indexOf("function render_all(", defStart);
+	const defBody = src.slice(defStart, defEnd);
+	assert(defBody.indexOf("const apply_defaults = o.apply_defaults !== false;") !== -1);
+	assert(defBody.indexOf("if (apply_defaults)") !== -1);
+	// Phiên bản BOM hiện tại được đối chiếu từ cấu hình máy chủ.
+	assert(src.indexOf("function sync_row_bom_version(") !== -1);
+	assert(src.indexOf("sync_row_bom_version(current, config_res)") !== -1);
+	assert(src.indexOf("sync_row_bom_version(current_row, config_res)") !== -1);
+	// Đổi BOM/phiên bản phải xoá cache meta của BOM đó rồi mới nạp lại.
+	const reloadStart = src.indexOf("function reload_active_meta(");
+	const reloadBody = src.slice(reloadStart, src.indexOf("function bucket_meta_for(", reloadStart));
+	assert(reloadBody.indexOf("delete state.meta_cache[key]") !== -1,
+		"đổi BOM/phiên bản phải xoá cache meta cũ của BOM đó");
+});
+
+test("2026-12-21: thu gọn khối Sản phẩm trong báo giá + Chi tiết báo giá tính toán", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const css = fs.readFileSync(path.join(
+		__dirname, "..", "..", "al_selling", "page", "pricing_center", "pricing_center.css"
+	), "utf8");
+	assert(src.indexOf("collapsed_blocks: {}") !== -1, "thiếu trạng thái thu gọn khối trong state");
+	assert(src.indexOf('data-toggle-block-head="products"') !== -1,
+		"khối Sản phẩm trong báo giá thiếu hàng tiêu đề thu gọn");
+	assert(src.indexOf('data-toggle-block-head="detail"') !== -1,
+		"khối Chi tiết báo giá tính toán thiếu hàng tiêu đề thu gọn");
+	assert(src.indexOf('collapse_button_html("data-toggle-block", "products", false)') !== -1,
+		"khối Sản phẩm phải dùng nút thu gọn đồng nhất");
+	assert(src.indexOf('collapse_button_html("data-toggle-block", "detail", false)') !== -1,
+		"khối Chi tiết phải dùng nút thu gọn đồng nhất");
+	assert(src.indexOf('data-block="detail"') !== -1);
+	assert(src.indexOf('data-role="detail_root"') !== -1);
+	assert(src.indexOf("function sync_block_collapse_state(state)") !== -1);
+	const syncStart = src.indexOf("function sync_block_collapse_state(");
+	const syncEnd = src.indexOf("// Đầu trang + thẻ sản phẩm", syncStart);
+	const syncBody = src.slice(syncStart, syncEnd);
+	assert(syncBody.indexOf('toggleClass("is-collapsed"') !== -1);
+	assert(syncBody.indexOf('"aria-expanded"') !== -1);
+	assert(syncBody.indexOf("sync_collapse_button") !== -1);
+	assert(src.indexOf("sync_block_collapse_state(state);") !== -1, "render_all phải áp trạng thái thu gọn");
+	const toggleStart = src.indexOf("function toggle_block_from(");
+	const toggleEnd = src.indexOf("$main.on(\"click.alpc\", \"[data-toggle-block]\"", toggleStart);
+	const toggleBody = src.slice(toggleStart, toggleEnd);
+	assert(toggleBody.indexOf("state.collapsed_blocks[block] = true") !== -1,
+		"bấm thu gọn phải lưu trạng thái vào state");
+	assert(toggleBody.indexOf("delete state.collapsed_blocks[block]") !== -1,
+		"bấm mở rộng phải xoá trạng thái thu gọn");
+	// Cùng kiểu nút thu gọn chuẩn hoá: class, cursor pointer, bấm cả hàng tiêu đề.
+	assert(src.indexOf('class="al-pc-card-head al-pc-collapsible-head" tabindex="0" data-toggle-block-head="products"') !== -1);
+	assert(src.indexOf('class="al-pc-card-head al-pc-collapsible-head" tabindex="0" data-toggle-block-head="detail"') !== -1);
+	assert(css.indexOf(".al-pc-card.is-collapsed .al-pc-card-body") !== -1);
+	assert(css.indexOf('.al-pc-card.is-collapsed [data-role="detail_root"]') !== -1);
+	assert(css.indexOf(".al-pc-collapsible-head { cursor: pointer; }") !== -1);
+	assert(src.indexOf('$main.on("click.alpc", "[data-toggle-block-head]"') !== -1,
+		"phải bấm được cả hàng tiêu đề để thu gọn/mở rộng");
+});
+
 console.log("");
 console.log("TOTAL: " + (passed + failed.length) + "  PASS: " + passed + "  FAIL: " + failed.length);
 if (failed.length) {
