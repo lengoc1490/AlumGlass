@@ -13,13 +13,11 @@ frappe.ui.form.on("AL BOM", {
             return { query: "alumglass.api.product_item_query" };
         });
 
-        // "Default Color" (dòng Items — AL Bom Item) — chỉ cho chọn AL Color
-        // Standard đã tích "Mau dai dien" (is_representative). Để trống field
-        // này = dòng luôn dùng 1 màu cố định, không tham gia nhóm "Màu sắc
-        // theo vị trí" trong dialog báo giá.
-        frm.set_query("default_color", "items", function() {
-            return { filters: { is_representative: 1 } };
-        });
+        // "Default Color" (dòng Items — AL Bom Item): KHÔNG lọc cờ "Màu đại
+        // diện" nữa (Owner 2026-12-21) — mọi màu trong AL Color Standard đều
+        // chọn được; muốn màu mới thì tạo bản ghi Chuẩn màu rồi chọn. Để
+        // trống field này = dòng luôn dùng 1 màu cố định, không tham gia
+        // nhóm "Màu sắc theo vị trí" trong dialog báo giá.
 
         // "Item Rule" (dòng Items — AL Bom Item): ô này chỉ dùng được quy tắc
         // CHỌN MÃ vật tư (`result_type = ITEM`). Lọc ngay trong ô chọn để

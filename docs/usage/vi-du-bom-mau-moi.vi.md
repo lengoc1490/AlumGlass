@@ -45,6 +45,18 @@ Ghi chú:
 - `price_base_item` của dòng nhôm là `XF-C3328` (các dòng nhôm lấy giá theo
   mã khung; dòng nẹp kính cũng dùng giá `XF-C3328` khi mã quy tắc chưa có
   giá riêng).
+- **Kính đại diện `KINH-01`…`KINH-10`** (từ 2026-12-19; cập nhật 2026-12-21):
+  chỉ là Item mã đại diện theo vị trí (`al_is_glass_representative = 1`, nhóm
+  `KINH`), **không** gắn `Item.al_glass_master`, **không** có `AL Glass
+  Master`/`Item Price` cùng mã. `AL Glass Master` chỉ chứa mã kính chuẩn
+  (`KINH-LOWE-24`, `KINH-DON-8`…); khi tính giá nhập mã kính thực tế để tra
+  `AL Glass Master` theo mã đó (rồi tra keo/nẹp/NVL liên quan).
+- **Nơi cấp** trên dòng BOM (`AL Bom Item.supplier_location`, từ 2026-12-21):
+  Select `CT` — Công trình, `NM` — Nhà máy; cho phép trống. Dữ liệu cũ viết
+  đầy đủ/khác hoa thường được patch chuẩn hoá về `CT`/`NM`.
+- **Màu đại diện mặc định** (`default_color`): form không còn lọc theo cờ
+  **Màu đại diện** — chọn được mọi `AL Color Standard` (tạo bản ghi Chuẩn màu
+  nếu mã màu chưa có).
 
 ## Bộ biến `VS-CDMQ`
 

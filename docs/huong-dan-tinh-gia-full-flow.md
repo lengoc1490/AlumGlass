@@ -282,7 +282,8 @@ Nguồn: `b2_prefetch_master_data` `:826+`, `b3_build_formulas` `:1936+`, `b4` `
 | `item_condition_formula` | Small Text | Công thức điều kiện chọn mã |
 | `qty_formula` (accessory) | Small Text | Công thức số lượng cho dòng phụ kiện |
 | `input_vars` | JSON | Biến riêng của dòng → `{slug}__{tên}` |
-| `supplier_location` `install_position` `cut_angle` `note` | Data | Chỉ để hiển thị (đi thẳng vào `lines[]`) |
+| `supplier_location` | Select `CT`/`NM` (Nơi cấp; CT — Công trình, NM — Nhà máy) | Chỉ để hiển thị / đưa vào `lines[]` |
+| `install_position` `cut_angle` `note` | Data | Chỉ để hiển thị (đi thẳng vào `lines[]`) |
 
 ⚠️ **Hành vi hiện tại:** danh sách field-nào-là-công-thức lấy từ `AL BOM.formula_fieldnames`;
 nếu Bom Set không khai, engine dùng mặc định tại `bom_orchestrator.py:208`:
@@ -709,7 +710,7 @@ version đổi theo.
 | Mục | Nguồn | Ghi chú |
 |---|---|---|
 | **Kính theo vị trí** | `_bom_meta.glass_groups` | Mỗi vị trí 1 Link → `AL Glass Master`; `rep` = mã đại diện |
-| **Màu sắc** | `_bom_meta.color_groups` | Nhóm theo `category_label` (Nhôm/Kính/Phụ kiện…); mỗi vị trí 1 Link → `AL Color Standard`, lọc `is_representative = 1` |
+| **Màu sắc** | `_bom_meta.color_groups` | Nhóm theo `category_label` (Nhôm/Kính/Phụ kiện…); mỗi vị trí 1 Link → `AL Color Standard`, **không còn lọc** `is_representative = 1` (Owner 2026-12-21) |
 | **Biến đầu vào** | `vars` lọc `!is_system` | ⛔ Ẩn `glass_master` nếu có `glass_groups`; ⛔ Ẩn `aluminum_color` nếu có `color_groups`; ⛔ Ẩn `accessory_set`/`_accessory_set` (đã có field riêng) `:931–943` |
 | **Biến hệ thống (tự động)** | `vars` lọc `is_system` | Kèm nút `"↺ Khôi phục mặc định biến hệ thống"` `:1085` |
 

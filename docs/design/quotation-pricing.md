@@ -149,6 +149,22 @@ Không cần tạo AL Glass Master placeholder; `AL Bom Item.validate` không c�
 buộc `default_glass_master` cho category `requires_glass_master` (field đúng
 nghĩa "mặc định", tuỳ chọn — V6 P11).
 
+**Cập nhật 2026-12-21 — kính đại diện KINH-xx khác kính thực tế:** `Item`
+`KINH-01`…`KINH-10` chỉ là mã đại diện trên AL Bom Item (không gắn
+`Item.al_glass_master`); `AL Glass Master` chỉ có mã chuẩn. Với dòng tích
+«Kính đại diện», `glass_group_rep()` trả `rep = item_code` của dòng (mỗi mã đại
+diện một selector; nhiều mã ⇒ nhiều ô), `glass_default_code()` luôn rỗng.
+Lựa chọn lưu `glass_master_map[rep]` (đọc dự phòng khoá cũ `__slug__<slug>`),
+phải trỏ AL Glass Master chuẩn; engine/API tra AL Glass Master theo mã người
+dùng nhập, dùng thông số Glass Master cho `glass_data` (rule keo/nẹp) và tra
+Item Price theo `AL Glass Master.item_code` + dimension pricing (dùng category
+của dòng BOM kính). Chưa chọn/mã sai ⇒ `glass_needs_selection`/
+`glass_selection_invalid` + câu trạng thái rõ, ⛔ lấy KINH-xx làm kính mặc định.
+Mã đại diện mẫu dùng dấu gạch nối `KINH-01`…`KINH-10` (2026-12-21); bản cũ
+`KINH_01`…`KINH_10` (gạch dưới) được patch đổi tên, giữ tham chiếu dòng BOM.
+API `glass_master_query` là query chung cho ô chọn kính thực tế của Pricing
+Center và dialog Quotation.
+
 **`get_result_display` trả thêm per line vật tư** (V6 P8):
 `weight_per_unit` (kg/m, chỉ vật tư `has_weight` NHÔM/THÉP/INOX), `has_weight`
 (bool), `unit`/`output_unit` (từ `calc_pattern`), `trace` (string trace 2 tầng,

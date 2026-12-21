@@ -167,12 +167,15 @@ def test_row_materials_xlsx_rows_dimensions_and_kl():
     assert glass["kind"] if "kind" in glass else True
     assert glass["width"] == 1200 and glass["height"] == 2200, glass
     assert glass["total_sl"] == 4, glass
+    assert glass["total_length"] is None, "kính/tấm 2D không có Tổng Dài m²"
     assert abs(glass["kl"] - 1200 * 2200 / 1_000_000 * 4) < 1e-9, glass
     assert glass["amount"] == 800, glass
     assert alu["width"] is None and alu["length"] == 6000, alu
     assert alu["total_sl"] == 4, alu
+    assert alu["total_length"] == 6000 * 4, alu
     assert abs(alu["kl"] - 6000 * 4 / 1000 * 1.2) < 1e-9, alu
-    assert acc["length"] is None and acc["width"] is None and acc["kl"] is None, acc
+    assert acc["length"] is None and acc["width"] is None and acc["total_length"] is None, acc
+    assert acc["kl"] == 8, "phụ kiện: KL = Tổng SL"
     assert acc["total_sl"] == 8, acc
 
 
@@ -682,6 +685,13 @@ def test_xlsx_quote_sheets_new_columns_order_and_fallback():
         if doctype == "AL Color Standard":
             rows = [{"name": "WHITE", "color_name": "Trắng sứ"}]
             return [r for r in rows if r["name"] in names]
+        if doctype == "AL Cost Template Item":
+            return [
+                {"line_code": "TONG_VL", "line_label": "Tổng vật liệu",
+                 "cost_bucket": "TONG_VL", "is_subtotal": 1},
+                {"line_code": "GIA_BAN", "line_label": "Giá bán chưa VAT",
+                 "cost_bucket": "GIA_BAN", "is_pre_vat_price": 1},
+            ]
         return []
 
     frappe_mod.get_all = _get_all
@@ -851,26 +861,28 @@ def test_xlsx_quote_sheets_new_columns_order_and_fallback():
     assert abs(nhom_row.cells[12].value - 11.52) < 1e-6, "KL không kèm đơn vị"
     assert nhom_row.cells[13].value == "m", "ĐVT sau KL"
     assert nhom_row.cells[14].value == "Trắng sứ"
-    assert nhom_row.cells[15].value == "Công ty" and nhom_row.cells[16].value == "Cánh mở"
+    assert nhom_row.cells[15].value == "CT" and nhom_row.cells[16].value == "Cánh mở"
     assert nhom_row.cells[17].value == "45°"
     kinh_row = next(r for r in sheet2.rows[1:] if r.cells[3].value == "KINH-01")
     assert kinh_row.cells[5].value == 1200 and kinh_row.cells[6].value == 1800
     assert kinh_row.cells[7].value == "—", "kính không điền Dày dù có total_thick_mm"
-    assert abs(kinh_row.cells[10].value - 4.32) < 1e-6, "tấm 2D: Tổng Dài = Rộng x Cao x Tổng SL"
-    assert abs(kinh_row.cells[12].value - 4.32) < 1e-6
+    assert kinh_row.cells[10].value == "—", "kính/tấm 2D không có Tổng Dài"
+    assert abs(kinh_row.cells[12].value - 4.32) < 1e-6, "KL kính = Rộng x Cao x Tổng SL / 1.000.000"
     assert kinh_row.cells[13].value == "m²"
     assert kinh_row.cells[14].value == "Chưa có tên màu", "không phơi mã màu GREEN"
-    assert kinh_row.cells[15].value == "Nhà máy", "NM ⇒ Nhà máy"
+    assert kinh_row.cells[15].value == "NM", "Nơi cấp giữ viết tắt NM"
     # Ghi chú đơn vị dưới bảng.
     sheet2_text = " ".join(str(c.value) for r in sheet2.rows for c in r.cells)
-    assert "Tổng Dài của nhôm tính bằng mm" in sheet2_text
-    assert "kính/tấm 2D tính bằng m²" in sheet2_text
+    assert "Tổng Dài chỉ tính cho vật tư dạng dài" in sheet2_text
+    assert "kính và tấm 2D" in sheet2_text
     assert "«—» = không có số liệu" in sheet2_text
     for r in sheet2.rows[1:]:
         values = [str(c.value) for c in r.cells]
         assert "VL_NHOM" not in values and "VL_KINH" not in values
         assert "GREEN" not in values and "WHITE" not in values
-        assert "CT" not in values and "NM" not in values, "⛔ phơi mã trần CT/NM"
+        # CT/NM là nhãn viết tắt đúng của Nơi cấp (Owner 2026-12-21) — vẫn phải
+        # là nhãn người dùng thấy, không phải mã kỹ thuật khác.
+        assert "VL_NHOM" not in values and "VL_KINH" not in values
 
     # Sheet 3 ở trên Sheet 4: Chi tiết theo nhóm chi phí trước Cấu trúc chi phí.
     assert sheet3.title == "Chi tiết theo nhóm chi phí", sheet3.title
@@ -903,16 +915,27 @@ def test_glass_representative_helpers():
     assert resolver.is_representative_glass({"is_representative_glass": 1}) is True
     assert resolver.is_representative_glass({"is_representative_glass": "1"}) is True
     assert resolver.is_representative_glass({"is_representative_glass": 0}) is False
+    # 2026-12-21: mã đại diện KINH-xx KHÔNG phải kính mặc định; rep = chính mã
+    # đại diện trên AL Bom Item, mỗi mã đại diện một trường chọn kính thực tế.
     assert resolver.glass_default_code(
-        {"is_representative_glass": 1, "item_code": "KINH_02"}) == "KINH_02"
+        {"is_representative_glass": 1, "item_code": "KINH-02"}) == ""
     assert resolver.glass_default_code(
         {"is_representative_glass": 0, "item_code": "KINH-LOWE-24"}) == ""
     rep, real = resolver.glass_group_rep(
-        {"is_representative_glass": 1, "item_code": "KINH_01", "slug": "kinh_tren"})
-    assert (rep, real) == ("__slug__kinh_tren", False), (rep, real)
+        {"is_representative_glass": 1, "item_code": "KINH-01", "slug": "kinh_tren"})
+    assert (rep, real) == ("KINH-01", False), (rep, real)
     rep2, real2 = resolver.glass_group_rep(
         {"default_glass_master": "GM-01", "slug": "kinh_tren"})
     assert (rep2, real2) == ("GM-01", True), (rep2, real2)
+    rep3, real3 = resolver.glass_group_rep(
+        {"is_representative_glass": 0, "item_code": "KINH-01", "slug": "kinh_tren"})
+    assert (rep3, real3) == ("__slug__kinh_tren", False), (rep3, real3)
+    assert resolver.saved_glass_selection(
+        {"is_representative_glass": 1, "item_code": "KINH-01", "slug": "kinh_tren"},
+        {"KINH-01": "KINH-DON-8"}) == "KINH-DON-8"
+    assert resolver.saved_glass_selection(
+        {"is_representative_glass": 1, "item_code": "KINH-01", "slug": "kinh_tren"},
+        {"__slug__kinh_tren": "KINH-LOWE-24"}) == "KINH-LOWE-24"
 
 
 def test_effective_customer_code_and_row_fallback():
@@ -945,7 +968,7 @@ def test_row_materials_display_columns_aluminum_and_glass():
             "unit_price": 50, "line_total": 100, "color": "", "cut_angle": "45°",
         },
         {
-            "item_code": "KINH_02", "item_name": "Kính đại diện 02", "cost_bucket": "VL_KINH",
+            "item_code": "KINH-02", "item_name": "Kính đại diện 02", "cost_bucket": "VL_KINH",
             "width": 1200, "height": 2200, "total_thick_mm": 10, "qty": 2,
             "unit": "m²", "unit_price": 100, "line_total": 200,
         },
@@ -963,7 +986,8 @@ def test_row_materials_display_columns_aluminum_and_glass():
     assert alu["color"] == "WHITE" and alu["cut_angle"] == "45°", alu
     assert glass["kind"] == "area" and glass["display_width"] == 1200, glass
     assert glass["display_height"] == 2200 and glass["display_thickness"] is None, glass
-    assert abs(glass["total_length"] - 1.2 * 2.2 * 6) < 1e-9, glass
+    assert glass["total_length"] is None, "kính/tấm 2D không có Tổng Dài"
+    assert abs(glass["kl"] - 1200 * 2200 * 6 / 1_000_000) < 1e-9, glass
 
 
 def test_accessory_set_query_and_link_display_names():
@@ -1043,6 +1067,363 @@ def test_get_product_item_info_syncs_item_and_bom():
     assert info["accessory_brand"] == "DRAHO", info
 
 
+def test_dynamic_metadata_from_doctypes_and_translations():
+    """Metadata trang Pricing Center dựng từ DocType/setting + bảng dịch, ⛔ bảng cứng."""
+    module, frappe_mod = _load_module()
+
+    meta_fields = {
+        "AL Accessory Item": [
+            types.SimpleNamespace(fieldname="supplier_location", fieldtype="Select",
+                                  options="\nCT\nNM"),
+        ],
+        "AL Bom Item": [
+            types.SimpleNamespace(fieldname="item_selection_mode", fieldtype="Select",
+                                  options="Fixed\nRule"),
+            types.SimpleNamespace(fieldname="cost_bucket", fieldtype="Link",
+                                  options="AL Cost Bucket"),
+            types.SimpleNamespace(fieldname="category", fieldtype="Link",
+                                  options="AL Material Category"),
+            types.SimpleNamespace(fieldname="supplier_location", fieldtype="Select",
+                                  options="\nCT\nNM",
+                                  description="CT = Công trình, NM = Nhà máy"),
+        ],
+        "AL BOM": [
+            types.SimpleNamespace(fieldname="profile_system", fieldtype="Link",
+                                  options="AL Profile System"),
+            types.SimpleNamespace(fieldname="default_accessory_set", fieldtype="Link",
+                                  options="AL Accessory Set"),
+            types.SimpleNamespace(fieldname="default_cost_template", fieldtype="Link",
+                                  options="AL Cost Template"),
+            types.SimpleNamespace(fieldname="brand", fieldtype="Link", options="Brand"),
+        ],
+    }
+
+    def _get_meta(doctype):
+        fields = meta_fields.get(doctype, [])
+        return types.SimpleNamespace(
+            has_field=lambda f: any(getattr(x, "fieldname", None) == f for x in fields),
+            fields=fields,
+        )
+
+    def _get_all(doctype, filters=None, fields=None, **kw):
+        if doctype == "AL Cost Bucket":
+            return [
+                {"name": "VL_NHOM", "bucket_code": "VL_NHOM", "bucket_name": "Vật liệu nhôm",
+                 "bucket_role": "LEAF", "parent_bucket": "TONG_VL", "report_group": "",
+                 "source_type": "aggregate_from_items", "sort_order": 1},
+                {"name": "VL_KINH", "bucket_code": "VL_KINH", "bucket_name": "Vật liệu kính",
+                 "bucket_role": "LEAF", "parent_bucket": "TONG_VL", "report_group": "",
+                 "source_type": "aggregate_from_items", "sort_order": 2},
+                {"name": "TONG_VL", "bucket_code": "TONG_VL", "bucket_name": "Tổng vật liệu",
+                 "bucket_role": "AGGREGATE", "parent_bucket": "", "report_group": "",
+                 "source_type": "formula", "sort_order": 3},
+                {"name": "TONG_NC", "bucket_code": "TONG_NC", "bucket_name": "Tổng nhân công",
+                 "bucket_role": "AGGREGATE", "parent_bucket": "", "report_group": "",
+                 "source_type": "formula", "sort_order": 4},
+            ]
+        if doctype == "AL Material Category":
+            return [
+                {"name": "NHOM", "category_name": "Nhôm", "default_cost_bucket": "VL_NHOM",
+                 "requires_glass_master": 0, "has_weight": 1},
+                {"name": "KINH", "category_name": "Kính", "default_cost_bucket": "VL_KINH",
+                 "requires_glass_master": 1, "has_weight": 0},
+            ]
+        if doctype == "AL Cost Template Item":
+            return [
+                {"line_code": "TONG_VL", "line_label": "Tổng vật liệu",
+                 "cost_bucket": "TONG_VL", "is_subtotal": 1},
+                {"line_code": "GIA_BAN", "line_label": "Giá bán chưa VAT",
+                 "cost_bucket": "GIA_BAN", "is_pre_vat_price": 1},
+                {"line_code": "PROFIT", "line_label": "Lợi nhuận",
+                 "cost_bucket": "", "is_subtotal": 0},
+            ]
+        if doctype == "AL Variable Library":
+            return [
+                {"name": "glass_master", "var_name": "glass_master",
+                 "link_doctype": "AL Glass Master", "is_system": 0, "is_input": 1,
+                 "group_label": "Cấu hình"},
+                {"name": "total_thick_mm", "var_name": "total_thick_mm",
+                 "link_doctype": "", "is_system": 0, "is_input": 0,
+                 "group_label": "Row Literals"},
+                {"name": "aluminum_origin", "var_name": "aluminum_origin",
+                 "link_doctype": "", "is_system": 0, "is_input": 1,
+                 "group_label": "Xuất xứ"},
+            ]
+        if doctype in ("AL Variable Set Item",):
+            return [
+                {"select_options": "IMPORT\nDOMESTIC"},
+                {"select_options": "POWDER_COATED\nANODIZED\nWOOD_GRAIN"},
+            ]
+        return []
+
+    frappe_mod.get_meta = _get_meta
+    frappe_mod.get_all = _get_all
+
+    labels = module.enum_label_catalog()
+    assert labels.get("IMPORT") == "Nhập khẩu", labels
+    assert labels.get("DOMESTIC") == "Trong nước", labels
+    assert labels.get("POWDER_COATED") == "Sơn tĩnh điện", labels
+    assert labels.get("ANODIZED") == "Anodized", labels
+    assert labels.get("WOOD_GRAIN") == "Vân gỗ", labels
+    assert labels.get("FIXED") == "Mã cố định", labels
+    assert labels.get("RULE") == "Theo quy tắc", labels
+    # Nơi cấp hiển thị viết tắt CT/NM — ⛔ dịch sang Công ty/Nhà máy.
+    assert labels.get("CT") in (None, "CT") and labels.get("NM") in (None, "NM"), labels
+
+    locations = module.supplier_location_options()
+    assert locations == [
+        {"value": "CT", "label": "CT",
+         "description": "CT = Công trình, NM = Nhà máy"},
+        {"value": "NM", "label": "NM",
+         "description": "CT = Công trình, NM = Nhà máy"},
+    ], locations
+    # Hiển thị đúng viết tắt CT/NM; giá trị ngoài danh mục giữ nguyên, ⛔ đoán nhãn.
+    assert module._supplier_location_label("CT") == "CT"
+    assert module._supplier_location_label("NM") == "NM"
+    assert module._supplier_location_label("Kho A") == "Kho A"
+    assert module._supplier_location_label("KHO-LA") == "KHO-LA"
+
+    buckets = {b["code"]: b for b in module._bucket_meta()}
+    assert buckets["VL_NHOM"]["is_aluminum"] is True, buckets["VL_NHOM"]
+    assert buckets["VL_NHOM"]["summary_role"] == "material", buckets["VL_NHOM"]
+    assert buckets["VL_KINH"]["is_glass"] is True, buckets["VL_KINH"]
+    assert buckets["TONG_VL"]["summary_role"] == "material", buckets["TONG_VL"]
+    assert buckets["TONG_NC"]["summary_role"] == "labor", buckets["TONG_NC"]
+
+    roles = module._cost_summary_roles()
+    assert roles.get("TONG_VL") == "material", roles
+    assert roles.get("GIA_BAN") == "sell_pre_vat", roles
+    assert roles.get("PROFIT") == "profit", roles
+
+    hidden = module.technical_param_keys()
+    assert "glass_master" in hidden and "total_thick_mm" in hidden, hidden
+    assert "aluminum_origin" not in hidden, hidden
+
+    flags = module.variable_ui_flags(
+        "glass_master", link_doctype="AL Glass Master", is_system=0, is_input=1,
+        config_links={"AL Glass Master"},
+    )
+    assert flags["is_hidden"] == 1 and flags["is_internal_link"] == 1, flags
+    flags_color = module.variable_ui_flags(
+        "aluminum_color", link_doctype="AL Color Standard", is_system=0, is_input=1,
+        config_links={"AL Color Standard"},
+    )
+    assert flags_color["is_color_link"] == 1 and flags_color["is_hidden"] == 1, flags_color
+
+    text = module._sanitize_params_text(
+        "Rộng: 1200 · aluminum_surface: POWDER_COATED · glass_master_map: x",
+        variables=[{"var_name": "aluminum_surface", "var_label": "Bề mặt hoàn thiện",
+                    "var_type": "Select"}],
+    )
+    assert "Thông số chưa đặt tên: Sơn tĩnh điện" in text, text
+    assert "POWDER_COATED" not in text and "glass_master_map" not in text, text
+    assert "aluminum_surface" not in text, text
+
+
+def test_variable_roles_metadata_only():
+    """Vai trò biến (Rộng/Cao/Vị trí lắp/Độ dày/Màu) suy ở máy chủ từ metadata."""
+    module, _ = _load_module()
+    variables = [
+        {"var_name": "W_mm", "var_label": "Chiều rộng (mm)", "var_type": "Float"},
+        {"var_name": "H_mm", "var_label": "Chiều cao (mm)", "var_type": "Float"},
+        {"var_name": "TransomHeight_mm", "var_label": "Cao ô kính cố định (mm)",
+         "var_type": "Float"},
+        {"var_name": "SideLiteWidth", "var_label": "Rộng vách kính (mm)",
+         "var_type": "Float"},
+        {"var_name": "installation_height_m", "var_label": "Chiều cao lắp đặt (m)",
+         "var_type": "Float"},
+        {"var_name": "install_position", "var_label": "Vị trí lắp đặt",
+         "var_type": "Data"},
+        {"var_name": "aluminum_color", "var_label": "Màu nhôm", "var_type": "Link",
+         "link_doctype": "AL Color Standard"},
+        {"var_name": "aluminum_thickness", "var_label": "Độ dày nhôm (micron)",
+         "var_type": "Float"},
+        {"var_name": "n_panel", "var_label": "Số cánh", "var_type": "Int"},
+    ]
+    roles = module.enrich_variables_with_roles(variables)
+    assert roles["width"]["var_name"] == "W_mm", roles["width"]
+    assert roles["width"]["unit"] == "mm", roles["width"]
+    assert roles["height"]["var_name"] == "H_mm", roles["height"]
+    assert roles["height"]["unit"] == "mm", roles["height"]
+    assert roles["install_height"]["var_name"] == "installation_height_m", roles
+    assert roles["install_height"]["unit"] == "m", roles["install_height"]
+    assert roles["install_condition"]["var_name"] == "install_position", roles
+    assert roles["color"]["var_name"] == "aluminum_color", roles
+    assert roles["color_vars"] == ["aluminum_color"], roles
+    assert roles["thickness"]["var_name"] == "aluminum_thickness", roles
+    assert roles["thickness"]["unit"] == "micron", roles
+    assert roles["size_vars"] == ["W_mm", "H_mm"], roles["size_vars"]
+    by_name = {v["var_name"]: v for v in variables}
+    assert by_name["W_mm"]["ui_role"] == "width" and by_name["W_mm"]["ui_unit"] == "mm"
+    assert by_name["installation_height_m"]["ui_role"] == "install_height"
+    assert by_name["n_panel"]["ui_role"] == ""
+    # Kích thước phụ (vách kính/ô kính) ⛔ nhận làm Rộng/Cao chính khi thiếu W/H.
+    only_secondary = [
+        {"var_name": "SideLiteWidth", "var_label": "Rộng vách kính (mm)",
+         "var_type": "Float"},
+        {"var_name": "TransomHeight_mm", "var_label": "Cao ô kính cố định (mm)",
+         "var_type": "Float"},
+    ]
+    bare = module.enrich_variables_with_roles(only_secondary)
+    assert bare["width"]["var_name"] == "" and bare["height"]["var_name"] == "", bare
+    # Thiếu metadata/không khớp ⇒ rỗng trung tính (client ⛔ đoán theo tên).
+    assert module.variable_ui_role("abc", "Mô tả chung", "Data") == ""
+    flags = module.variable_ui_flags(
+        "W_mm", link_doctype="", is_system=0, is_input=1,
+        group_label="Kích thước", var_label="Chiều rộng (mm)", var_type="Float",
+    )
+    assert flags["ui_role"] == "width" and flags["ui_unit"] == "mm", flags
+    assert "glass_map" in module.VARIABLE_KEYS and "color_map" in module.VARIABLE_KEYS
+
+
+def test_get_variable_groups_tra_ve_vai_tro_metadata():
+    """get_variable_groups trả kèm ui_role/ui_label/ui_unit cho client đọc."""
+    module, frappe_mod = _load_module()
+    rows = [{
+        "name": "W_mm", "var_name": "W_mm", "var_label": "Chiều rộng (mm)",
+        "var_type": "Float", "group_label": "Kích thước", "usage": "Người dùng nhập",
+        "is_input": 1, "is_system": 0, "link_doctype": "",
+    }]
+    frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=lambda fieldname: True, fields=[],
+    )
+    frappe_mod.get_all = lambda *a, **k: rows if (a and a[0] == "AL Variable Library") else []
+    out = module.get_variable_groups(json.dumps(["W_mm"]))
+    entry = out.get("W_mm") or {}
+    assert entry.get("ui_role") == "width", entry
+    assert entry.get("ui_unit") == "mm", entry
+    assert entry.get("ui_label") == "Chiều rộng (mm)", entry
+    assert entry.get("zone") == "size", entry
+
+
+def test_glass_master_query_and_color_options_dynamic():
+    """Tra danh mục kính thực tế AL Glass Master + toàn bộ màu (⛔ lọc đại diện)."""
+    module, frappe_mod = _load_module()
+    calls = []
+
+    def _get_all(doctype, filters=None, fields=None, order_by=None,
+                 limit_page_length=0, pluck=None, **kw):
+        calls.append((doctype, filters, fields, limit_page_length))
+        if doctype == "AL Glass Master":
+            return [
+                {"name": "KINH-LOWE-24", "glass_code": "KINH-LOWE-24",
+                 "glass_name": "Kính hộp 24mm"},
+                {"name": "KINH-DON-8", "glass_code": "KINH-DON-8",
+                 "glass_name": "Kính đơn 8mm"},
+            ]
+        if doctype == "AL Color Standard":
+            return [
+                {"name": "WHITE", "color_name": "Trắng sứ"},
+                {"name": "CUS", "color_name": "Màu tự do"},
+            ]
+        return []
+
+    frappe_mod.get_all = _get_all
+    frappe_mod.has_permission = lambda *a, **k: True
+    frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=lambda fieldname: True, fields=[],
+    )
+    rows = module.glass_master_query(
+        "AL Glass Master", "low", "name", 0, 20, {}, False)
+    assert rows == [("KINH-LOWE-24", "Kính hộp 24mm")], rows
+    as_dict = module.glass_master_query(
+        "AL Glass Master", "don", "name", 0, 20, {}, True)
+    assert as_dict == [{"name": "KINH-DON-8", "label": "Kính đơn 8mm"}], as_dict
+    colors = module._color_options()
+    assert {c["value"] for c in colors} == {"WHITE", "CUS"}, colors
+    color_calls = [c for c in calls if c[0] == "AL Color Standard"]
+    assert color_calls, calls
+    for _doctype, filters, _fields, _limit in color_calls:
+        assert not filters or "is_representative" not in filters, filters
+
+
+def test_description_templates_samples_server():
+    """Bộ sinh diễn giải dùng chung (pricing_reports) khớp 2 mẫu thực tế."""
+    module, frappe_mod = _load_module()
+    saved_mods = {name: sys.modules.get(name) for name in ("frappe", "frappe.utils")}
+    stub = types.ModuleType("frappe")
+    stub._ = lambda text: text
+    stub.whitelist = lambda *a, **k: (a[0] if a and callable(a[0]) else (lambda fn: fn))
+    stub.throw = lambda message, *a, **k: (_ for _ in ()).throw(Exception(message))
+    stub.ValidationError = Exception
+    stub.PermissionError = Exception
+    stub.DoesNotExistError = Exception
+    stub.get_all = lambda *a, **k: []
+    stub.has_permission = lambda *a, **k: True
+    stub.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=lambda fieldname: True, fields=[])
+    stub.db = types.SimpleNamespace(get_value=lambda *a, **k: None)
+    stub_utils = types.ModuleType("frappe.utils")
+    stub_utils.flt = lambda value=0, precision=None: float(value or 0)
+    stub_utils.getdate = lambda value: value
+    stub_utils.get_url = lambda path="": path
+    sys.modules["frappe"] = stub
+    sys.modules["frappe.utils"] = stub_utils
+    try:
+        module._REPORT_HELPERS_CACHE = None
+        helpers = module._report_helpers()
+    finally:
+        module._REPORT_HELPERS_CACHE = None
+        for name, previous in saved_mods.items():
+            if previous is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = previous
+    assert helpers is not None
+    opts_a = {
+        "enum_labels": {"IMPORT": "Nhập khẩu"},
+        "glass_names": {"KINH-CLD-17.52": "Kính CLD 17.52mm trắng trong"},
+    }
+    row_a = {
+        "item_name": "VÁCH KÍNH CỐ ĐỊNH CÓ CHIA ĐỐ",
+        "description": "VÁCH KÍNH CỐ ĐỊNH CÓ CHIA ĐỐ",
+        "brand": "XINGFA",
+        "aluminum_origin": "IMPORT",
+        "glass_summary": "KINH-CLD-17.52",
+        "accessory_set": "Draho đồng bộ",
+    }
+    text_a = helpers.compose_row_description(row_a, 0, opts_a)
+    assert text_a.split("\n") == [
+        "VÁCH KÍNH CỐ ĐỊNH CÓ CHIA ĐỐ",
+        "- Nhôm: Nhôm Xingfa nhập khẩu",
+        "- Kính: Kính CLD 17.52mm trắng trong",
+        "- Phụ kiện: Draho đồng bộ",
+    ], text_a
+
+    glass_b = ("Kính hộp 24,76mm (3mm trắng + 0.38mm PVB màu đen + "
+               "3mm trắng + 12mm spacer + 3mm trắng + 0.38mm PVB màu đen + 3mm)")
+    opts_b = {
+        "enum_labels": {"POWDER_COATED": "Sơn tĩnh điện"},
+        "color_names": {"WHITE": "Trắng"},
+        "glass_names": {"KINH-HOP-24.76": glass_b},
+    }
+    row_b = {
+        "item_name": "Cửa đi mở quay 1 cánh, khóa đa điểm",
+        "description": "Cửa đi mở quay 1 cánh, khóa đa điểm",
+        "profile_system": "Technal",
+        "aluminum_surface": "POWDER_COATED",
+        "accessory_brand": "TECHNAL",
+        "glass_summary": "KINH-HOP-24.76",
+        "result": {"lines": [
+            {"cost_bucket": "VL_NHOM", "color": "WHITE"},
+            {"cost_bucket": "VL_PK", "color": "WHITE"},
+        ]},
+    }
+    text_b = helpers.compose_row_description(row_b, 0, opts_b)
+    assert text_b.split("\n") == [
+        "Cửa đi mở quay 1 cánh, khóa đa điểm",
+        "- Hệ profile: Technal",
+        "- Nhôm màu: Sơn tĩnh điện màu trắng",
+        "- PKKK: Technal",
+        "- Màu PK: Trắng",
+        "- Kính: " + glass_b,
+    ], text_b
+    # Thiếu dữ liệu ⇒ không bịa nhãn rỗng.
+    bare = helpers.compose_row_description(
+        {"item_name": "Cửa đơn", "description": "Cửa đơn"}, 0, {})
+    assert bare == "Cửa đơn", bare
+
+
 def main():
     tests = [
         test_split_description_and_params,
@@ -1066,6 +1447,11 @@ def main():
         test_row_materials_display_columns_aluminum_and_glass,
         test_accessory_set_query_and_link_display_names,
         test_get_product_item_info_syncs_item_and_bom,
+        test_dynamic_metadata_from_doctypes_and_translations,
+        test_variable_roles_metadata_only,
+        test_get_variable_groups_tra_ve_vai_tro_metadata,
+        test_glass_master_query_and_color_options_dynamic,
+        test_description_templates_samples_server,
     ]
     passed = 0
     for fn in tests:

@@ -4,11 +4,11 @@ Không cần site: stub `frappe` trong bộ nhớ.
 
 Phủ:
   1. `glass_representative_item_query` chỉ trả Item có
-     `al_is_glass_representative = 1` (KINH_01…), lọc txt TRONG SQL trước
+     `al_is_glass_representative = 1` (KINH-01…), lọc txt TRONG SQL trước
      LIMIT (danh mục vượt page_len vẫn tìm thấy mã ngoài trang đầu).
   2. `apply_glass_representative_defaults`: đánh cờ `is_glass_category` cho
      đúng dòng kính; dòng kính mới (category có `requires_glass_master = 1`,
-     chế độ Fixed, trống mã) mặc định `KINH_01` + tích «Kính đại diện»; dòng
+     chế độ Fixed, trống mã) mặc định `KINH-01` + tích «Kính đại diện»; dòng
      đã có mã chính xác, dòng Rule hay dòng không phải kính giữ nguyên.
   3. `assert_representative_glass_items`: chặn tích «Kính đại diện» trên dòng
      không phải kính (kèm câu tiếng Việt rõ dòng + việc cần làm) và chặn mã
@@ -16,6 +16,8 @@ Phủ:
   4. `get_slug_info` trả thêm `is_glass`.
   5. `ALBomItem.validate` áp mặc định, chặn tích nhầm dòng không kính / mã sai.
   6. `backfill_glass_category_flags` gán cờ cho dòng BOM đã lưu.
+  7. `normalize_supplier_locations` / `ALBomItem.validate`: chuẩn hoá Nơi
+     cấp về `CT`/`NM` (Owner 2026-12-21), giữ nguyên giá trị lạ để xem lại.
 
 Chạy:
     python3 alumglass/tests/test_bom_glass_representative.py
@@ -211,13 +213,13 @@ def _store():
              "category_name": "Nhôm", "requires_glass_master": 0},
         ],
         "Item": [
-            {"name": "KINH_01", "item_name": "Kính đại diện 01",
+            {"name": "KINH-01", "item_name": "Kính đại diện 01",
              "al_is_glass_representative": 1, "disabled": 0,
              "has_variants": 0},
-            {"name": "KINH_02", "item_name": "Kính đại diện 02",
+            {"name": "KINH-02", "item_name": "Kính đại diện 02",
              "al_is_glass_representative": 1, "disabled": 0,
              "has_variants": 0},
-            {"name": "KINH_05", "item_name": "Kính đại diện 05",
+            {"name": "KINH-05", "item_name": "Kính đại diện 05",
              "al_is_glass_representative": 1, "disabled": 1,
              "has_variants": 0},
             {"name": "KINH-LOWE-24", "item_name": "Kính Low-E 24mm",
@@ -234,25 +236,25 @@ class TestGlassRepresentativeQuery(unittest.TestCase):
             rows = module.glass_representative_item_query(
                 "Item", "", "name", 0, 20, {}, False)
             self.assertEqual([row[0] for row in rows],
-                             ["KINH_01", "KINH_02"])
+                             ["KINH-01", "KINH-02"])
             self.assertEqual(rows[0][1], "Kính đại diện 01")
             filtered = module.glass_representative_item_query(
                 "Item", "02", "name", 0, 20, {}, False)
-            self.assertEqual([row[0] for row in filtered], ["KINH_02"])
+            self.assertEqual([row[0] for row in filtered], ["KINH-02"])
             as_dict = module.glass_representative_item_query(
                 "Item", "KINH", "name", 0, 20, {}, True)
             self.assertEqual(
-                {row["name"] for row in as_dict}, {"KINH_01", "KINH_02"})
+                {row["name"] for row in as_dict}, {"KINH-01", "KINH-02"})
         finally:
             _restore(saved)
 
     def test_loc_txt_truoc_limit_khi_danh_muc_vuot_page_len(self):
         store = _store()
         store["Item"].extend([
-            {"name": "KINH_03", "item_name": "Kính đại diện 03",
+            {"name": "KINH-03", "item_name": "Kính đại diện 03",
              "al_is_glass_representative": 1, "disabled": 0,
              "has_variants": 0},
-            {"name": "KINH_04", "item_name": "Kính đại diện 04",
+            {"name": "KINH-04", "item_name": "Kính đại diện 04",
              "al_is_glass_representative": 1, "disabled": 0,
              "has_variants": 0},
         ])
@@ -261,10 +263,10 @@ class TestGlassRepresentativeQuery(unittest.TestCase):
             # page_len=1: mã nằm ngoài trang đầu vẫn phải tìm thấy theo txt.
             by_code = module.glass_representative_item_query(
                 "Item", "04", "name", 0, 1, {}, False)
-            self.assertEqual([row[0] for row in by_code], ["KINH_04"])
+            self.assertEqual([row[0] for row in by_code], ["KINH-04"])
             by_name = module.glass_representative_item_query(
                 "Item", "đại diện 03", "name", 0, 1, {}, False)
-            self.assertEqual([row[0] for row in by_name], ["KINH_03"])
+            self.assertEqual([row[0] for row in by_name], ["KINH-03"])
         finally:
             _restore(saved)
 
@@ -282,7 +284,7 @@ class TestGlassRepresentativeDefaults(unittest.TestCase):
             module.apply_glass_representative_defaults(rows)
             self.assertEqual(rows[0]["category"], "KINH")
             self.assertEqual(rows[0]["line_name"], "Kính trên")
-            self.assertEqual(rows[0]["item_code"], "KINH_01")
+            self.assertEqual(rows[0]["item_code"], "KINH-01")
             self.assertEqual(rows[0]["is_representative_glass"], 1)
             self.assertEqual(rows[0]["is_glass_category"], 1)
             self.assertFalse(rows[1].get("item_code"))
@@ -314,7 +316,7 @@ class TestGlassRepresentativeDefaults(unittest.TestCase):
         try:
             module.assert_representative_glass_items([
                 {"slug": "kinh_tren", "line_name": "Kính trên",
-                 "is_representative_glass": 1, "item_code": "KINH_02"},
+                 "is_representative_glass": 1, "item_code": "KINH-02"},
             ])
             with self.assertRaises(frappe.ValidationError) as ctx:
                 module.assert_representative_glass_items([
@@ -338,7 +340,7 @@ class TestGlassRepresentativeDefaults(unittest.TestCase):
             with self.assertRaises(frappe.ValidationError) as ctx:
                 module.assert_representative_glass_items([
                     {"slug": "khung", "line_name": "Khung",
-                     "is_representative_glass": 1, "item_code": "KINH_01"},
+                     "is_representative_glass": 1, "item_code": "KINH-01"},
                 ])
             message = str(ctx.exception)
             self.assertIn("Khung", message)
@@ -382,7 +384,54 @@ class TestGlassRepresentativeDefaults(unittest.TestCase):
             self.assertEqual(info["category"], "KINH")
             self.assertEqual(info["line_name"], "Kính trên")
             self.assertEqual(info["is_glass"], 1)
-            self.assertEqual(module.get_slug_info("khung")["is_glass"], 0)
+            self.assertEqual(
+                info["glass_representative_default"], "KINH-01")
+            khung = module.get_slug_info("khung")
+            self.assertEqual(khung["is_glass"], 0)
+            self.assertEqual(
+                khung.get("glass_representative_default"), "")
+        finally:
+            _restore(saved)
+
+
+class TestSupplierLocationNormalize(unittest.TestCase):
+    def test_chuan_hoa_ct_nm_va_giu_gia_tri_la(self):
+        store = _store()
+        store["AL Bom Item"] = [
+            {"name": "BI-1", "supplier_location": "Công trình"},
+            {"name": "BI-2", "supplier_location": " NM "},
+            {"name": "BI-3", "supplier_location": ""},
+            {"name": "BI-4", "supplier_location": "CT"},
+            {"name": "BI-5", "supplier_location": "Kho A"},
+        ]
+        module, _frappe, saved = _load_module(store)
+        try:
+            stats = module.normalize_supplier_locations()
+            self.assertEqual(set(stats["updated"]), {"BI-1", "BI-2"})
+            self.assertEqual(stats["unknown"],
+                             [{"name": "BI-5", "value": "Kho A"}])
+            rows = {r["name"]: r["supplier_location"]
+                    for r in store["AL Bom Item"]}
+            self.assertEqual(rows["BI-1"], "CT")
+            self.assertEqual(rows["BI-2"], "NM")
+            self.assertEqual(rows["BI-3"], "")
+            self.assertEqual(rows["BI-4"], "CT")
+            self.assertEqual(rows["BI-5"], "Kho A")
+            second = module.normalize_supplier_locations()
+            self.assertEqual(second["updated"], [])
+        finally:
+            _restore(saved)
+
+    def test_validate_dong_bom_chuan_hoa_noi_cap(self):
+        module, _frappe, saved = _load_module(_store())
+        try:
+            doc = module.ALBomItem({
+                "slug": "khung", "category": "NHOM",
+                "item_selection_mode": "Fixed", "item_code": "NHOM-XINGFA",
+                "qty": "1", "supplier_location": "Nhà máy",
+            })
+            doc.validate()
+            self.assertEqual(doc.supplier_location, "NM")
         finally:
             _restore(saved)
 
@@ -397,7 +446,7 @@ class TestBomItemValidate(unittest.TestCase):
             })
             doc.validate()
             self.assertEqual(doc.category, "KINH")
-            self.assertEqual(doc.item_code, "KINH_01")
+            self.assertEqual(doc.item_code, "KINH-01")
             self.assertEqual(doc.is_representative_glass, 1)
             self.assertEqual(doc.is_glass_category, 1)
 
@@ -413,7 +462,7 @@ class TestBomItemValidate(unittest.TestCase):
 
             bad_column = module.ALBomItem({
                 "slug": "khung", "item_selection_mode": "Fixed",
-                "item_code": "KINH_01", "category": "NHOM",
+                "item_code": "KINH-01", "category": "NHOM",
                 "line_name": "Khung", "qty": "1",
                 "is_representative_glass": 1,
             })

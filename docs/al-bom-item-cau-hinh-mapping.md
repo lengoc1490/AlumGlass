@@ -158,8 +158,8 @@ Nguồn field: `alumglass/al_bom_engine/doctype/al_bom_item/al_bom_item.json`.
 | `qty_per_panel_formula` | Small Text (hidden) | Không ai | ❌ Khai báo, chưa dùng |
 | `panel_glass_override_allowed` | Check (hidden) | Không ai | ❌ Khai báo, chưa dùng |
 | `formula_set` | Link (hidden) | Không ai | ❌ Khai báo, chưa dùng |
-| `default_color` | Link AL Color Standard | B2 | ✅ |
-| `supplier_location` | Data | B2 → B4 | ✅ (hiển thị) |
+| `default_color` | Link AL Color Standard (form không lọc cờ Màu đại diện) | B2 | ✅ |
+| `supplier_location` | Select `CT`/`NM` (Nơi cấp; CT — Công trình, NM — Nhà máy) | B2 → B4 | ✅ (hiển thị) |
 | `install_position` | Data | B2 → B4 | ✅ (hiển thị) |
 | `cut_angle` | Data | B2 → B4 | ✅ (hiển thị) |
 | `note` | Small Text | B2 → B4 | ✅ (hiển thị) |
@@ -448,13 +448,17 @@ Chi tiết cơ chế lấy số liệu kính: **mục 4**.
 - **Giới hạn đã biết:** ≥2 dòng **khác màu** nhưng dùng **chung** `price_base_item` ⇒ dòng xử lý sau
   ghi đè; muốn tách giá theo 2 màu cho cùng 1 mã nhôm phải dùng **`price_base_item` khác nhau**
   (docstring `_compute_color_price_overrides`).
-- **Lỗi thường gặp:** nhập mã màu **chưa tích "Màu đại diện"** ⇒ dòng không được coi là đại diện
-  trong dialog chọn màu.
+- **Lỗi thường gặp:** dùng mã màu không có trong `AL Color Standard` (ô Link cần bản ghi chuẩn màu);
+  form **không còn lọc** theo cờ **Màu đại diện** (Owner 2026-12-21) nên mọi màu trong Chuẩn màu
+  đều chọn được.
 
 #### `supplier_location` · `install_position` · `cut_angle` · `note`
 
 - **Ai đọc:** B2 đưa nguyên văn vào `row_literals`, B4 đưa nguyên văn vào `bom_result`, hiển thị ở
   bảng Preview. **Không tham gia tính tiền.**
+- **`supplier_location` (Nơi cấp)** từ 2026-12-21 là Select `CT`/`NM` (CT — Công trình; NM — Nhà
+  máy; cho phép trống), đồng bộ với `AL Accessory Item`. Patch chuẩn hoá giá trị cũ viết đầy đủ /
+  khác hoa thường về `CT`/`NM`; giá trị lạ ngoài `CT`/`NM` giữ nguyên đến khi người dùng chọn lại.
 - **Lỗi thường gặp:** mong các field này lọc/nhóm dòng — không có cơ chế đó.
 
 #### `cost_bucket` — quyết định dòng vào Nhóm chi phí nào

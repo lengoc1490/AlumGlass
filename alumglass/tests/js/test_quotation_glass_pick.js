@@ -207,7 +207,7 @@ check("(0b) dòng CHƯA lưu (new-...) → args KHÔNG có key quotation_item_na
 // ═════════════════════════════════════════════════════════════════════════
 check("(1a) saved → hiện đúng mã đã chọn, nguồn saved", () => {
     const out = pick.initial({
-        rep: "KINH_1", saved: "KINH-CUONG-LUC-8LY",
+        rep: "KINH-01", saved: "KINH-CUONG-LUC-8LY",
         effective_code: "KINH-CUONG-LUC-8LY", effective_source: "saved",
     });
     eq(out, { code: "KINH-CUONG-LUC-8LY", source: "saved", set_value: true, is_glass_master: true });
@@ -215,7 +215,7 @@ check("(1a) saved → hiện đúng mã đã chọn, nguồn saved", () => {
 
 check("(1b) bom_default → hiện mã cố định của BOM (ô KHÔNG trống)", () => {
     const out = pick.initial({
-        rep: "KINH_1", saved: "", default: "KINH-01",
+        rep: "KINH-01", saved: "", default: "KINH-01",
         effective_code: "KINH-01", effective_source: "bom_default",
         effective_is_glass_master: true,
     });
@@ -246,7 +246,7 @@ check("(1e) mã CLIENT thắng effective_code; server chưa biết mã đó → 
 });
 
 check("(1f) server cũ (chưa có saved/effective_*) → vẫn như trước: default của BOM", () => {
-    const out = pick.initial({ rep: "KINH_1", default: "KINH-01" }, "");
+    const out = pick.initial({ rep: "KINH-01", default: "KINH-01" }, "");
     eq(out, { code: "KINH-01", source: "bom_default", set_value: true, is_glass_master: true });
     const empty = pick.initial({ rep: "__slug__kinh_canh", default: "" }, "");
     eq(empty, { code: "", source: "none", set_value: false, is_glass_master: true });
@@ -409,11 +409,11 @@ check("(2a1) hiện TÊN kính, không chỉ mã", () => {
     eq(pick.code_label("", ""), "");
 });
 
-check("(2a2) mã giữ chỗ không có trong danh mục → nêu ĐÚNG mã + lối xử lý", () => {
+check("(2a2) mã kính chưa có trong danh mục → nêu ĐÚNG mã + lối xử lý", () => {
     const out = pick.status("item_code", { code: "KINH-01", is_glass_master: false });
     eq(out, {
-        text: "Mã đại diện trên BOM: KINH-01 (không phải kính trong danh mục)"
-            + " · Chọn kính thật cho vị trí này.",
+        text: "Mã kính «KINH-01» chưa có trong danh mục kính chuẩn."
+            + " Chọn lại mã kính khác cho vị trí này.",
         tone: "warn",
     });
 });
@@ -458,7 +458,8 @@ check("(2f) trạng thái tải / lỗi / dòng chưa lưu", () => {
     // Server nói rõ lý do (mã không tồn tại) → hiện đúng câu đó
     eq(pick.price_text({ state: "invalid", message: "Mã kính không tồn tại" }),
         "Mã kính không tồn tại");
-    eq(pick.price_text({ state: "invalid" }), "Mã kính này không dùng được, chọn mã khác");
+    eq(pick.price_text({ state: "invalid" }),
+        "Mã kính chưa có trong danh mục kính chuẩn. Chọn lại mã kính khác cho vị trí này.");
 });
 
 check("(2g) server CHƯA trả thông tin giá → không bịa 'Chưa có giá'", () => {
@@ -502,12 +503,15 @@ check("(3b) success:false + câu người đọc được → hiện câu đó",
     eq(pick.price_text(out), "Mã kính không tồn tại trong danh mục");
 });
 
-check("(3c) success:false + rác kỹ thuật → câu chung, không phơi lỗi", () => {
+check("(3c) success:false + rác kỹ thuật → câu tiếng Việt có lối xử lý, ⛔ phơi lỗi", () => {
     const out = pick.normalize_price_response(
         { success: false, message: "Traceback (most recent call last):\n  File \"x.py\", line 3" }, "K-XX");
-    eq(out.state, "error");
-    assert(!out.message, "không được mang message kỹ thuật");
-    eq(pick.price_text(out), "Chưa lấy được giá, thử lại");
+    eq(out.state, "invalid");
+    assert(out.message.indexOf("Traceback") < 0 && out.message.indexOf("x.py") < 0,
+        "không được mang message kỹ thuật: " + out.message);
+    assert(out.message.indexOf("K-XX") >= 0, "nêu đúng mã người dùng nhập: " + out.message);
+    assert(out.message.indexOf("chọn lại") >= 0, "phải có lối xử lý: " + out.message);
+    eq(pick.price_text(out), out.message);
 });
 
 check("(3d) phản hồi rỗng/không phải object → lỗi chung, không throw", () => {
@@ -627,45 +631,45 @@ check("(3k) lỗi mạng về SAU kết quả mới hơn → bị bỏ", () => {
 const sig = (list) => pick.glass_signature(list);
 
 check("(4a) cùng lựa chọn, khác thứ tự phần tử → CÙNG chữ ký", () => {
-    eq(sig([{ rep: "KINH_1", code: "GM-01" }, { rep: "KINH_2", code: "GM-02" }]),
-        sig([{ rep: "KINH_2", code: "GM-02" }, { rep: "KINH_1", code: "GM-01" }]));
+    eq(sig([{ rep: "KINH-01", code: "GM-01" }, { rep: "KINH-02", code: "GM-02" }]),
+        sig([{ rep: "KINH-02", code: "GM-02" }, { rep: "KINH-01", code: "GM-01" }]));
 });
 
 check("(4b) đổi mã kính → chữ ký KHÁC", () => {
-    const before = sig([{ rep: "KINH_1", code: "GM-01" }]);
-    const after = sig([{ rep: "KINH_1", code: "GM-02" }]);
+    const before = sig([{ rep: "KINH-01", code: "GM-01" }]);
+    const after = sig([{ rep: "KINH-01", code: "GM-02" }]);
     assert(before !== after, "đổi mã phải đổi chữ ký");
 });
 
 check("(4c) xoá trắng ô kính → chữ ký KHÁC (mã rỗng vẫn được ghi)", () => {
-    const before = sig([{ rep: "KINH_1", code: "GM-01" }]);
-    const after = sig([{ rep: "KINH_1", code: "" }]);
+    const before = sig([{ rep: "KINH-01", code: "GM-01" }]);
+    const after = sig([{ rep: "KINH-01", code: "" }]);
     assert(before !== after, "xoá trắng phải đổi chữ ký");
-    eq(after, '[["KINH_1",""]]', "mã rỗng vẫn ghi thành cặp");
+    eq(after, '[["KINH-01",""]]', "mã rỗng vẫn ghi thành cặp");
 });
 
 check("(4d) 'chưa chọn kính' KHÁC 'không có vị trí kính nào'", () => {
-    assert(sig([{ rep: "KINH_1", code: "" }]) !== sig([]));
+    assert(sig([{ rep: "KINH-01", code: "" }]) !== sig([]));
     eq(sig([]), "[]");
     eq(sig(null), "[]");
     eq(sig(undefined), "[]");
 });
 
 check("(4e) mã có khoảng trắng thừa → bỏ, không tạo chữ ký giả", () => {
-    eq(sig([{ rep: "KINH_1", code: "  GM-01  " }]),
-        sig([{ rep: "KINH_1", code: "GM-01" }]));
+    eq(sig([{ rep: "KINH-01", code: "  GM-01  " }]),
+        sig([{ rep: "KINH-01", code: "GM-01" }]));
 });
 
 check("(4f) dialog truyền thẳng entry ({rep, display_code}) → đọc display_code", () => {
-    eq(sig([{ rep: "KINH_1", display_code: "GM-01" }]),
-        sig([{ rep: "KINH_1", code: "GM-01" }]));
+    eq(sig([{ rep: "KINH-01", display_code: "GM-01" }]),
+        sig([{ rep: "KINH-01", code: "GM-01" }]));
     // Entry chưa có mã nào → coi như "chưa chọn"
-    eq(sig([{ rep: "KINH_1" }]), sig([{ rep: "KINH_1", code: "" }]));
+    eq(sig([{ rep: "KINH-01" }]), sig([{ rep: "KINH-01", code: "" }]));
 });
 
 check("(4g) mở lại dialog với CÙNG dữ liệu → chữ ký GIỐNG (không bắt tính lại)", () => {
-    const engineDaTinh = [{ rep: "KINH_1", code: "GM-01" }, { rep: "KINH_2", code: "" }];
-    const moLai = [{ rep: "KINH_2", display_code: "" }, { rep: "KINH_1", display_code: "GM-01" }];
+    const engineDaTinh = [{ rep: "KINH-01", code: "GM-01" }, { rep: "KINH-02", code: "" }];
+    const moLai = [{ rep: "KINH-02", display_code: "" }, { rep: "KINH-01", display_code: "GM-01" }];
     eq(pick.needs_recalc(sig(moLai), sig(engineDaTinh)), false);
 });
 
@@ -680,27 +684,27 @@ check("(4h) ĐƯỜNG LỖI 1 — xoá trắng → về mã mặc định của 
 });
 
 check("(4i) ĐƯỜNG LỖI 2 — đổi kính trong lúc preview đang chạy ⇒ vẫn phải tính lại", () => {
-    const chup = sig([{ rep: "KINH_1", code: "GM-01" }]);      // chụp lúc lượt bắt đầu
-    const hienTai = sig([{ rep: "KINH_1", code: "GM-02" }]);   // đổi giữa lúc chạy
+    const chup = sig([{ rep: "KINH-01", code: "GM-01" }]);      // chụp lúc lượt bắt đầu
+    const hienTai = sig([{ rep: "KINH-01", code: "GM-02" }]);   // đổi giữa lúc chạy
     eq(pick.needs_recalc(hienTai, chup), true);
 });
 
 check("(4j) should_mark_applied FALSE khi kính đổi trong lúc lượt đó chạy", () => {
-    const chup = sig([{ rep: "KINH_1", code: "GM-01" }]);
-    const hienTai = sig([{ rep: "KINH_1", code: "GM-02" }]);
+    const chup = sig([{ rep: "KINH-01", code: "GM-01" }]);
+    const hienTai = sig([{ rep: "KINH-01", code: "GM-02" }]);
     eq(pick.should_mark_applied(hienTai, chup), false);
     // Xoá trắng giữa lúc chạy cũng vậy
-    eq(pick.should_mark_applied(sig([{ rep: "KINH_1", code: "" }]), chup), false);
+    eq(pick.should_mark_applied(sig([{ rep: "KINH-01", code: "" }]), chup), false);
 });
 
 check("(4k) should_mark_applied TRUE khi kính không đổi (khác thứ tự key)", () => {
-    const chup = sig([{ rep: "KINH_2", code: "GM-02" }, { rep: "KINH_1", code: "GM-01" }]);
-    const hienTai = sig([{ rep: "KINH_1", code: "GM-01" }, { rep: "KINH_2", code: "GM-02" }]);
+    const chup = sig([{ rep: "KINH-02", code: "GM-02" }, { rep: "KINH-01", code: "GM-01" }]);
+    const hienTai = sig([{ rep: "KINH-01", code: "GM-01" }, { rep: "KINH-02", code: "GM-02" }]);
     eq(pick.should_mark_applied(hienTai, chup), true);
 });
 
 check("(4l) chưa có lượt tính giá nào (chưa chụp) → KHÔNG gắn 'Đã áp dụng'", () => {
-    const hienTai = sig([{ rep: "KINH_1", code: "GM-01" }]);
+    const hienTai = sig([{ rep: "KINH-01", code: "GM-01" }]);
     eq(pick.should_mark_applied(hienTai, undefined), false);
     eq(pick.should_mark_applied(hienTai, null), false);
 });
@@ -713,8 +717,8 @@ check("(4m) needs_recalc: cùng rỗng → không tính lại; một bên rỗng
 });
 
 check("(4n) mô phỏng nút 💾 Lưu: xoá trắng → tính lại xong MỚI cho đóng", () => {
-    let daApDung = sig([{ rep: "KINH_1", code: "GM-01" }]);
-    const hienTai = sig([{ rep: "KINH_1", code: "" }]);   // người dùng vừa xoá trắng
+    let daApDung = sig([{ rep: "KINH-01", code: "GM-01" }]);
+    const hienTai = sig([{ rep: "KINH-01", code: "" }]);   // người dùng vừa xoá trắng
     eq(pick.needs_recalc(hienTai, daApDung), true);        // ⛔ chưa được đóng
     // Server tính lại xong → chỉ chốt được khi chữ ký hiện tại đúng là chữ ký đã chụp
     eq(pick.should_mark_applied(hienTai, hienTai), true);
@@ -726,7 +730,7 @@ check("(4o) _needs_glass_recalc của dialog dùng CHỮ KÝ (không còn xét `
     const D = quotation.quotation.ItemParamDialog.prototype;
     const dlg = Object.create(D);
     dlg._glass_controls = [
-        { rep: "KINH_1", display_code: "GM-02", source: "override" },
+        { rep: "KINH-01", display_code: "GM-02", source: "override" },
         { rep: "__slug__kinh_canh", display_code: "", source: "none" },
     ];
     dlg._glass_applied_signature = pick.glass_signature(dlg._glass_controls);
@@ -743,14 +747,14 @@ check("(4o) _needs_glass_recalc của dialog dùng CHỮ KÝ (không còn xét `
 check("(4p) _mark_glass_applied KHÔNG gắn 'Đã áp dụng' khi kính đổi giữa lượt", () => {
     const D = quotation.quotation.ItemParamDialog.prototype;
     const dlg = Object.create(D);
-    const entry = { rep: "KINH_1", display_code: "GM-02", source: "override" };
+    const entry = { rep: "KINH-01", display_code: "GM-02", source: "override" };
     dlg._glass_controls = [entry];
     dlg._render_glass_state = () => {};
-    const chup = pick.glass_signature([{ rep: "KINH_1", code: "GM-01" }]);
+    const chup = pick.glass_signature([{ rep: "KINH-01", code: "GM-01" }]);
     eq(dlg._mark_glass_applied(chup), false, "kết quả của mã CŨ ⇒ không gắn nhãn");
     eq(entry.source, "override", "phải giữ 'Đang áp dụng…'");
     // Lượt mới chụp đúng mã đang hiện → mới được gắn
-    eq(dlg._mark_glass_applied(pick.glass_signature([{ rep: "KINH_1", code: "GM-02" }])), true);
+    eq(dlg._mark_glass_applied(pick.glass_signature([{ rep: "KINH-01", code: "GM-02" }])), true);
     eq(entry.source, "applied");
     eq(dlg._needs_glass_recalc(), false, "chữ ký đã chốt ⇒ Lưu thấy khớp");
 });
@@ -758,7 +762,7 @@ check("(4p) _mark_glass_applied KHÔNG gắn 'Đã áp dụng' khi kính đổi 
 check("(4q) lượt cũ về muộn khi kính đã đổi → KHÔNG đánh thức Lưu, tính lại NGAY", () => {
     const D = quotation.quotation.ItemParamDialog.prototype;
     const dlg = Object.create(D);
-    dlg._glass_controls = [{ rep: "KINH_1", display_code: "GM-02", source: "override" }];
+    dlg._glass_controls = [{ rep: "KINH-01", display_code: "GM-02", source: "override" }];
     dlg._render_glass_state = () => {};
     dlg.dialog = {};
     dlg._dialog_open = true;
@@ -766,7 +770,7 @@ check("(4q) lượt cũ về muộn khi kính đã đổi → KHÔNG đánh th�
     dlg._run_preview = () => { ran += 1; };
     dlg._finish_preview_waiters = () => { finished += 1; };
     dlg._cancel_auto_preview = () => {};
-    const chup = pick.glass_signature([{ rep: "KINH_1", code: "GM-01" }]);
+    const chup = pick.glass_signature([{ rep: "KINH-01", code: "GM-01" }]);
     eq(dlg._finish_preview_with_glass(chup), false);
     eq(ran, 1, "phải chạy lượt mới ngay (không chờ debounce 700ms)");
     eq(finished, 0, "chưa được đánh thức nút 💾 Lưu");
@@ -775,7 +779,7 @@ check("(4q) lượt cũ về muộn khi kính đã đổi → KHÔNG đánh th�
 check("(4r) mở lại dialog với job nền Queued rồi ĐỔI kính → kết quả cũ KHÔNG gắn nhãn", () => {
     const D = quotation.quotation.ItemParamDialog.prototype;
     const dlg = Object.create(D);
-    const entry = { rep: "KINH_1", display_code: "GM-01", source: "saved" };
+    const entry = { rep: "KINH-01", display_code: "GM-01", source: "saved" };
     dlg._glass_controls = [entry];
     dlg._render_glass_state = () => {};
     dlg._cleanup_realtime = () => {};
@@ -814,7 +818,7 @@ check("(4r) mở lại dialog với job nền Queued rồi ĐỔI kính → kế
 check("(4s) mở lại dialog với job nền Queued, KHÔNG đổi gì → vẫn gắn 'Đã áp dụng'", () => {
     const D = quotation.quotation.ItemParamDialog.prototype;
     const dlg = Object.create(D);
-    const entry = { rep: "KINH_1", display_code: "GM-01", source: "saved" };
+    const entry = { rep: "KINH-01", display_code: "GM-01", source: "saved" };
     dlg._glass_controls = [entry];
     dlg._render_glass_state = () => {};
     dlg._cleanup_realtime = () => {};
@@ -956,7 +960,7 @@ checkAsync("(5a) 💾 Lưu thường → CHỈ cập nhật dòng trên form, �
     dlg._save = function () {
         dlg.child_doc.al_bom = "BOM-0001";
         dlg.child_doc.al_bom_version = "V1";
-        dlg.child_doc.al_bom_vars = '{"KINH_1":"GM-02"}';
+        dlg.child_doc.al_bom_vars = '{"KINH-01":"GM-02"}';
         dlg.child_doc.item_code = "SP-01";
         dlg.child_doc.item_name = "Cửa sổ 1";
     };
@@ -969,7 +973,7 @@ checkAsync("(5a) 💾 Lưu thường → CHỈ cập nhật dòng trên form, �
     eq(sync.calls.length, 0, "⛔ nút Lưu KHÔNG ghi DB — ghi DB là việc của Lưu phiếu");
     eq(flags.dirty, 1, "phải đánh dấu phiếu có thay đổi (nút Lưu phiếu bật)");
     eq(flags.refresh, ["items"], "phải vẽ lại lưới items");
-    eq(row.al_bom_vars, '{"KINH_1":"GM-02"}', "dòng trong frm.doc.items nhận al_bom_vars");
+    eq(row.al_bom_vars, '{"KINH-01":"GM-02"}', "dòng trong frm.doc.items nhận al_bom_vars");
     eq(row.al_bom, "BOM-0001", "… nhận al_bom");
     eq(row.al_bom_version, "V1", "… nhận al_bom_version");
     eq(row.item_code, "SP-01", "… nhận item_code");
@@ -977,7 +981,7 @@ checkAsync("(5a) 💾 Lưu thường → CHỈ cập nhật dòng trên form, �
         eq(tracked.writes[f], 1, "hai đường trùng 1 object ⇒ field " + f + " chỉ ghi 1 lần");
     });
     eq(dlg.hidden, 1, "cập nhật dòng xong là đóng NGAY (không chờ mạng)");
-    eq(dlgDoc.al_bom_vars, '{"KINH_1":"GM-02"}', "object dialog cũng mang giá trị mới");
+    eq(dlgDoc.al_bom_vars, '{"KINH-01":"GM-02"}', "object dialog cũng mang giá trị mới");
 });
 
 checkAsync("(5b) dialog giữ object KHÁC dòng lưới (dò theo idx) ⇒ cập nhật CẢ HAI", async () => {
@@ -990,7 +994,7 @@ checkAsync("(5b) dialog giữ object KHÁC dòng lưới (dò theo idx) ⇒ cậ
     const dlg = makeDialog({ frm: frm, child_doc: dlgDoc });
     dlg._save = function () {
         dlg.child_doc.al_bom = "BOM-0002";
-        dlg.child_doc.al_bom_vars = '{"KINH_1":"GM-09"}';
+        dlg.child_doc.al_bom_vars = '{"KINH-01":"GM-09"}';
         dlg.child_doc.item_code = "SP-09";
     };
     const getDoc = withGetDocSpy(() => dlgDoc);
@@ -998,10 +1002,10 @@ checkAsync("(5b) dialog giữ object KHÁC dòng lưới (dò theo idx) ⇒ cậ
         await dlg._on_primary_action();
         await flush();
     } finally { getDoc.restore(); }
-    eq(formRow.al_bom_vars, '{"KINH_1":"GM-09"}', "dòng lưới phải nhận tham số (thiếu là Lưu phiếu mất)");
+    eq(formRow.al_bom_vars, '{"KINH-01":"GM-09"}', "dòng lưới phải nhận tham số (thiếu là Lưu phiếu mất)");
     eq(formRow.al_bom, "BOM-0002", "… nhận al_bom");
     eq(formRow.item_code, "SP-09", "… nhận item_code");
-    eq(dlgDoc.al_bom_vars, '{"KINH_1":"GM-09"}', "object dialog cũng được giữ đồng bộ");
+    eq(dlgDoc.al_bom_vars, '{"KINH-01":"GM-09"}', "object dialog cũng được giữ đồng bộ");
     eq(dlg.hidden, 1);
 });
 
@@ -1016,8 +1020,8 @@ checkAsync("(5c) cần tính lại kính → preview NGAY (⛔ không sync DB) �
     const dlg = makeDialog({
         frm: frm,
         child_doc: row,
-        glass_controls: [{ rep: "KINH_1", display_code: "GM-02" }],
-        applied_sig: pick.glass_signature([{ rep: "KINH_1", code: "GM-01" }]),
+        glass_controls: [{ rep: "KINH-01", display_code: "GM-02" }],
+        applied_sig: pick.glass_signature([{ rep: "KINH-01", code: "GM-01" }]),
     });
     dlg.dialog = { hide() { dlg.hidden += 1; }, get_value: () => "BOM-0001" };
     dlg._preview_container = () => $();
@@ -1410,9 +1414,9 @@ checkAsync("(8b) 💾 Lưu nhánh CHỜ preview → ⛔ không toast trước, c
     });
     // Kính đang chọn KHÁC bản đã tính ⇒ bắt buộc chờ preview.
     dlg._glass_controls = [
-        { rep: "KINH_1", code: "GM-02", ctrl: { get_value: () => "GM-02" } },
+        { rep: "KINH-01", code: "GM-02", ctrl: { get_value: () => "GM-02" } },
     ];
-    dlg._glass_applied_signature = pick.glass_signature([{ rep: "KINH_1", code: "GM-01" }]);
+    dlg._glass_applied_signature = pick.glass_signature([{ rep: "KINH-01", code: "GM-01" }]);
     let finishPreview = null;
     dlg._preview_and_wait = () => new Promise((resolve) => { finishPreview = resolve; });
     const setv = withSetValueSpy();
@@ -1450,9 +1454,9 @@ checkAsync("(8c) preview THẤT BẠI → CHỈ toast cam lỗi, ⛔ không toas
         },
     });
     dlg._glass_controls = [
-        { rep: "KINH_1", code: "GM-02", ctrl: { get_value: () => "GM-02" } },
+        { rep: "KINH-01", code: "GM-02", ctrl: { get_value: () => "GM-02" } },
     ];
-    dlg._glass_applied_signature = pick.glass_signature([{ rep: "KINH_1", code: "GM-01" }]);
+    dlg._glass_applied_signature = pick.glass_signature([{ rep: "KINH-01", code: "GM-01" }]);
     let finishPreview = null;
     dlg._preview_and_wait = () => new Promise((resolve) => { finishPreview = resolve; });
     const setv = withSetValueSpy();
@@ -1556,14 +1560,14 @@ function withSetValueRecorder(target) {
 const STALE_ROW = {
     name: "QTN-ITEM-0001", idx: 1, doctype: "Quotation Item",
     al_bom: "BOM-OLD", al_bom_version: "V-OLD",
-    al_bom_vars: '{"KINH_1":"GM-OLD"}',
+    al_bom_vars: '{"KINH-01":"GM-OLD"}',
 };
 
 check("(7a) mở lại bằng bản sao `locals` (CŨ) → dùng dòng frm.doc.items (MỚI)", () => {
     const gridRow = {
         name: "QTN-ITEM-0001", idx: 1, doctype: "Quotation Item",
         al_bom: "BOM-NEW", al_bom_version: "V-NEW",
-        al_bom_vars: '{"KINH_1":"GM-NEW"}',
+        al_bom_vars: '{"KINH-01":"GM-NEW"}',
     };
     const staleCopy = Object.assign({}, STALE_ROW);
     const dlg = makeShowDialog({ frm: { doc: { items: [gridRow] } }, child_doc: staleCopy });
@@ -1572,7 +1576,7 @@ check("(7a) mở lại bằng bản sao `locals` (CŨ) → dùng dòng frm.doc.i
         "child_doc phải trỏ ĐÚNG object dòng trong frm.doc.items");
     eq(fieldDefault(dlg._fields, "al_bom"), "BOM-NEW", "default BOM phải là giá trị MỚI");
     eq(fieldDefault(dlg._fields, "al_bom_version"), "V-NEW", "default BOM Version phải là giá trị MỚI");
-    eq(dlg._parse_existing(), { KINH_1: "GM-NEW" }, "biến đọc từ al_bom_vars phải là bản MỚI");
+    eq(dlg._parse_existing(), { "KINH-01": "GM-NEW" }, "biến đọc từ al_bom_vars phải là bản MỚI");
 });
 
 check("(7b) mở ngoài ngữ cảnh phiếu (không có frm.doc.items) → giữ child_doc, không ném lỗi", () => {
@@ -1962,9 +1966,9 @@ checkAsync("(9g) toast nói ĐÚNG trạng thái thật của từng đường",
             },
         });
         dlg._glass_controls = [
-            { rep: "KINH_1", code: "GM-02", ctrl: { get_value: () => "GM-02" } },
+            { rep: "KINH-01", code: "GM-02", ctrl: { get_value: () => "GM-02" } },
         ];
-        dlg._glass_applied_signature = pick.glass_signature([{ rep: "KINH_1", code: "GM-01" }]);
+        dlg._glass_applied_signature = pick.glass_signature([{ rep: "KINH-01", code: "GM-01" }]);
         return { row: row, order: order, dlg: dlg };
     };
 
@@ -2237,9 +2241,9 @@ checkAsync("(11a) dòng mới + tính lại giá ⇒ ⛔ KHÔNG frm.save, câu '
         },
     });
     dlg._glass_controls = [
-        { rep: "KINH_1", code: "GM-02", ctrl: { get_value: () => "GM-02" } },
+        { rep: "KINH-01", code: "GM-02", ctrl: { get_value: () => "GM-02" } },
     ];
-    dlg._glass_applied_signature = pick.glass_signature([{ rep: "KINH_1", code: "GM-01" }]);
+    dlg._glass_applied_signature = pick.glass_signature([{ rep: "KINH-01", code: "GM-01" }]);
     dlg._render_display_model = () => {};
     dlg._find_form_row = () => row;
 
@@ -4755,6 +4759,16 @@ check("(25e) ĐIỀN cấu hình LẬP TRÌNH lúc mở dialog ⇒ ⛔ đánh d�
     try {
         const dlg = moDialogPanel(frm, row, (d) => {
             d._render_bom_info = proto._render_bom_info;   // bản THẬT
+            d._bom_meta = {
+                bom_code: "BOM-1",
+                variable_keys: {
+                    brand: "_brand", profile_system: "_profile_system",
+                    accessory_set: "_accessory_set", accessory_brand: "_accessory_brand",
+                    cost_template: "_cost_template", glass_override: "glass_master",
+                    glass_map: "glass_master_map", color_map: "color_master_map",
+                    extra_vars: "extra_vars", bom_name: "_bom_name", bom_set: "_bom_set",
+                },
+            };
         }, withOnchangeDialog);
         dlg._render_bom_info(true);
         eq(dlg.dialog.values.al_accessory_set, "ACC-1",
@@ -5180,61 +5194,92 @@ checkAsync("(27h) F3 — bulk async kết quả về còn lỗi phụ kiện ⇒
 
 // ═════════════════════════════════════════════════════════════════════════
 // (28) Kính đại diện (Item) + Hãng phụ kiện trong hộp thoại (2026-12-19)
-//   - KINH_xx của kính đại diện là Item HỢP LỆ: ⛔ cảnh báo «không phải kính
+//   - KINH-xx của kính đại diện là Item HỢP LỆ: ⛔ cảnh báo «không phải kính
 //     trong danh mục», phải set vào ô Link và dùng query kính đại diện.
 //   - Nhãn hiển thị lấy từ `glass_options` / `effective_name`.
 //   - Thêm ô «Hãng phụ kiện» (Link Brand) và lọc «Bộ phụ kiện» theo hãng.
 // ═════════════════════════════════════════════════════════════════════════
 
-check("(28a) pick.initial: kính đại diện (Item) ⇒ KINH_xx hợp lệ, set vào Link", () => {
+check("(28a) pick.initial: kính đại diện ⇒ chưa chọn kính thực tế thì để TRỐNG", () => {
     const g = {
         is_representative_glass: true, link_doctype: "Item",
-        rep: "KINH_1", default: "KINH_01", effective_code: "KINH_01",
+        rep: "KINH-01", default: "KINH-01", effective_code: "KINH-01",
         effective_source: "bom_default", effective_is_glass_master: false,
     };
+    // Chưa chọn (mã engine đang dùng chỉ là mã đại diện) ⇒ ô trống + trạng thái
+    // "Chưa chọn kính thực tế…", ⛔ nhét mã đại diện vào ô Link.
     eq(pick.initial(g, ""), {
-        code: "KINH_01", source: "bom_default", set_value: true, is_glass_master: true,
+        code: "", source: "unselected", set_value: false, is_glass_master: false,
+    });
+    // Đã chọn mã thực tế (mã chuẩn AL Glass Master) ⇒ ô nhận mã thực tế.
+    eq(pick.initial(Object.assign({}, g, { saved: "KINH-LOWE-24", effective_code: "KINH-LOWE-24" }), ""), {
+        code: "KINH-LOWE-24", source: "saved", set_value: true, is_glass_master: true,
+    });
+    // Client biết mã thực tế khác mã server đã tính ⇒ "pending".
+    eq(pick.initial(g, "KINH-LOWE-24"), {
+        code: "KINH-LOWE-24", source: "pending", set_value: true, is_glass_master: true,
     });
     eq(pick.is_representative(g), true);
-    eq(pick.link_doctype(g), "Item");
-    // Chỉ có `link_doctype: "Item"` (thiếu cờ) cũng nhận là kính đại diện.
+    eq(pick.link_doctype(g), "AL Glass Master",
+        "kính đại diện chọn mã chuẩn trong AL Glass Master, ⛔ Item đại diện");
+    eq(pick.link_doctype({ is_representative_glass: true, link_doctype: "AL Glass Master" }), "AL Glass Master");
     eq(pick.is_representative({ link_doctype: "Item" }), true);
-    eq(pick.link_doctype({ link_doctype: "Item" }), "Item");
-    // Nhóm cũ (AL Glass Master) giữ hành vi cũ: mã giữ chỗ ⛔ set vào Link.
+    // Nhóm cũ (kính cố định trên BOM, không đại diện) giữ hành vi cũ.
     const old = pick.initial({
-        default: "KINH_01", effective_code: "KINH_01",
+        default: "KINH-01", effective_code: "KINH-01",
         effective_source: "item_code", effective_is_glass_master: false,
     }, "");
-    eq(old, { code: "KINH_01", source: "item_code", set_value: false, is_glass_master: false });
+    eq(old, { code: "KINH-01", source: "item_code", set_value: false, is_glass_master: false });
     eq(pick.link_doctype({ is_representative_glass: false, link_doctype: "AL Glass Master" }), "AL Glass Master");
 });
 
-check("(28b) pick.status: kính đại diện ⛔ cảnh báo «không phải kính trong danh mục»", () => {
+check("(28b) pick.status: kính đại diện chưa chọn ⇒ câu rõ vị trí; ⛔ cảnh báo sai", () => {
+    const un = pick.status("unselected", {
+        label: "Kính cánh", is_representative_glass: true,
+    });
+    eq(un, {
+        text: "Chưa chọn kính thực tế cho vị trí «Kính cánh»."
+            + " Chọn mã kính chuẩn trong danh mục kính để tra giá, keo, nẹp liên quan.",
+        tone: "warn",
+    });
+    const noneRep = pick.status("none", { is_representative_glass: true });
+    assert(noneRep.text.indexOf("Chưa chọn kính thực tế cho vị trí này") >= 0, noneRep.text);
+    eq(noneRep.tone, "warn");
+    // Mã đại diện (dữ liệu cũ) ⛔ bị báo «không phải kính trong danh mục» /
+    // «chưa có trong danh mục» vì nó chỉ là mã giữ chỗ vị trí.
     const rep = pick.status("bom_default", {
-        code: "KINH_01", name: "Kính cường lực 10mm",
+        code: "KINH-01", name: "Kính cường lực 10mm",
         is_glass_master: false, is_representative_glass: true,
     });
     assert(rep.text.indexOf("không phải kính trong danh mục") < 0, rep.text);
-    eq(rep.tone, "muted");
-    assert(rep.text.indexOf("Kính cường lực 10mm (KINH_01)") >= 0, rep.text);
-    // Chỉ ô AL Glass Master mới dùng câu cảnh báo cũ.
-    const old = pick.status("bom_default", { code: "KINH_01", is_glass_master: false });
-    assert(old.text.indexOf("không phải kính trong danh mục") >= 0, old.text);
-    eq(old.tone, "warn");
+    assert(rep.text.indexOf("chưa có trong danh mục") < 0, rep.text);
+    assert(rep.text.indexOf("Kính cường lực 10mm (KINH-01)") >= 0, rep.text);
+    // Mã kính thực tế không tồn tại trong AL Glass Master ⇒ câu tiếng Việt có lối xử lý.
+    const old = pick.status("bom_default", { code: "KINH-01", is_glass_master: false });
+    eq(old, {
+        text: "Mã kính «KINH-01» chưa có trong danh mục kính chuẩn."
+            + " Chọn lại mã kính khác cho vị trí này.",
+        tone: "warn",
+    });
+    const invalid = pick.status("invalid", {});
+    assert(invalid.text.indexOf("chọn lại") >= 0 || invalid.text.indexOf("Chọn lại") >= 0, invalid.text);
+    eq(pick.status("invalid", { message: "Mã kính không tồn tại" }), {
+        text: "Mã kính không tồn tại", tone: "warn",
+    });
 });
 
 check("(28c) pick.option_label: ưu tiên tên đọc được, không phơi mã thô", () => {
     const g = {
         glass_options: [
-            { value: "KINH_01", label: "Kính cường lực 10mm" },
-            { value: "KINH_02", label: "Kính trắng 5mm" },
+            { value: "KINH-01", label: "Kính cường lực 10mm" },
+            { value: "KINH-02", label: "Kính trắng 5mm" },
         ],
-        effective_code: "KINH_02", effective_name: "Kính trắng 5mm",
+        effective_code: "KINH-02", effective_name: "Kính trắng 5mm",
     };
-    eq(pick.option_label(g, "KINH_01"), "Kính cường lực 10mm");
-    eq(pick.option_label(g, "KINH_02"), "Kính trắng 5mm");
-    eq(pick.option_label({ effective_code: "KINH_03", effective_name: "Kính mờ" }, "KINH_03"), "Kính mờ");
-    eq(pick.option_label({}, "KINH_04"), "KINH_04");
+    eq(pick.option_label(g, "KINH-01"), "Kính cường lực 10mm");
+    eq(pick.option_label(g, "KINH-02"), "Kính trắng 5mm");
+    eq(pick.option_label({ effective_code: "KINH-03", effective_name: "Kính mờ" }, "KINH-03"), "Kính mờ");
+    eq(pick.option_label({}, "KINH-04"), "KINH-04");
     eq(pick.option_label(g, ""), "");
 });
 
@@ -5282,7 +5327,16 @@ check("(28e) dialog: nạp/lưu _accessory_brand đúng nguồn (existing → me
         al_bom: "BOM-1",
         al_bom_vars: JSON.stringify({ _accessory_brand: "HANG-DA-LUU", _accessory_set: "ACC-1" }),
     };
-    dlg._bom_meta = { bom_code: "BOM-1", accessory_brand: "HANG-BOM", accessory_set_code: "ACC-BOM" };
+    dlg._bom_meta = {
+        bom_code: "BOM-1", accessory_brand: "HANG-BOM", accessory_set_code: "ACC-BOM",
+        variable_keys: {
+            brand: "_brand", profile_system: "_profile_system",
+            accessory_set: "_accessory_set", accessory_brand: "_accessory_brand",
+            cost_template: "_cost_template", glass_override: "glass_master",
+            glass_map: "glass_master_map", color_map: "color_master_map",
+            extra_vars: "extra_vars", bom_name: "_bom_name", bom_set: "_bom_set",
+        },
+    };
     dlg.dialog = { fields_dict: {} };
     const values = {};
     ["al_bom_name", "al_accessory_brand", "al_accessory_set", "al_profile_system",
@@ -5299,7 +5353,10 @@ check("(28e) dialog: nạp/lưu _accessory_brand đúng nguồn (existing → me
     eq(values.al_accessory_brand, "HANG-BOM");
     eq(values.al_accessory_set, "ACC-BOM");
     // _collect_overrides ghi _accessory_brand khi khác mặc định BOM.
-    const dlg2 = makeSaveDialog({ bom_meta: { accessory_brand: "HANG-BOM" } });
+    const dlg2 = makeSaveDialog({ bom_meta: {
+        accessory_brand: "HANG-BOM",
+        variable_keys: { accessory_brand: "_accessory_brand" },
+    } });
     dlg2._dialog_field_value = (fn) => (fn === "al_accessory_brand" ? "HANG-DA-LUU" : "");
     const over = dlg2._collect_overrides();
     eq(over._accessory_brand, "HANG-DA-LUU");
@@ -5308,65 +5365,226 @@ check("(28e) dialog: nạp/lưu _accessory_brand đúng nguồn (existing → me
     assert(!("_accessory_brand" in same), "brand trùng mặc định BOM ⇒ ⛔ ghi override rác");
 });
 
-check("(28f) dialog: ô kính đại diện dùng Link Item + query kính đại diện + nhãn tên", () => {
+check("(28f) dialog: mỗi mã kính đại diện trong BOM ⇒ 1 ô Link AL Glass Master, nhãn đọc được", () => {
+    const D = quotation.quotation.ItemParamDialog.prototype;
+    function makeGlassDialog(groups) {
+        const dlg = Object.create(D);
+        dlg.dialog = { fields_dict: {} };
+        ["size_vars_container", "glass_vars_container", "accessory_vars_container",
+            "color_vars_container", "system_vars_container", "input_vars_container"].forEach((fn) => {
+            dlg.dialog.fields_dict[fn] = { $wrapper: fakeDialogWrapper() };
+        });
+        dlg.child_doc = { al_bom: "BOM-1", al_bom_vars: "{}", qty: 1, name: "" };
+        dlg._var_meta = {};
+        dlg._ensure_variable_meta = () => {};
+        dlg._bind_auto_preview_listeners = () => {};
+        dlg._var_controls = [];
+        dlg._glass_controls = [];
+        dlg._color_controls = [];
+        dlg._dialog_ready = false;
+        dlg._glass_pending_recalc = false;
+        dlg._bom_meta = {
+            bom_code: "BOM-1", glass_groups: groups, color_groups: [], variables: [],
+            variable_keys: {
+                glass_override: "glass_master", glass_map: "glass_master_map",
+                color_map: "color_master_map", extra_vars: "extra_vars",
+            },
+        };
+        return dlg;
+    }
+    function render(dlg) {
+        const captured = [];
+        const oldMake = global.frappe.ui.form.make_control;
+        global.frappe.ui.form.make_control = (opts) => {
+            const ctrl = {
+                df: opts.df,
+                value: undefined,
+                $input: { on() { return this; }, off() { return this; } },
+                make_input() {}, refresh() {},
+                set_value(v) { this.value = v; },
+                get_value() { return this.value; },
+            };
+            captured.push(ctrl);
+            return ctrl;
+        };
+        try {
+            dlg._render_vars_container([], false);
+        } finally {
+            if (oldMake === undefined) delete global.frappe.ui.form.make_control;
+            else global.frappe.ui.form.make_control = oldMake;
+        }
+        return captured;
+    }
+
+    const rep1 = {
+        rep: "KINH-01", label: "Kính cánh đi", is_representative_glass: true, link_doctype: "Item",
+        default: "KINH-01", effective_code: "KINH-01", effective_source: "bom_default",
+        effective_is_glass_master: false,
+        glass_options: [{ value: "KINH-LOWE-24", label: "Kính Low-E 24mm" }],
+    };
+    const rep2 = {
+        rep: "KINH-02", label: "Kính vách cố định", is_representative_glass: true,
+        link_doctype: "AL Glass Master",
+        default: "KINH-02", effective_code: "KINH-02", effective_source: "bom_default",
+        effective_is_glass_master: false,
+    };
+    const dlg = makeGlassDialog([rep1, rep2]);
+    const captured = render(dlg);
+    eq(captured.length, 2, "BOM có 2 mã kính đại diện ⇒ phải dựng đúng 2 ô chọn kính");
+    const ctrl1 = captured[0];
+    const ctrl2 = captured[1];
+    eq(ctrl1.df.options, "AL Glass Master", "kính đại diện chọn mã chuẩn AL Glass Master");
+    eq(ctrl2.df.options, "AL Glass Master");
+    assert(typeof ctrl1.df.get_query !== "function", "⛔ còn query kính đại diện theo Item cũ");
+    eq(ctrl1.df.label, "Kính cánh đi", "nhãn ô đọc được từ metadata nhóm");
+    eq(ctrl2.df.label, "Kính vách cố định");
+    eq(ctrl1.value === undefined || ctrl1.value === "", true,
+        "chưa chọn kính thực tế ⇒ ô để TRỐNG, ⛔ nhét mã đại diện KINH-01");
+    eq(dlg._glass_controls.length, 2);
+    const e1 = dlg._glass_controls[0];
+    eq(e1.rep, "KINH-01");
+    eq(e1.is_representative_glass, true);
+    eq(e1.display_code, "");
+    eq(e1.source, "unselected");
+    eq(e1.group.rep, "KINH-01", "vị trí kính nhận đúng mã đại diện từ metadata BOM");
+    eq(e1.placeholder_code, "", "chưa chọn ⇒ không có mã giữ chỗ nào để hiển thị trong ô");
+    // Trạng thái chưa chọn + tên vị trí, ⛔ cảnh báo sai mã đại diện.
+    const status = pick.status(e1.source, {
+        code: e1.display_code, name: e1.display_name, label: e1.label,
+        is_glass_master: e1.is_glass_master, is_representative_glass: e1.is_representative_glass,
+    });
+    assert(status.text.indexOf("Chưa chọn kính thực tế cho vị trí «Kính cánh đi»") >= 0, status.text);
+    assert(status.text.indexOf("không phải kính trong danh mục") < 0, status.text);
+});
+
+check("(28g) chọn mã kính thực tế ⇒ lưu map theo mã đại diện + payload glass_summary chỉ mã thực tế", () => {
     const D = quotation.quotation.ItemParamDialog.prototype;
     const dlg = Object.create(D);
-    dlg.dialog = { fields_dict: {} };
-    ["size_vars_container", "glass_vars_container", "accessory_vars_container",
-        "color_vars_container", "system_vars_container", "input_vars_container"].forEach((fn) => {
-        dlg.dialog.fields_dict[fn] = { $wrapper: fakeDialogWrapper() };
-    });
-    dlg.child_doc = { al_bom: "BOM-1", al_bom_vars: "{}", qty: 1, name: "" };
+    dlg.child_doc = { name: "QTN-ITEM-28G", idx: 1, doctype: "Quotation Item", al_bom: "BOM-1", qty: 1 };
     dlg._var_meta = {};
-    dlg._ensure_variable_meta = () => {};
-    dlg._bind_auto_preview_listeners = () => {};
+    dlg._current_vars = [];
     dlg._var_controls = [];
-    dlg._glass_controls = [];
     dlg._color_controls = [];
-    dlg._dialog_ready = false;
-    dlg._glass_pending_recalc = false;
-    const repGroup = {
-        rep: "KINH_1", label: "Kính cánh", is_representative_glass: true, link_doctype: "Item",
-        effective_code: "KINH_01", default: "KINH_01", effective_source: "bom_default",
-        effective_is_glass_master: false, effective_name: "Kính cường lực 10mm",
-        glass_options: [{ value: "KINH_01", label: "Kính cường lực 10mm" }],
-        has_price: true, price: 300000, price_list: "BG 2026", price_approx: false,
+    dlg._bom_meta = {
+        bom_code: "BOM-1", item_code: "SP-01", item_name: "Sản phẩm 1",
+        glass_groups: [{
+            rep: "KINH-01", label: "Kính cánh đi",
+            is_representative_glass: true, link_doctype: "AL Glass Master",
+            default: "KINH-01", effective_code: "KINH-01", effective_source: "bom_default",
+            effective_is_glass_master: false,
+            glass_options: [{ value: "KINH-LOWE-24", label: "Kính Low-E 24mm" }],
+        }],
+        color_groups: [],
+        variables: [],
+        variable_keys: {
+            glass_override: "glass_master", glass_map: "glass_master_map",
+            color_map: "color_master_map", extra_vars: "extra_vars",
+        },
     };
-    dlg._bom_meta = { glass_groups: [repGroup], color_groups: [], variables: [] };
-    const captured = [];
-    const oldMake = global.frappe.ui.form.make_control;
-    global.frappe.ui.form.make_control = (opts) => {
-        const ctrl = {
-            df: opts.df,
-            value: undefined,
-            $input: { on() { return this; }, off() { return this; } },
-            make_input() {}, refresh() {},
-            set_value(v) { this.value = v; },
-            get_value() { return this.value; },
-        };
-        captured.push(ctrl);
-        return ctrl;
+    dlg.dialog = {
+        fields_dict: { extra_vars: { df: { data: [] } } },
+        get_value: () => "",
     };
-    try {
-        dlg._render_vars_container([], false);
-    } finally {
-        if (oldMake === undefined) delete global.frappe.ui.form.make_control;
-        else global.frappe.ui.form.make_control = oldMake;
-    }
-    eq(captured.length, 1, "phải dựng đúng 1 ô kính");
-    const ctrl = captured[0];
-    eq(ctrl.df.options, "Item", "kính đại diện chọn từ Item");
-    assert(typeof ctrl.df.get_query === "function", "phải có query kính đại diện");
-    const q = ctrl.df.get_query();
-    eq(q.query, "alumglass.al_bom_engine.doctype.al_bom_item.al_bom_item.glass_representative_item_query");
-    eq(ctrl.df.get_display("KINH_01"), "Kính cường lực 10mm");
-    eq(ctrl.value, "KINH_01", "mã KINH_xx hợp lệ phải được set vào ô Link");
-    eq(dlg._glass_controls.length, 1);
-    const entry = dlg._glass_controls[0];
-    eq(entry.is_representative_glass, true);
-    eq(entry.is_glass_master, true);
-    eq(entry.display_name, "Kính cường lực 10mm");
-    eq(entry.placeholder_code, "", "kính đại diện ⛔ là mã giữ chỗ");
+    dlg._dialog_field_value = () => "";
+    dlg._collect_row_values = () => ({ item_code: "SP-01", item_name: "Sản phẩm 1", al_bom: "BOM-1" });
+    let stored = "";
+    dlg._glass_controls = [{
+        rep: "KINH-01", label: "Kính cánh đi",
+        group: dlg._bom_meta.glass_groups[0],
+        ctrl: {
+            get_value: () => stored,
+            set_value(v) { stored = v; },
+        },
+        display_code: "",
+        display_name: "",
+        source: "unselected",
+        placeholder_code: "KINH-01",
+        is_glass_master: false,
+        is_representative_glass: true,
+        price_info: {},
+    }];
+    // Người dùng nhập mã kính thực tế (mã chuẩn trong AL Glass Master).
+    stored = "KINH-LOWE-24";
+    dlg._glass_controls[0].ctrl.get_value = () => "KINH-LOWE-24";
+    const vars = dlg._collect_vars();
+    eq(vars.glass_master_map, { "KINH-01": "KINH-LOWE-24" },
+        "lưu đúng glass_master_map[rep] = mã kính thực tế");
+    const payload = dlg._build_apply_payload({ vars_json: JSON.stringify(vars) }, {});
+    eq(payload.vars.glass_master_map, { "KINH-01": "KINH-LOWE-24" });
+    eq(payload.glass_count, 1);
+    assert(payload.glass_summary.indexOf("KINH-LOWE-24") >= 0, payload.glass_summary);
+    assert(payload.glass_summary.indexOf("KINH-01") < 0,
+        "glass_summary ⛔ chứa mã đại diện: " + payload.glass_summary);
+});
+
+check("(28h) server báo invalid_selection/needs_selection ⇒ dialog hiện đúng trạng thái + lối xử lý", () => {
+    const base = {
+        rep: "KINH-01", label: "Kính cánh đi", is_representative_glass: true,
+        link_doctype: "AL Glass Master", default: "", effective_is_glass_master: false,
+    };
+    // Server báo đã lưu mã nhưng mã không có trong AL Glass Master.
+    const invalid = pick.initial({
+        rep: "KINH-01", label: "Kính cánh đi", is_representative_glass: true,
+        link_doctype: "AL Glass Master", saved: "KHONG-CO",
+        effective_code: "KHONG-CO", effective_source: "saved",
+        effective_is_glass_master: false, invalid_selection: true,
+        status_message: "Mã kính «KHONG-CO» chưa có trong danh mục kính chuẩn. Chọn lại mã kính khác.",
+    }, "");
+    eq(invalid.code, "KHONG-CO", "giữ mã người dùng đã nhập để sửa");
+    eq(invalid.source, "invalid");
+    eq(invalid.is_glass_master, false);
+    assert(invalid.message.indexOf("chưa có trong danh mục") >= 0, invalid.message);
+    const st = pick.status(invalid.source, {
+        code: invalid.code, message: invalid.message,
+        is_representative_glass: true,
+    });
+    assert(st.text.indexOf("KHONG-CO") >= 0 && st.text.indexOf("Chọn lại") >= 0, st.text);
+    // Server báo chưa chọn kính thực tế.
+    const unchosen = pick.initial(Object.assign({}, base, {
+        needs_selection: true, effective_code: "", effective_source: "none",
+        status_message: "Chưa chọn kính thực tế cho vị trí «Kính cánh đi».",
+    }), "");
+    eq(unchosen.source, "unselected");
+    eq(unchosen.set_value, false);
+    // Server áp kính thực tế từ override ⇒ hiện đúng mã đó, ⛔ báo chưa chọn oan.
+    const ov = pick.initial(Object.assign({}, base, {
+        effective_code: "KINH-LOWE-24", effective_source: "override",
+        effective_is_glass_master: true,
+    }), "");
+    eq(ov, { code: "KINH-LOWE-24", source: "saved", set_value: true, is_glass_master: true });
+    eq(pick.applied_code({
+        rep: "KINH-01", is_representative_glass: true, link_doctype: "AL Glass Master",
+        effective_code: "KINH-LOWE-24", effective_source: "override",
+        effective_is_glass_master: true,
+    }), "KINH-LOWE-24");
+});
+
+check("(28i) giá kính nhận mã chuẩn server trả (alias) + bỏ kết quả nếu người dùng đổi mã giữa chừng", () => {
+    const D = quotation.quotation.ItemParamDialog.prototype;
+    const dlg = Object.create(D);
+    const seen = [];
+    let responder = null;
+    dlg._glass_price_requester_instance = () => ({
+        request(code, cb) { responder = { code, cb }; },
+    });
+    dlg._render_glass_state = function (entry, state) { seen.push({ entry, state }); };
+    const entry = { display_code: "ALIAS-KINH", display_name: "" };
+    dlg._fetch_glass_price(entry, "ALIAS-KINH");
+    eq(responder.code, "ALIAS-KINH");
+    // Server trả mã chuẩn khác mã alias người dùng gõ ⇒ vẫn phải nhận.
+    responder.cb({ ok: true, state: "ok", code: "KINH-LOWE-24", name: "Kính Low-E 24mm",
+        has_price: true, price: 300000 });
+    eq(entry.display_name, "Kính Low-E 24mm");
+    eq(seen[seen.length - 1].state.price.code, "KINH-LOWE-24");
+    eq(seen[seen.length - 1].state.price.has_price, true);
+    // Người dùng đổi sang mã khác trong lúc chờ ⇒ kết quả cũ bị bỏ.
+    const before = seen.length;
+    const entry2 = { display_code: "M1", display_name: "" };
+    dlg._fetch_glass_price(entry2, "M1");
+    entry2.display_code = "M2";
+    responder.cb({ ok: true, state: "ok", code: "M1", name: "Kính M1", has_price: true, price: 1 });
+    eq(seen.length, before + 1, "chỉ có lượt loading, ⛔ áp kết quả của M1 lên M2");
+    assert(seen[seen.length - 1].state.price.state === "loading");
 });
 
 function printSummary() {    console.log("\n" + "=".repeat(60));

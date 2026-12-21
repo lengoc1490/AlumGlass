@@ -10,7 +10,7 @@ Nguồn sự thật là 2 tệp ở thư mục gốc app:
 
 ## Cách chạy
 
-Hai patch tự chạy trong `migrate` (mục `[post_model_sync]` của
+Các patch tự chạy trong `migrate` (mục `[post_model_sync]` của
 `alumglass/patches.txt`), theo thứ tự:
 
 1. `alumglass.patches.v1_0.clean_master_data_for_reseed` — dọn sạch
@@ -27,17 +27,33 @@ Hai patch tự chạy trong `migrate` (mục `[post_model_sync]` của
    `BOM-CDMQ-2C-XF55` và đồng bộ `VS-CDMQ` theo `AL Variable Library` hiện
    tại (xem `docs/usage/vi-du-bom-mau-moi.vi.md`).
 4. `alumglass.patches.v1_0.sync_sample_master_data_20261219` — đợt bổ sung
-   2026-12-19 (idempotent): cài custom field `Item.al_is_glass_representative`
-   (nếu còn thiếu), gán `AL Accessory Set.brand` ("Hãng phụ kiện") cho các bộ
-   mẫu đang trống, tạo 10 Item kính đại diện `KINH_01`…`KINH_10` (`KINH`,
-   `al_is_glass_representative = 1`) kèm 10 `AL Glass Master` cùng mã (độ dày
-   + loại kính có trong `AL Glass Type`), gán `Item.al_glass_master` và tạo 10
-   `Item Price` mẫu (`Standard Selling`, VND) để engine có thông số/giá thật;
-   đánh cờ ẩn `AL Bom Item.is_glass_category` cho dòng BOM đã lưu; tạo 18 Item
-   sản phẩm (`SAN_PHAM`, `is_stock_item = 0`) và sửa `SAN_PHAM.is_group = 0`;
-   trỏ `representative_item` các BOM mẫu về mã sản phẩm
-   (`BOM-CDMQ-2C` / `BOM-CDMQ-2C-XF55` → `CDMQ-2C + FIX`,
+   2026-12-19, cập nhật 2026-12-21 (idempotent): cài custom field
+   `Item.al_is_glass_representative` (nếu còn thiếu), gán
+   `AL Accessory Set.brand` ("Hãng phụ kiện") cho các bộ mẫu đang trống; tạo
+   10 Item kính đại diện `KINH-01`…`KINH-10` (`KINH`,
+   `al_is_glass_representative = 1`) — **chỉ là mã đại diện**, ⛔ tạo `AL
+   Glass Master`/`Item Price` cùng mã, để trống `Item.al_glass_master`; dọn
+   10 `AL Glass Master` + 10 `Item Price` mẫu (`Standard Selling`) `KINH-xx`
+   (gồm mã cũ `KINH_01`…`KINH_10`) nếu đã lỡ tạo từ bản trước (giữ nguyên
+   glass master/Item Price chuẩn khác); đổi tên Item mẫu cũ `KINH_01`…
+   `KINH_10` (gạch dưới) sang `KINH-01`…`KINH-10` (gạch nối) qua
+   `rename_doc` để giữ tham chiếu (Item cũ không đúng dấu hiệu dữ liệu mẫu
+   giữ nguyên, không xoá); chuẩn hoá `AL Bom Item.supplier_location` (Nơi
+   cấp) về `CT`/`NM`;
+   đánh cờ ẩn `AL Bom Item.is_glass_category` cho dòng BOM đã lưu; tạo 18
+   Item sản phẩm (`SAN_PHAM`, `is_stock_item = 0`) và sửa
+   `SAN_PHAM.is_group = 0`; trỏ `representative_item` các BOM mẫu về mã sản
+   phẩm (`BOM-CDMQ-2C` / `BOM-CDMQ-2C-XF55` → `CDMQ-2C + FIX`,
    `BOM-CDMQ-4C` → `CDMQ-4C + FIX`).
+5. `alumglass.patches.v1_0.sync_sample_master_data_20261221` — chạy lại
+   idempotent bước dọn mẫu kính đại diện cũ (`AL Glass Master` + `Item Price`
+   `Standard Selling` mã `KINH-xx`, gồm mã cũ `KINH_01`…`KINH_10`, gỡ
+   `Item.al_glass_master`), đổi tên Item mẫu cũ `KINH_01`…`KINH_10` sang
+   `KINH-01`…`KINH-10`, tạo bổ sung Item `KINH-01`…`KINH-10` còn thiếu và
+   chuẩn hoá Nơi cấp `CT`/`NM` cho site đã ghi Patch Log của bản 2026-12-19
+   trước khi bản đó được sửa. Patch chuẩn hoá map `CT`/`NM` hoa-thường, `Công
+   trình`/`Công ty` → `CT`, `Nhà máy` → `NM`; giá trị lạ **giữ nguyên** và
+   được cảnh báo để chọn lại (Select chỉ nhận `CT`/`NM`).
 
 Chạy lại tay khi cần:
 
@@ -77,9 +93,9 @@ python3 standalone_tests/test_sample_data_parser.py
 | Vật tư suy từ bộ phụ kiện (chưa có ở `mau_data`) | 123 |
 | AL Variable Set | 25 |
 | Biến lựa chọn | `loai_khoa` (6 lựa chọn), `loai_ban_le` (3 lựa chọn) |
-| Item kính đại diện (bổ sung 2026-12-19) | 10 (`KINH_01`…`KINH_10`, nhóm `KINH`) |
-| AL Glass Master kính đại diện (bổ sung 2026-12-19) | 10 (cùng mã `KINH_01`…`KINH_10`, có độ dày + loại kính) |
-| Item Price kính đại diện (bổ sung 2026-12-19) | 10 (`Standard Selling`, VND; `KINH_01` = 300.000, `KINH_02` = 250.000) |
+| Item kính đại diện (bổ sung 2026-12-19; cập nhật 2026-12-21) | 10 Item (`KINH-01`…`KINH-10`, nhóm `KINH`, tích `al_is_glass_representative`) — chỉ là mã đại diện, `al_glass_master` để trống; Item mẫu cũ `KINH_01`…`KINH_10` được đổi tên sang mã gạch nối, giữ tham chiếu |
+| AL Glass Master kính đại diện | 0 — `AL Glass Master` chỉ chứa mã kính chuẩn (`KINH-LOWE-24`, `KINH-DON-8`…); bản 2026-12-21 dọn các bản ghi `KINH-xx` cũ nếu có |
+| Item Price kính đại diện | 0 — bản 2026-12-21 xoá 10 `Item Price` mẫu `KINH-xx` (`Standard Selling`) nếu đã lỡ tạo; không tạo lại |
 | Item sản phẩm (bổ sung 2026-12-19) | 18 (nhóm `SAN_PHAM`, `is_stock_item = 0`) |
 
 ## Mapping cột mẫu → field DocType

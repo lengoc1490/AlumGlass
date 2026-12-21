@@ -11,11 +11,9 @@ frappe.ui.form.on("AL Accessory Set", {
             return { query: "alumglass.api.product_item_query" };
         });
 
-        // "Default Color" (dòng Items — AL Accessory Item) — chỉ cho chọn
-        // AL Color Standard đã tích "Mau dai dien" (is_representative).
-        frm.set_query("default_color", "items", function() {
-            return { filters: { is_representative: 1 } };
-        });
+        // "Default Color" (dòng Items — AL Accessory Item): KHÔNG lọc cờ
+        // "Màu đại diện" nữa (Owner 2026-12-21) — mọi màu trong AL Color
+        // Standard đều chọn được; muốn màu mới thì tạo bản ghi Chuẩn màu.
     },
 
     cost_bucket: function(frm) {

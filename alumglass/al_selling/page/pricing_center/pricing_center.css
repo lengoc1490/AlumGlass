@@ -117,15 +117,32 @@
 .al-pc-card.is-collapsed .al-pc-card-body,
 .al-pc-card.is-collapsed [data-role="detail_root"] { display: none; }
 .al-pc-card.is-collapsed .al-pc-card-head { border-bottom: 0; }
-.al-pc-toggle {
-	border: 0;
-	background: transparent;
-	color: var(--al-pc-primary);
-	font-size: 12px;
+/* Nút thu gọn dùng chung cho mọi khối/nhóm trong trang (quy ước chung với
+   hộp thoại Quotation): cùng kiểu nút, icon ▾/▸, nhãn Thu gọn/Mở rộng, cùng
+   vị trí cuối hàng tiêu đề bên phải và cùng aria-expanded. */
+.al-pc-collapse-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex: 0 0 auto;
+	border: 1px solid #c9d4dc;
+	border-radius: 6px;
+	background: #fff;
+	color: var(--al-pc-primary-700);
+	font-size: 11px;
 	font-weight: 600;
+	line-height: 1.4;
+	padding: 2px 8px;
+	white-space: nowrap;
 	cursor: pointer;
-	padding: 2px 4px;
 }
+.al-pc-collapse-btn:hover { background: var(--al-pc-primary-50); }
+.al-pc-collapse-btn:focus-visible { outline: 2px solid var(--al-pc-primary-700); outline-offset: 2px; }
+.al-pc-collapse-icon { font-size: 12px; line-height: 1; }
+.al-pc-collapse-label { line-height: 1.2; }
+.al-pc-collapse-btn-all { padding: 4px 10px; font-size: 12px; }
+.al-pc-collapsible-head { cursor: pointer; }
+.al-pc-collapsible-head:focus-visible { outline: 2px solid var(--al-pc-primary-700); outline-offset: 2px; }
 .al-pc-count {
 	display: inline-flex;
 	align-items: center;
@@ -263,10 +280,11 @@
 	font-size: 11.5px;
 	color: var(--al-pc-muted);
 	display: -webkit-box;
-	-webkit-line-clamp: 2;
+	-webkit-line-clamp: 3;
 	-webkit-box-orient: vertical;
 	overflow: hidden;
 	line-height: 1.35;
+	white-space: pre-line;
 }
 .al-pc-tile-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--al-pc-muted); margin-top: 5px; }
 .al-pc-tile-foot {
@@ -715,7 +733,7 @@
 .al-pc-sum-desc {
 	min-width: 220px;
 	max-width: 460px;
-	white-space: normal;
+	white-space: pre-line;
 	word-break: break-word;
 	line-height: 1.45;
 	font-size: 11.5px;
@@ -884,17 +902,18 @@
 .al-pc-tile-row b { font-size: 12.5px; color: var(--al-pc-ink); min-width: 0; overflow-wrap: anywhere; }
 .al-pc-tile-desc { font-weight: 600; }
 .al-pc-tile-input { max-width: 190px; min-width: 110px; padding: 2px 6px; font-size: 12px; height: 26px; }
-.al-pc-collapse-btn { font-size: 11px; padding: 2px 8px; }
 .al-pc-panel.is-collapsed .al-pc-panel-body { display: none; }
 .al-pc-panel.is-collapsed .al-pc-panel-head { border-bottom: 0; }
 .al-pc-panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.al-pc-var-group-head { display: flex; align-items: center; gap: 6px; margin: 8px 0 4px; }
-.al-pc-group-toggle { border: 0; background: transparent; color: var(--al-pc-primary-700); font-size: 13px; line-height: 1; cursor: pointer; padding: 2px 4px; }
+.al-pc-var-group-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 8px 0 4px; }
+.al-pc-var-group-title { font-weight: 600; color: var(--al-pc-ink); min-width: 0; }
 .al-pc-group-body.is-collapsed { display: none; }
 .al-pc-lines-table { min-width: 1680px; }
 .al-pc-lines-table tbody.al-pc-lines-group-head-row td { background: var(--al-pc-surface-2); }
 .al-pc-lines-group-head td { background: #f1f6fb; font-size: 12px; padding: 6px 8px; border-top: 1px solid #c9d4dc; }
 .al-pc-lines-group-head b { margin-right: 8px; color: var(--al-pc-primary-700); }
+.al-pc-lines-group-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.al-pc-lines-group-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .al-pc-lines-group.is-collapsed .al-pc-lines-group-row { display: none; }
 .al-pc-lines-table td[data-line-color-cell] { min-width: 150px; }
 .al-pc-lines-table td[data-line-color-cell] .frappe-control { margin: 0; }
@@ -916,10 +935,9 @@
 .al-pc-panel-head,
 .al-pc-var-group-head,
 .al-pc-lines-group-head,
-.al-pc-analysis-head { cursor: pointer; }
-.al-pc-panel-head:focus-visible,
-.al-pc-var-group-head:focus-visible,
-.al-pc-lines-group-head:focus-visible,
-.al-pc-analysis-head:focus-visible { outline: 2px solid var(--al-pc-primary-700); outline-offset: 2px; }
+.al-pc-analysis-head,
+.al-pc-card-head.al-pc-collapsible-head { cursor: pointer; }
+.al-pc-card-head.al-pc-collapsible-head { align-items: center; }
+.al-pc-lines-table td[data-line-color-cell] .al-pc-color-input { max-width: 170px; }
 .al-pc-field-note.is-warning { color: var(--al-pc-amber-fg); font-weight: 600; }
 .al-pc-col-unit { display: block; font-size: 9.5px; font-weight: 400; color: var(--al-pc-muted); line-height: 1.2; }

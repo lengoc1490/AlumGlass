@@ -51,7 +51,7 @@ app_include_js = [
     # v1.1.2 (2026-11-25d): khối điều kiện trên dòng BOM dùng tiêu đề GỌN
     # (⛔ lặp câu quy tắc phía trên), câu nhắc đổi sang ô "Quy tắc chọn mã".
     # v1.2.0 (2026-12-19): ô «Mã hàng» lọc kính đại diện khi tích «Kính đại
-    # diện» + mặc định KINH_01 cho dòng kính mới.
+    # diện» + mặc định KINH-01 cho dòng kính mới.
     "/assets/alumglass/js/al_bom_item.js?v=1.2.0",
     # v1.0.3 (2026-12-15): ô «Lựa chọn» lấy danh sách theo biến ở ô «Nhóm
     # lựa chọn» (§12.2) + lọc dropdown chỉ biến Select, xử lý lỗi mạng/biến
@@ -98,7 +98,12 @@ app_include_js = [
     # v1.0.10 (2026-12-19b): ô kính đại diện dùng Link Item + query kính đại
     # diện, nhãn tên kính từ glass_options; thêm ô «Hãng phụ kiện» lọc bộ
     # phụ kiện theo hãng (accessory_set_query).
-    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.10",
+    # v1.0.11 (2026-12-21a): kính đại diện chọn mã kính thực tế theo vị trí
+    # (AL Glass Master), dialog đọc metadata server (variable_keys,
+    # variable_roles, zone…), nút thu gọn đồng nhất Pricing Center.
+    # v1.0.12 (2026-12-21b): cờ _calc_attempted — chỉ cảnh báo thiếu biến /
+    # chưa chọn kính / thiếu lựa chọn phụ kiện khi người dùng bấm tính/áp dụng.
+    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.12",
     # Đèn báo mã cũ: so dấu build của quotation.js với bản mong đợi — trình
     # duyệt còn cache doctype_js cũ thì báo người dùng (xem tệp + docs/ops).
     # v0.0.7 (2026-11-25c): dấu build mong đợi đổi theo quotation.js.
@@ -115,7 +120,9 @@ app_include_js = [
     # v0.0.16 (2026-12-17b): dấu build mới theo quotation_dialog_core v1.0.8.
     # v0.0.17 (2026-12-19a): dấu build mới theo quotation_dialog_core v1.0.9.
     # v0.0.18 (2026-12-19b): dấu build mới theo quotation_dialog_core v1.0.10.
-    "/assets/alumglass/js/build_beacon.js?v=0.0.18",
+    # v0.0.19 (2026-12-21a): dấu build mới theo quotation_dialog_core v1.0.11.
+    # v0.0.20 (2026-12-21b): dấu build mới theo quotation_dialog_core v1.0.12.
+    "/assets/alumglass/js/build_beacon.js?v=0.0.20",
 ]
 app_include_css = [
     "/assets/alumglass/css/formula_fix.css?v=1.0.0",

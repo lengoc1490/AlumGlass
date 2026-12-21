@@ -106,7 +106,7 @@ class ALBOM(Document):
         ):
             frappe.throw(f"Mẫu tính giá chi phí «{cost_template}» không tồn tại.")
         self._validate_slug_uniqueness()
-        # Dòng kính mới chưa có mã vật tư ⇒ mặc định KINH_01 + tích «Kính
+        # Dòng kính mới chưa có mã vật tư ⇒ mặc định KINH-01 + tích «Kính
         # đại diện»; đồng thời điền category/line_name từ slug nếu còn trống.
         apply_glass_representative_defaults(self.items)
         # V6 Phase 1d: doc_events validate trên child KHÔNG chạy khi parent save

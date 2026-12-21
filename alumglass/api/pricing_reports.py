@@ -72,19 +72,30 @@ ENUM_LABELS = {
     "WOOD_GRAIN": _("Vân gỗ"),
 }
 
-#: Nhãn đọc được cho giá trị «Nơi cấp» (CT/NM); giá trị khác giữ nguyên nguyên văn.
+#: Nhãn «Nơi cấp» hiển thị đúng viết tắt CT/NM như Select trên AL Bom Item;
+#: giá trị khác (vd «Kho A») giữ nguyên nguyên văn.
 SUPPLIER_LOCATION_LABELS = {
-    "CT": _("Công ty"),
-    "NM": _("Nhà máy"),
+    "CT": "CT",
+    "NM": "NM",
 }
 
 
 def supplier_location_label(value):
-    """Nhãn Nơi cấp dùng chung cho màn/báo cáo/in/Excel (CT → Công ty, NM → Nhà máy)."""
+    """Nhãn Nơi cấp dùng chung cho màn/báo cáo/in/Excel (CT/NM giữ đúng viết tắt)."""
     text = str(value or "").strip()
     if not text:
         return ""
     return SUPPLIER_LOCATION_LABELS.get(text.upper(), text)
+
+
+def materials_unit_note():
+    """Ghi chú đơn vị dưới bảng Chi tiết vật tư (báo cáo HTML + Excel dùng chung)."""
+    return _(
+        "Đơn vị: Tổng Dài chỉ tính cho vật tư dạng dài, theo mm; kính và tấm 2D "
+        "không hiển thị Tổng Dài. KL: nhôm và VTP dạng dài = Tổng Dài × Trọng lượng / 1000; "
+        "kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện và VTP đếm số lượng = Tổng SL. "
+        "«—» = không có số liệu."
+    )
 
 
 #: Biến kỹ thuật nội bộ — ⛔ đưa vào mô tả/ bản in khách.
@@ -202,12 +213,37 @@ def _html_to_text(raw):
     return "\n".join(ln for ln in lines if ln)
 
 
-def _enum_label(value):
+_ENUM_CATALOG_CACHE = None
+
+
+def _loaded_enum_labels():
+    """Nhãn enum đọc từ bảng dịch của app (vi.csv) + bảng dự phòng trong mã."""
+    global _ENUM_CATALOG_CACHE
+    if _ENUM_CATALOG_CACHE is not None:
+        return _ENUM_CATALOG_CACHE
+    catalog = {k.upper(): v for k, v in ENUM_LABELS.items()}
+    try:
+        import csv as _csv
+        import os as _os
+        path = _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))),
+                             "translations", "vi.csv")
+        with open(path, encoding="utf-8-sig", newline="") as fh:
+            for row in _csv.reader(fh):
+                if len(row) >= 2 and str(row[0]).strip() and str(row[1]).strip():
+                    catalog.setdefault(str(row[0]).strip().upper(), str(row[1]).strip())
+    except Exception:
+        pass
+    _ENUM_CATALOG_CACHE = catalog
+    return catalog
+
+
+def _enum_label(value, enum_labels=None):
     """Nhãn tiếng Việt cho giá trị Select; fallback đọc được, ⛔ mã thô."""
     text = str(value if value is not None else "").strip()
     if not text:
         return ""
-    mapped = ENUM_LABELS.get(text.upper())
+    catalog = enum_labels if isinstance(enum_labels, dict) and enum_labels else _loaded_enum_labels()
+    mapped = catalog.get(text.upper())
     if mapped:
         return mapped
     # Giá trị đã là chữ người đọc (có dấu / có khoảng trắng) ⇒ giữ nguyên.
@@ -223,24 +259,39 @@ def _enum_label(value):
     return text
 
 
-def _sanitize_enum_text(text):
+def _sanitize_enum_text(text, enum_labels=None):
     """Thay mã enum đã biết trong chuỗi tham số bằng nhãn tiếng Việt."""
     raw = str(text or "")
     if not raw:
         return ""
-    for code, label in ENUM_LABELS.items():
+    catalog = enum_labels if isinstance(enum_labels, dict) and enum_labels else _loaded_enum_labels()
+    for code, label in catalog.items():
         raw = re.sub(r"(?<![A-Za-z0-9_])" + re.escape(code) + r"(?![A-Za-z0-9_])", label, raw)
     return raw
 
 
-def _is_technical_key(key):
-    clean = str(key or "").strip().lower().replace(" ", "_")
-    return bool(clean) and (
-        clean.startswith("_") or clean in TECHNICAL_PARAM_KEYS or clean.endswith("_map")
-    )
+def _norm_param_key(key):
+    return str(key or "").strip().lower().replace(" ", "_")
 
 
-def _strip_technical_lines(text):
+def _technical_key_set(technical_keys=None):
+    keys = {_norm_param_key(k) for k in TECHNICAL_PARAM_KEYS if k}
+    for key in technical_keys or []:
+        clean = _norm_param_key(key)
+        if clean:
+            keys.add(clean)
+    return keys
+
+
+def _is_technical_key(key, technical_keys=None):
+    clean = _norm_param_key(key)
+    if not clean:
+        return False
+    keys = _technical_key_set(technical_keys)
+    return clean.startswith("_") or clean in keys or clean.endswith("_map")
+
+
+def _strip_technical_lines(text, technical_keys=None, enum_labels=None):
     """Bỏ mục tham số kỹ thuật nội bộ (cả đoạn «·») khỏi mô tả gửi khách."""
     lines = []
     for line in str(text or "").split("\n"):
@@ -254,9 +305,9 @@ def _strip_technical_lines(text):
                 continue
             if ":" in part:
                 key = part.split(":", 1)[0]
-                if _is_technical_key(key):
+                if _is_technical_key(key, technical_keys):
                     continue
-            kept.append(_sanitize_enum_text(part))
+            kept.append(_sanitize_enum_text(part, enum_labels))
         if kept:
             lines.append(" · ".join(kept))
     return "\n".join(lines)
@@ -328,13 +379,25 @@ def _bucket_group(code):
 
 def _bucket_label(code, bucket_labels=None):
     group = _bucket_group(code)
+    labels = bucket_labels or {}
+    # Ưu tiên nhãn thật từ AL Cost Bucket (metadata máy chủ trả); bảng dự
+    # phòng trong mã chỉ dùng khi site chưa có metadata.
+    if labels.get(code):
+        return labels[code]
+    if labels.get(group):
+        return labels[group]
     for key, label, _uom in MATERIAL_GROUPS:
         if key == group:
             return label
+    return DEFAULT_BUCKET_LABELS.get(code, _("Nhóm vật tư khác"))
+
+
+def _material_group_specs(bucket_labels=None):
     labels = bucket_labels or {}
-    return labels.get(code) or labels.get(group) or DEFAULT_BUCKET_LABELS.get(
-        code, _("Nhóm vật tư khác")
-    )
+    return [
+        (code, labels.get(code) or label, uom)
+        for code, label, uom in MATERIAL_GROUPS
+    ]
 
 
 def _line_total_qty(line):
@@ -389,7 +452,7 @@ def _fmt_dimension_value(value):
     return _fmt_num(n, 3).rstrip("0").rstrip(",")
 
 
-def _extract_dimensions(row, vars_dict):
+def _extract_dimensions(row, vars_dict, options=None):
     """Tách kích thước thành 2 cột Rộng / Cao (mm).
 
     Nguồn ưu tiên: danh sách `sizes` → biến W/H → chuỗi `dimensions`
@@ -401,26 +464,34 @@ def _extract_dimensions(row, vars_dict):
         for item in sizes:
             if not isinstance(item, dict):
                 continue
+            role = str(item.get("ui_role") or "").strip()
             key = " ".join(
                 str(item.get(k) or "") for k in ("var_name", "label", "var_label")
             ).lower()
             val = item.get("value")
             if val in (None, ""):
                 continue
-            if re.search(r"rộng|width|\bw\b|^w_", key) and not re.search(r"cao|height", key):
+            is_w = role == "width" or (
+                not role and re.search(r"rộng|width|\bw\b|^w_", key)
+                and not re.search(r"cao|height", key)
+            )
+            is_h = role == "height" or (
+                not role and re.search(r"cao|height|\bh\b|^h_", key)
+            )
+            if is_w:
                 if width is None:
                     width = val
-            elif re.search(r"cao|height|\bh\b|^h_", key):
+            elif is_h:
                 if height is None:
                     height = val
     if isinstance(vars_dict, dict):
         if width is None:
-            for k in ("W_mm", "width", "w"):
+            for k in _role_var_candidates(options, "width", ("W_mm", "width", "w")):
                 if vars_dict.get(k) not in (None, ""):
                     width = vars_dict.get(k)
                     break
         if height is None:
-            for k in ("H_mm", "height", "h"):
+            for k in _role_var_candidates(options, "height", ("H_mm", "height", "h")):
                 if vars_dict.get(k) not in (None, ""):
                     height = vars_dict.get(k)
                     break
@@ -438,7 +509,7 @@ def _extract_dimensions(row, vars_dict):
     return _fmt_dimension_value(width), _fmt_dimension_value(height)
 
 
-def _row_dimension_text(row, vars_dict):
+def _row_dimension_text(row, vars_dict, options=None):
     sizes = row.get("sizes")
     if isinstance(sizes, list):
         width = height = None
@@ -446,17 +517,25 @@ def _row_dimension_text(row, vars_dict):
         for item in sizes:
             if not isinstance(item, dict):
                 continue
+            role = str(item.get("ui_role") or "").strip()
             key = " ".join(
                 str(item.get(k) or "") for k in ("var_name", "label", "var_label")
             ).lower()
             val = item.get("value")
             if val in (None, ""):
                 continue
-            if re.search(r"rộng|width|\bw\b|^w_", key) and not re.search(r"cao|height", key):
+            is_w = role == "width" or (
+                not role and re.search(r"rộng|width|\bw\b|^w_", key)
+                and not re.search(r"cao|height", key)
+            )
+            is_h = role == "height" or (
+                not role and re.search(r"cao|height|\bh\b|^h_", key)
+            )
+            if is_w:
                 if width is None:
                     width = val
                     unit = unit or str(item.get("unit") or "")
-            elif re.search(r"cao|height|\bh\b|^h_", key):
+            elif is_h:
                 if height is None:
                     height = val
                     unit = unit or str(item.get("unit") or "")
@@ -464,8 +543,15 @@ def _row_dimension_text(row, vars_dict):
             suffix = (" " + unit) if unit and re.search(r"mm|cm|m$", unit, re.I) else ""
             return "{0} \u00d7 {1}{2}".format(width, height, suffix if "mm" in suffix else "")
     if isinstance(vars_dict, dict):
-        width = vars_dict.get("W_mm") or vars_dict.get("width") or vars_dict.get("w")
-        height = vars_dict.get("H_mm") or vars_dict.get("height") or vars_dict.get("h")
+        width = height = None
+        for k in _role_var_candidates(options, "width", ("W_mm", "width", "w")):
+            if vars_dict.get(k) not in (None, ""):
+                width = vars_dict.get(k)
+                break
+        for k in _role_var_candidates(options, "height", ("H_mm", "height", "h")):
+            if vars_dict.get(k) not in (None, ""):
+                height = vars_dict.get(k)
+                break
         if width not in (None, "") and height not in (None, ""):
             return "{0} \u00d7 {1} mm".format(width, height)
     return _sanitize_enum_text(str(row.get("params_text") or "").strip())
@@ -548,7 +634,7 @@ def _split_glass_codes(value):
     return [raw]
 
 
-def _row_glass_summary(row, vars_dict=None, result=None, glass_names=None):
+def _row_glass_summary(row, vars_dict=None, result=None, glass_names=None, options=None):
     """Diễn giải phần kính: `glass_summary` → dòng kính trong kết quả → vars."""
     data = row if isinstance(row, dict) else {}
     names = glass_names or {}
@@ -577,13 +663,16 @@ def _row_glass_summary(row, vars_dict=None, result=None, glass_names=None):
     # Dự phòng từ biến: bản đồ kính theo vị trí / kính chọn chung.
     codes = []
     vars_dict = vars_dict if isinstance(vars_dict, dict) else {}
-    glass_map = vars_dict.get("glass_master_map")
+    keys = _var_keys_for(options)
+    glass_map_key = str(keys.get("glass_map") or "").strip() or "glass_master_map"
+    glass_override_key = str(keys.get("glass_override") or "").strip() or "glass_master"
+    glass_map = vars_dict.get(glass_map_key)
     if isinstance(glass_map, dict):
         for value in glass_map.values():
             for part in _split_glass_codes(value):
                 if part and part not in codes:
                     codes.append(part)
-    for part in _split_glass_codes(vars_dict.get("glass_master")):
+    for part in _split_glass_codes(vars_dict.get(glass_override_key)):
         if part and part not in codes:
             codes.append(part)
     found = []
@@ -597,7 +686,7 @@ def _row_glass_summary(row, vars_dict=None, result=None, glass_names=None):
     return ", ".join(found)
 
 
-def _row_accessory_refs(row, vars_dict=None):
+def _row_accessory_refs(row, vars_dict=None, options=None):
     """Các nguồn mã bộ phụ kiện của dòng (ưu tiên dữ liệu dòng → biến)."""
     data = row if isinstance(row, dict) else {}
     refs = []
@@ -606,17 +695,24 @@ def _row_accessory_refs(row, vars_dict=None):
         if value and value not in refs:
             refs.append(value)
     vars_dict = vars_dict if isinstance(vars_dict, dict) else {}
-    for key in ("_accessory_set", "accessory_set", "accessory_set_name"):
+    keys = _var_keys_for(options)
+    candidates = [
+        str(keys.get("accessory_set") or "").strip(),
+        "_accessory_set", "accessory_set", "accessory_set_name",
+    ]
+    for key in candidates:
+        if not key:
+            continue
         value = str(vars_dict.get(key) or "").strip()
         if value and value not in refs:
             refs.append(value)
     return refs
 
 
-def _row_accessory_summary(row, vars_dict=None, accessory_names=None, extra_refs=None):
+def _row_accessory_summary(row, vars_dict=None, accessory_names=None, extra_refs=None, options=None):
     """Diễn giải phần phụ kiện (bộ phụ kiện); ⛔ phơi mã chưa có tên."""
     names = accessory_names or {}
-    refs = _row_accessory_refs(row, vars_dict)
+    refs = _row_accessory_refs(row, vars_dict, options)
     for value in extra_refs or []:
         value = str(value or "").strip()
         if value and value not in refs:
@@ -638,7 +734,7 @@ def _row_accessory_summary(row, vars_dict=None, accessory_names=None, extra_refs
 
 
 def _row_display_extras(row, vars_dict=None, result=None, glass_names=None,
-                        accessory_names=None, extra_accessory_refs=None):
+                        accessory_names=None, extra_accessory_refs=None, options=None):
     """Tên kính + bộ phụ kiện hiển thị của một dòng (nguồn chung cho báo cáo/Excel)."""
     data = row if isinstance(row, dict) else {}
     if vars_dict is None:
@@ -649,9 +745,10 @@ def _row_display_extras(row, vars_dict=None, result=None, glass_names=None,
         result = data.get("result")
         if not isinstance(result, dict):
             result = _parse_json_obj(result) or _parse_json_obj(data.get("al_bom_result"))
-    glass_text = _row_glass_summary(data, vars_dict, result, glass_names)
+    glass_text = _row_glass_summary(data, vars_dict, result, glass_names, options=options)
     accessory_text = _row_accessory_summary(
-        data, vars_dict, accessory_names, extra_refs=extra_accessory_refs
+        data, vars_dict, accessory_names, extra_refs=extra_accessory_refs,
+        options=options,
     )
     return glass_text, accessory_text
 
@@ -675,46 +772,407 @@ def _compact_text(text):
     return re.sub(r"\s+", " ", str(text or "")).strip().casefold()
 
 
-def _compose_full_description(raw_desc, name, params_text="", glass_text="", accessory_text=""):
-    """Diễn giải đầy đủ cho bản in/báo cáo: tên SP + mô tả + kính + phụ kiện + thông số.
+def _lower_first(text):
+    text = str(text or "").strip()
+    if not text:
+        return ""
+    return text[:1].lower() + text[1:]
 
-    Dùng CHUNG một nguồn cho mọi báo cáo/Excel (⛔ rút gọn lệch giữa các màn/in).
-    Phần tham số kỹ thuật nội bộ đã bị lọc bởi `_strip_technical_lines`.
+
+def _human_readable_text(value):
+    """Chữ người đọc cho hãng/hệ/tên: giữ nguyên chữ có dấu/khoảng trắng.
+
+    Mã ALLCAPS / gạch dưới (XINGFA, XINGFA_55, DRAHO) chỉ chuẩn hoá chữ hoa
+    đầu từ — ⛔ giữ mã kỹ thuật thô trong diễn giải khách nhìn thấy.
     """
-    desc = _html_to_text(raw_desc) if raw_desc else ""
-    desc = _strip_technical_lines(desc)
-    item_name = _strip_technical_lines(str(name or "").strip())
-    if item_name and desc:
-        if _compact_text(item_name) not in _compact_text(desc):
-            desc = item_name + "\n" + desc
-    elif item_name and not desc:
-        desc = item_name
+    text = _strip_technical_lines(_sanitize_enum_text(str(value or "").strip())).strip()
+    if not text:
+        return ""
+    if re.search(r"[^\x00-\x7f]", text) or " " in text:
+        return text
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_\-]*", text):
+        words = [w for w in re.split(r"[_\-]+", text) if w]
+        if words:
+            return " ".join(w[:1].upper() + w[1:].lower() for w in words)
+    return text
 
-    def _append_labeled(base, label, value):
-        text = _strip_technical_lines(_sanitize_enum_text(str(value or "").strip()))
-        if not text or _is_code_like(text):
-            return base
-        prefix = label + ":"
-        line = text if text.casefold().startswith(prefix.casefold()) else "{0} {1}".format(prefix, text)
-        # ⛔ lặp lại dòng đã có trong mô tả (vd dữ liệu lưu đã gồm Kính/Phụ kiện).
-        if _compact_text(line) in _compact_text(base):
-            return base
-        return (base + "\n" + line).strip() if base else line
 
-    desc = _append_labeled(desc, _("Kính"), glass_text)
-    desc = _append_labeled(desc, _("Phụ kiện"), accessory_text)
+def _var_keys_for(options):
+    opts = options if isinstance(options, dict) else {}
+    keys = opts.get("variable_keys")
+    return keys if isinstance(keys, dict) else {}
 
-    params = _strip_technical_lines(str(params_text or "").strip())
+
+def _pick_var(vars_dict, names):
+    if not isinstance(vars_dict, dict):
+        return ""
+    for name in names or []:
+        key = str(name or "").strip()
+        if not key:
+            continue
+        val = vars_dict.get(key)
+        if val not in (None, "", [], {}):
+            return val
+    return ""
+
+
+def _role_var_name(options, role):
+    opts = options if isinstance(options, dict) else {}
+    roles = opts.get("variable_roles")
+    entry = roles.get(role) if isinstance(roles, dict) else None
+    if isinstance(entry, dict):
+        return str(entry.get("var_name") or "").strip()
+    return ""
+
+
+def _role_entries(options, role):
+    opts = options if isinstance(options, dict) else {}
+    roles = opts.get("variable_roles")
+    entry = roles.get(role) if isinstance(roles, dict) else None
+    if isinstance(entry, dict):
+        return entry
+    return {}
+
+
+def _role_var_candidates(options, role, fallback=()):
+    names = []
+    entry = _role_entries(options, role)
+    name = str(entry.get("var_name") or "").strip()
+    if name:
+        names.append(name)
+    for item in fallback or ():
+        if item and item not in names:
+            names.append(item)
+    return names
+
+
+def _color_var_candidates(options, fallback=()):
+    names = []
+    opts = options if isinstance(options, dict) else {}
+    roles = opts.get("variable_roles")
+    if isinstance(roles, dict):
+        for name in roles.get("color_vars") or []:
+            key = str(name or "").strip()
+            if key and key not in names:
+                names.append(key)
+    entry = _role_entries(options, "color")
+    name = str(entry.get("var_name") or "").strip()
+    if name and name not in names:
+        names.append(name)
+    for item in fallback or ():
+        if item and item not in names:
+            names.append(item)
+    return names
+
+
+def _resolve_display_color(code, color_names=None):
+    """Nhãn màu đọc được; mã chưa có tên ⇒ chữ người đọc hoặc rỗng (⛔ phơi mã)."""
+    clean = str(code or "").strip()
+    if not clean:
+        return ""
+    mapped = str((color_names or {}).get(clean) or "").strip()
+    if mapped and mapped != clean:
+        return _strip_technical_lines(mapped)
+    if not _is_code_like(clean):
+        return _strip_technical_lines(_sanitize_enum_text(clean))
+    human = _enum_label(clean)
+    return human if human and not _is_code_like(human) else ""
+
+
+def _color_names_for(row, options):
+    names = {}
+    data = row if isinstance(row, dict) else {}
+    for key in ("_color_names", "color_names"):
+        raw = data.get(key)
+        if isinstance(raw, dict):
+            for code, label in raw.items():
+                if code and label:
+                    names[str(code)] = str(label)
+    if isinstance(options, dict) and isinstance(options.get("color_names"), dict):
+        for code, label in options["color_names"].items():
+            if code and label:
+                names[str(code)] = str(label)
+    return names
+
+
+def _profile_names_for(row, options):
+    names = {}
+    data = row if isinstance(row, dict) else {}
+    for key in ("_profile_names", "profile_names"):
+        raw = data.get(key)
+        if isinstance(raw, dict):
+            names.update({str(k): str(v) for k, v in raw.items() if k and v})
+    if isinstance(options, dict) and isinstance(options.get("profile_names"), dict):
+        names.update({str(k): str(v) for k, v in options["profile_names"].items() if k and v})
+    return names
+
+
+def _line_color_codes(result, groups):
+    codes = []
+    result = result if isinstance(result, dict) else {}
+    for line in result.get("lines") or []:
+        if not isinstance(line, dict):
+            continue
+        if _bucket_group(line.get("cost_bucket")) not in groups:
+            continue
+        code = str(line.get("color") or "").strip()
+        if code and code not in codes:
+            codes.append(code)
+    return codes
+
+
+def _join_resolved_colors(codes, color_names, limit=4):
+    labels = []
+    seen = set()
+    for code in codes or []:
+        label = _resolve_display_color(code, color_names)
+        if not label:
+            continue
+        key = label.casefold()
+        if key not in seen:
+            seen.add(key)
+            labels.append(label)
+        if len(labels) >= limit:
+            break
+    return ", ".join(labels)
+
+
+def description_context_from_row(row, options=None, glass_text=None, accessory_text=None):
+    """Gom dữ liệu diễn giải sản phẩm từ dòng (vars/result/BOM) — dùng chung mọi nơi.
+
+    Trả dict các dòng có dữ liệu; khoá rỗng = không hiện dòng đó (⛔ bịa).
+    """
+    data = row if isinstance(row, dict) else {}
+    opts = options if isinstance(options, dict) else {}
+    vars_dict = data.get("vars")
+    if not isinstance(vars_dict, dict):
+        vars_dict = _parse_json_obj(data.get("al_bom_vars"))
+    result = data.get("result")
+    if not isinstance(result, dict):
+        result = _parse_json_obj(result) or _parse_json_obj(data.get("al_bom_result"))
+    result = result if isinstance(result, dict) else {}
+    color_names = _color_names_for(data, opts)
+    profile_names = _profile_names_for(data, opts)
+    glass_names = opts.get("glass_names") if isinstance(opts.get("glass_names"), dict) else {}
+    accessory_names = opts.get("accessory_names") if isinstance(opts.get("accessory_names"), dict) else {}
+
+    if glass_text is None or accessory_text is None:
+        auto_glass, auto_acc = _row_display_extras(
+            data, vars_dict, result, glass_names, accessory_names, options=opts
+        )
+        if glass_text is None:
+            glass_text = auto_glass
+        if accessory_text is None:
+            accessory_text = auto_acc
+
+    keys = _var_keys_for(opts)
+    enum_labels = opts.get("enum_labels") if isinstance(opts.get("enum_labels"), dict) else None
+    profile_key = str(keys.get("profile_system") or "").strip()
+    profile_raw = data.get("profile_system") or data.get("profile_system_name") or _pick_var(
+        vars_dict, ([profile_key] if profile_key else []) + ["profile_system", "_profile_system"]
+    )
+    profile = ""
+    if profile_raw not in (None, ""):
+        raw_text = str(profile_raw).strip()
+        profile = profile_names.get(raw_text) or _human_readable_text(raw_text)
+
+    brand_key = str(keys.get("brand") or "").strip()
+    brand_raw = (
+        data.get("brand") or data.get("aluminum_brand")
+        or _pick_var(vars_dict, ([brand_key] if brand_key else []) + ["brand", "_brand"])
+    )
+    origin_raw = data.get("aluminum_origin") or _pick_var(
+        vars_dict, ["aluminum_origin", "origin", "xuat_xu"]
+    )
+    origin_label = _enum_label(origin_raw, enum_labels) if origin_raw not in (None, "") else ""
+    aluminum_text = _human_readable_text(brand_raw)
+    if aluminum_text and not profile:
+        if not aluminum_text.casefold().startswith("nhôm"):
+            aluminum_text = "Nhôm " + aluminum_text
+        if origin_label and origin_label.casefold() not in aluminum_text.casefold():
+            aluminum_text = aluminum_text + " " + _lower_first(origin_label)
+    elif profile:
+        # Mẫu B: đã có «Hệ profile» thì không lặp thêm dòng «Nhôm» từ hãng BOM.
+        aluminum_text = ""
+
+    al_color_codes = _line_color_codes(result, ("VL_NHOM",))
+    if not al_color_codes:
+        color_role = _role_var_name(opts, "color")
+        al_color_val = data.get("aluminum_color") or _pick_var(
+            vars_dict,
+            _color_var_candidates(opts, ([color_role] if color_role else []) + ["aluminum_color"]),
+        )
+        if al_color_val not in (None, ""):
+            al_color_codes = [str(al_color_val).strip()]
+    al_color = _join_resolved_colors(al_color_codes, color_names)
+    surface_raw = data.get("aluminum_surface") or _pick_var(
+        vars_dict, ["aluminum_surface", "surface", "surface_finish", "be_mat"]
+    )
+    surface_label = _enum_label(surface_raw, enum_labels) if surface_raw not in (None, "") else ""
+    if surface_label and al_color:
+        aluminum_color_text = "{0} màu {1}".format(surface_label, _lower_first(al_color))
+    elif surface_label:
+        aluminum_color_text = surface_label
+    else:
+        aluminum_color_text = al_color
+
+    acc_brand_key = str(keys.get("accessory_brand") or "").strip()
+    acc_brand_raw = data.get("accessory_brand") or _pick_var(
+        vars_dict,
+        ([acc_brand_key] if acc_brand_key else []) + ["accessory_brand", "_accessory_brand"],
+    )
+    accessory_brand_text = _human_readable_text(acc_brand_raw)
+
+    acc_color_codes = _line_color_codes(result, ("VL_PK", "VL_VTP"))
+    if not acc_color_codes:
+        acc_color_vars = _color_var_candidates(
+            opts, ["accessory_color", "pk_color", "accessory_item_color"]
+        )
+        acc_color_val = data.get("accessory_color") or _pick_var(vars_dict, acc_color_vars)
+        if acc_color_val not in (None, ""):
+            acc_color_codes = [str(acc_color_val).strip()]
+    accessory_color_text = _join_resolved_colors(acc_color_codes, color_names)
+
+    glass_value = _display_value(glass_text) if glass_text else ""
+    if glass_value and _is_code_like(glass_value):
+        glass_value = ""
+    technical_keys = opts.get("technical_param_keys")
+    accessory_value = str(accessory_text or "").strip()
+    if accessory_value:
+        accessory_value = _strip_technical_lines(
+            _sanitize_enum_text(accessory_value, enum_labels),
+            technical_keys, enum_labels,
+        ).strip()
+        if _is_code_like(accessory_value):
+            accessory_value = ""
+
+    return {
+        "profile_system": profile,
+        "aluminum": aluminum_text,
+        "aluminum_color": aluminum_color_text,
+        "accessory_brand": accessory_brand_text,
+        "accessory_color": accessory_color_text,
+        "glass": glass_value,
+        "accessory_set": accessory_value,
+        "technical_param_keys": technical_keys,
+        "enum_labels": enum_labels,
+    }
+
+
+_DESCRIPTION_FIELD_ORDER = (
+    ("profile_system", "Hệ profile"),
+    ("aluminum", "Nhôm"),
+    ("aluminum_color", "Nhôm màu"),
+    ("accessory_brand", "PKKK"),
+    ("accessory_color", "Màu PK"),
+    ("glass", "Kính"),
+    ("accessory_set", "Phụ kiện"),
+)
+
+_GENERATED_DESC_RE = re.compile(
+    r"^\s*-?\s*(hệ\s+profile|nhôm\s+màu|nhôm|pkkk|màu\s+pk|kính|phụ\s+kiện|thông\s+số)\s*:",
+    flags=re.I,
+)
+
+
+def _strip_old_generated_description(text):
+    """Bỏ các dòng Kính/Phụ kiện/Thông số do bản cũ sinh để không lặp khi ghép lại."""
+    kept = []
+    for line in str(text or "").split("\n"):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if _GENERATED_DESC_RE.match(stripped):
+            continue
+        kept.append(stripped)
+    return "\n".join(kept)
+
+
+def compose_product_description(context):
+    """Ghép diễn giải theo mẫu thực tế: tiêu đề + các dòng «- Nhãn: giá trị» có dữ liệu."""
+    ctx = context if isinstance(context, dict) else {}
+    technical_keys = ctx.get("technical_param_keys")
+    enum_labels = ctx.get("enum_labels")
+    lines = []
+    title = _strip_technical_lines(
+        str(ctx.get("title") or "").strip(), technical_keys, enum_labels)
+    if title:
+        lines.append(title)
+    extra = _strip_old_generated_description(
+        _strip_technical_lines(
+            str(ctx.get("extra_description") or "").strip(),
+            technical_keys, enum_labels,
+        )
+    )
+    if extra:
+        for line in extra.split("\n"):
+            if line.strip():
+                lines.append(line.strip())
+    for key, label in _DESCRIPTION_FIELD_ORDER:
+        value = _strip_technical_lines(
+            _sanitize_enum_text(str(ctx.get(key) or "").strip(), enum_labels),
+            technical_keys, enum_labels,
+        )
+        if not value:
+            continue
+        if key in ("glass", "accessory_set") and _is_code_like(value):
+            continue
+        line = "- {0}: {1}".format(_(label), value)
+        if _compact_text(line) in _compact_text("\n".join(lines)):
+            continue
+        lines.append(line)
+    params = _strip_technical_lines(
+        str(ctx.get("params_text") or "").strip(), technical_keys, enum_labels)
     if params:
-        compact_desc = _compact_text(desc)
-        compact_params = _compact_text(params)
-        if compact_params and compact_params not in compact_desc:
-            params_line = _("Thông số: {0}").format(params)
-            desc = (desc + "\n" + params_line).strip() if desc else params_line
-    return desc
+        if _compact_text(params) not in _compact_text("\n".join(lines)):
+            lines.append(_("Thông số: {0}").format(params))
+    return "\n".join(lines)
 
 
-def compose_row_description(row, index=0):
+def _compose_full_description(raw_desc, name, params_text="", glass_text="", accessory_text="", context=None):
+    """Diễn giải đầy đủ cho bản in/báo cáo/Excel/Quotation (dùng chung một nguồn).
+
+    Chữ ký giữ tương thích lời gọi cũ 5 tham số; `context` bổ sung dữ liệu
+    hệ profile/nhôm/màu/phụ kiện lấy từ BOM/vars/kết quả tính.
+    """
+    ctx_meta = context if isinstance(context, dict) else {}
+    technical_keys = ctx_meta.get("technical_param_keys")
+    enum_labels = ctx_meta.get("enum_labels")
+    desc = _html_to_text(raw_desc) if raw_desc else ""
+    desc = _strip_technical_lines(desc, technical_keys, enum_labels)
+    item_name = _strip_technical_lines(str(name or "").strip(), technical_keys, enum_labels)
+    raw_clean = _strip_old_generated_description(desc)
+    title = item_name
+    extra = ""
+    if raw_clean:
+        if not title:
+            title = raw_clean
+        elif _compact_text(title) in _compact_text(raw_clean):
+            title = raw_clean
+        elif _compact_text(raw_clean) in _compact_text(title):
+            extra = ""
+        else:
+            extra = raw_clean
+    ctx = dict(context or {})
+    ctx.update({
+        "title": title,
+        "extra_description": extra,
+        "params_text": params_text,
+        "technical_param_keys": technical_keys,
+        "enum_labels": enum_labels,
+    })
+    if glass_text:
+        ctx["glass"] = glass_text
+    elif "glass" not in ctx:
+        ctx["glass"] = ""
+    if accessory_text:
+        ctx["accessory_set"] = accessory_text
+    elif "accessory_set" not in ctx:
+        ctx["accessory_set"] = ""
+    return compose_product_description(ctx)
+
+
+def compose_row_description(row, index=0, options=None):
     """Diễn giải đầy đủ từ 1 dòng thô (Quotation/Pricing Center/Excel)."""
     data = row if isinstance(row, dict) else {}
     item_name = str(
@@ -729,8 +1187,12 @@ def compose_row_description(row, index=0):
         split_desc, split_params = _split_description_params(raw_desc)
         if split_params:
             raw_desc, params_text = split_desc, split_params
-    glass_text, accessory_text = _row_display_extras(data)
-    return _compose_full_description(raw_desc, item_name, params_text, glass_text, accessory_text)
+    context = description_context_from_row(data, options)
+    return _compose_full_description(
+        raw_desc, item_name, params_text,
+        context.get("glass") or "", context.get("accessory_set") or "",
+        context=context,
+    )
 
 
 def _load_glass_name_map(codes):
@@ -824,17 +1286,45 @@ def _load_accessory_name_map(refs):
     return names
 
 
-def enrich_rows_display(rows):
-    """Bổ sung tên kính/bộ phụ kiện đọc được cho các dòng (1 lô, chịu lỗi).
+def _load_profile_name_map(refs):
+    """Tra tên hệ nhôm từ `AL Profile System` theo lô; lỗi/thiếu ⇒ {}."""
+    names = {}
+    wanted = sorted({str(r).strip() for r in refs or [] if str(r or "").strip()})[:500]
+    if not wanted:
+        return names
+    try:
+        found = frappe.get_all(
+            "AL Profile System",
+            filters={"name": ["in", wanted]},
+            fields=["name", "system_code", "system_name"],
+            limit_page_length=500,
+        ) or []
+    except Exception:
+        found = []
+    for item in found:
+        name = str(item.get("system_name") or "").strip()
+        if not name:
+            continue
+        for key in (item.get("name"), item.get("system_code")):
+            key = str(key or "").strip()
+            if key:
+                names[key] = name
+    return names
+
+
+def enrich_rows_display(rows, options=None):
+    """Bổ sung tên kính/bộ phụ kiện/ hệ nhôm/ màu đọc được cho các dòng (1 lô).
 
     Dùng chung cho báo cáo, bản in và Excel: thay mã kỹ thuật bằng tên thật
-    từ danh mục (`AL Glass Master`, `AL Accessory Set`, mặc định trên `AL BOM`).
+    từ danh mục (`AL Glass Master`, `AL Accessory Set`, `AL Profile System`,
+    `AL Color Standard`, mặc định trên `AL BOM`).
     """
     if not isinstance(rows, list):
         return rows
     copies = [dict(r) if isinstance(r, dict) else r for r in rows]
     glass_codes = set()
     accessory_refs = set()
+    profile_refs = set()
     bom_codes = set()
     per_row = []
     for row in copies:
@@ -844,6 +1334,10 @@ def enrich_rows_display(rows):
         vars_dict = _parse_json_obj(row.get("al_bom_vars"))
         if not vars_dict and isinstance(row.get("vars"), dict):
             vars_dict = row.get("vars")
+        keys = _var_keys_for(options)
+        glass_map_key = str(keys.get("glass_map") or "").strip() or "glass_master_map"
+        glass_override_key = str(keys.get("glass_override") or "").strip() or "glass_master"
+        profile_key = str(keys.get("profile_system") or "").strip() or "_profile_system"
         result = row.get("result")
         if not isinstance(result, dict):
             result = _parse_json_obj(result) or _parse_json_obj(row.get("al_bom_result"))
@@ -855,21 +1349,28 @@ def enrich_rows_display(rows):
                     code = str(line.get("glass_master") or "").strip()
                     if code:
                         glass_codes.add(code)
-            glass_map = vars_dict.get("glass_master_map") if isinstance(vars_dict, dict) else None
+            glass_map = vars_dict.get(glass_map_key) if isinstance(vars_dict, dict) else None
             if isinstance(glass_map, dict):
                 for value in glass_map.values():
                     for part in _split_glass_codes(value):
                         if part:
                             glass_codes.add(part)
             for part in _split_glass_codes(
-                vars_dict.get("glass_master") if isinstance(vars_dict, dict) else ""
+                vars_dict.get(glass_override_key) if isinstance(vars_dict, dict) else ""
             ):
                 if part:
                     glass_codes.add(part)
+        profile_raw = str(row.get("profile_system") or "").strip()
+        if not profile_raw and isinstance(vars_dict, dict):
+            profile_raw = str(
+                vars_dict.get(profile_key) or vars_dict.get("profile_system") or ""
+            ).strip()
+        if profile_raw and _is_code_like(profile_raw):
+            profile_refs.add(profile_raw)
         explicit_acc = str(row.get("accessory_set") or "").strip()
         needs_bom_acc = not explicit_acc or _is_code_like(explicit_acc)
         refs = (
-            _row_accessory_refs(row, vars_dict)
+            _row_accessory_refs(row, vars_dict, options)
             if needs_bom_acc
             else []
         )
@@ -898,6 +1399,12 @@ def enrich_rows_display(rows):
                 if _is_code_like(ref):
                     accessory_refs.add(ref)
     accessory_names = _load_accessory_name_map(accessory_refs)
+    profile_names = _load_profile_name_map(profile_refs)
+    # Màu: nạp 1 lô từ AL Color Standard (nếu site có) để diễn giải ra nhãn đọc được.
+    try:
+        color_names = _load_color_names(copies, options)
+    except Exception:
+        color_names = {}
     for idx, row in enumerate(copies):
         if not isinstance(row, dict) or per_row[idx] is None:
             continue
@@ -909,14 +1416,18 @@ def enrich_rows_display(rows):
             if bom_ref:
                 extra.append(bom_ref)
         glass_text, accessory_text = _row_display_extras(
-            row, vars_dict, result, glass_names, accessory_names, extra
+            row, vars_dict, result, glass_names, accessory_names, extra, options=options
         )
         row["glass_summary"] = glass_text
         row["accessory_set"] = accessory_text
+        if profile_names:
+            row["_profile_names"] = dict(profile_names)
+        if color_names:
+            row["_color_names"] = dict(color_names)
     return copies
 
 
-def normalize_row(row, index=0):
+def normalize_row(row, index=0, options=None):
     """Chuẩn hoá 1 dòng (từ Pricing Center hoặc Quotation Item đã lưu)."""
     data = row if isinstance(row, dict) else {}
     item_code = str(data.get("item_code") or data.get("product_code") or "").strip()
@@ -956,14 +1467,15 @@ def normalize_row(row, index=0):
         split_desc, split_params = _split_description_params(raw_desc)
         if split_params:
             raw_desc, params_text = split_desc, split_params
-    glass_text, accessory_text = _row_display_extras(data, vars_dict, result)
-    description = _compose_full_description(
-        raw_desc, name, params_text, glass_text, accessory_text
+    description = compose_row_description(
+        dict(data, item_name=name, description=raw_desc, params_text=params_text),
+        index,
+        options,
     )
     if not description:
         description = name
-    dimensions = str(data.get("dimensions") or "").strip() or _row_dimension_text(data, vars_dict)
-    width, height = _extract_dimensions(data, vars_dict)
+    dimensions = str(data.get("dimensions") or "").strip() or _row_dimension_text(data, vars_dict, options)
+    width, height = _extract_dimensions(data, vars_dict, options)
     image = _absolute_image_url(data.get("image") or data.get("item_image") or "")
     uom = str(data.get("uom") or "").strip()
     status = str(data.get("calc_status") or "").strip().lower()
@@ -995,7 +1507,7 @@ def normalize_row(row, index=0):
     }
 
 
-def _normalize_rows(rows):
+def _normalize_rows(rows, options=None):
     if isinstance(rows, str):
         try:
             rows = json.loads(rows)
@@ -1003,20 +1515,24 @@ def _normalize_rows(rows):
             return []
     if not isinstance(rows, list):
         return []
-    return [normalize_row(row, idx) for idx, row in enumerate(rows) if isinstance(row, dict)]
+    return [
+        normalize_row(row, idx, options)
+        for idx, row in enumerate(rows)
+        if isinstance(row, dict)
+    ]
 
 
 def _row_code(row):
     return row.get("product_code") or row.get("item_code") or row.get("item_name") or ""
 
 
-def _split_products(rows):
+def _split_products(rows, options=None):
     """Tách dòng đủ điều kiện (đã tính giá, không stale) khỏi dòng lỗi/cũ.
 
     Mọi báo cáo & bản in khách chỉ dùng dòng đủ điều kiện để tổng màn = tổng in;
     dòng bị loại được ghi cảnh báo rõ thay vì cộng giá cũ/0đ.
     """
-    all_products = _normalize_rows(rows)
+    all_products = _normalize_rows(rows, options)
     eligible = []
     excluded = []
     for row in all_products:
@@ -1074,30 +1590,32 @@ def _fmt_height(value):
     return ("{0:.3f}".format(n)).rstrip("0").rstrip(".").replace(".", ",")
 
 
-def _line_thickness_mm(line, vars_dict=None, group=None):
+def _line_thickness_mm(line, vars_dict=None, group=None, options=None):
     """Độ dày (mm) đọc từ dòng vật tư; thiếu/0 ⇒ None.
 
-    Dòng nhôm chưa có độ dày riêng thì lấy biến `aluminum_thickness` của dòng
-    (đồng bộ quy tắc màn Pricing Center).
+    Dòng nhôm chưa có độ dày riêng thì lấy biến độ dày theo metadata
+    (`variable_roles.thickness`) hoặc biến `aluminum_thickness` của dòng.
     """
     for key in ("total_thick_mm", "glass_thick", "thickness", "thick", "depth"):
         val = _num_or_none(line.get(key))
         if val is not None and val > 0:
             return val
     if group == "VL_NHOM" and isinstance(vars_dict, dict):
-        val = _num_or_none(vars_dict.get("aluminum_thickness"))
-        if val is not None and val > 0:
-            return val
+        for key in _role_var_candidates(options, "thickness", ("aluminum_thickness",)):
+            val = _num_or_none(vars_dict.get(key))
+            if val is not None and val > 0:
+                return val
     return None
 
 
-def _line_screen_metrics(line, row_qty, group=None, vars_dict=None):
-    """Số liệu hiển thị 1 dòng vật tư theo đúng quy ước màn Pricing Center.
+def _line_screen_metrics(line, row_qty, group=None, vars_dict=None, options=None):
+    """Số liệu hiển thị 1 dòng vật tư (bảng Chi tiết vật tư + Excel dùng chung).
 
-    - Nhôm: toàn bộ chiều dài điền cột Rộng, độ dày điền cột Dày.
-    - Kính (2D): Rộng × Cao, không điền Dày.
-    - Vật tư phụ/phụ kiện: chỉ số lượng ⇒ SL/Tổng SL; có chiều dài ⇒ điền Rộng.
-    - Tổng Dài = Rộng × Tổng SL (1D); với tấm 2D là tổng diện tích Rộng × Cao.
+    - Vật tư dạng dài (nhôm, VTP dạng dài, kính dạng thanh): Tổng Dài = dài × Tổng SL (mm);
+      KL = Tổng Dài × Trọng lượng / 1000 (kg).
+    - Kính tấm 2D: Rộng × Cao, không điền Dày, KHÔNG có Tổng Dài (để «—»);
+      KL = Rộng × Cao × Tổng SL / 1.000.000.
+    - Phụ kiện và VTP đếm số lượng: KL = Tổng SL; không có Tổng Dài/Rộng/Cao.
     """
     data = line if isinstance(line, dict) else {}
     rq = _num(row_qty)
@@ -1108,7 +1626,7 @@ def _line_screen_metrics(line, row_qty, group=None, vars_dict=None):
     width = width_raw if width_raw is not None and width_raw > 0 else None
     height = height_raw if height_raw is not None and height_raw > 0 else None
     grp = _bucket_group(group if group is not None else data.get("cost_bucket"))
-    thickness = _line_thickness_mm(data, vars_dict=vars_dict, group=grp)
+    thickness = _line_thickness_mm(data, vars_dict=vars_dict, group=grp, options=options)
     sl_raw = _num_or_none(data.get("qty"))
     if sl_raw is None:
         sl = 1.0 if _num_or_none(data.get("unit_qty")) == 1 else 0.0
@@ -1117,44 +1635,53 @@ def _line_screen_metrics(line, row_qty, group=None, vars_dict=None):
     total_sl = sl * rq
     unit = str(data.get("unit") or "").strip().lower()
 
-    if grp == "VL_NHOM":
-        is_area = False
-        is_length = bool(width or height or unit in ("m", "kg"))
-        width_out = width if width is not None else height
-        height_out = None
-        thickness_out = thickness
-    elif grp == "VL_KINH":
-        is_area = bool(width and height)
-        is_length = (not is_area) and bool(width or height or unit in ("m", "kg"))
-        width_out = width if width is not None else height
-        height_out = height if is_area else None
-        thickness_out = None  # Kính chỉ Rộng × Cao, không điền Dày.
-    else:
-        is_area = bool(width and height)
-        is_length = (not is_area) and bool(width or height or unit in ("m", "kg"))
-        if is_area:
-            width_out, height_out = width, height
-        elif is_length:
-            width_out, height_out = (width if width is not None else height), None
+    if grp == "VL_KINH":
+        if width and height:
+            kind = "area"
+        elif width or height or unit in ("m", "mm", "kg"):
+            kind = "length"
         else:
-            width_out, height_out = None, None
-        thickness_out = thickness
+            kind = "count"
+    elif grp == "VL_PK":
+        kind = "count"
+    else:
+        # Nhôm + VTP + nhóm khác: có chiều dài (hoặc đơn vị dài) ⇒ dạng dài;
+        # còn lại đếm số lượng (KL = Tổng SL).
+        if width or height or unit in ("m", "mm", "kg"):
+            kind = "length"
+        else:
+            kind = "count"
 
-    length_mm = width_out if is_length else None
+    width_out = height_out = None
+    thickness_out = None
+    length_mm = None
     weight = _num(data.get("weight_per_unit"))
     kl = None
     total_length_mm = None
-    if is_area and width and height:
-        area = width * height / 1_000_000.0 * total_sl
-        kl = area
-        # Tấm 2D: «Tổng Dài» = tổng diện tích Rộng × Cao (đồng bộ màn hình).
-        total_length_mm = area
-    elif is_length and length_mm:
-        total_length_mm = length_mm * total_sl
-        if weight > 0:
-            kl = length_mm * total_sl / 1000.0 * weight
+    if kind == "area":
+        width_out = width
+        height_out = height
+        thickness_out = None  # Kính tấm chỉ Rộng × Cao, không điền Dày.
+        if width and height and total_sl > 0:
+            kl_val = width * height * total_sl / 1_000_000.0
+            kl = kl_val if kl_val > 0 else None
+    elif kind == "length":
+        length_mm = width if width is not None else height
+        width_out = length_mm
+        thickness_out = thickness
+        if length_mm and total_sl > 0:
+            total_length_mm = length_mm * total_sl
+            if total_length_mm <= 0:
+                total_length_mm = None
+            if weight > 0 and total_length_mm:
+                kl_val = total_length_mm * weight / 1000.0
+                kl = kl_val if kl_val > 0 else None
+    else:
+        thickness_out = thickness if grp not in ("VL_PK",) else None
+        if total_sl > 0:
+            kl = total_sl
     return {
-        "kind": "area" if is_area else ("length" if is_length else "count"),
+        "kind": kind,
         "sl": sl,
         "total_sl": total_sl,
         "width": width_out,
@@ -1167,9 +1694,9 @@ def _line_screen_metrics(line, row_qty, group=None, vars_dict=None):
     }
 
 
-def _line_install_text(line, row):
+def _line_install_text(line, row, options=None):
     """Vị trí lắp đặt đọc được; không có dữ liệu ⇒ chuỗi rỗng (theo yêu cầu)."""
-    text = _install_position(line, row)
+    text = _install_position(line, row, options)
     return "" if text == "—" else text
 
 
@@ -1181,24 +1708,26 @@ def _fmt_qty_compact(value):
     return _fmt_dimension_value(n)
 
 
-def _install_position(line, row):
+def _install_position(line, row, options=None):
     text = str(line.get("install_position") or "").strip()
     if text and text != "—":
         return _sanitize_enum_text(text)
     vars_dict = row.get("vars") or {}
     condition = ""
-    for key in (
-        "install_condition", "installation_condition",
-        "install_position", "installation_position",
+    for key in _role_var_candidates(
+        options, "install_condition",
+        ("install_condition", "installation_condition",
+         "install_position", "installation_position"),
     ):
         val = str(vars_dict.get(key) or "").strip()
         if val:
             condition = _sanitize_enum_text(val)
             break
     height = ""
-    for key in (
-        "installation_height_m", "install_height_m",
-        "install_height", "installation_height",
+    for key in _role_var_candidates(
+        options, "install_height",
+        ("installation_height_m", "install_height_m",
+         "install_height", "installation_height"),
     ):
         val = _fmt_height(vars_dict.get(key))
         if val:
@@ -1218,7 +1747,7 @@ def build_materials_report(rows, quote_info=None, options=None):
     bucket_labels = opts.get("bucket_labels") or {}
     item_images = opts.get("item_images") or {}
     color_names = opts.get("color_names") or {}
-    all_products, products, excluded, warnings = _split_products(rows)
+    all_products, products, excluded, warnings = _split_products(rows, opts)
     merged = {}
 
     def _single(values):
@@ -1249,15 +1778,14 @@ def build_materials_report(rows, quote_info=None, options=None):
                 if length_mm:
                     qty_total = pieces_total * _num(length_mm) / 1000.0
             amount = _line_amount(line, row["qty"])
-            metrics = _line_screen_metrics(line, row["qty"], group=group, vars_dict=vars_dict)
+            metrics = _line_screen_metrics(line, row["qty"], group=group, vars_dict=vars_dict, options=opts)
             color_code = str(line.get("color") or "").strip()
-            if not color_code and group == "VL_NHOM":
-                color_code = str(vars_dict.get("aluminum_color") or "").strip()
-            elif not color_code and group == "VL_KINH":
-                color_code = str(vars_dict.get("color_glass") or "").strip()
+            color_vars = _color_var_candidates(opts, ("aluminum_color", "color_glass"))
+            if not color_code and group in ("VL_NHOM", "VL_KINH"):
+                color_code = str(_pick_var(vars_dict, color_vars) or "").strip()
             color_label = _color_label(color_code, color_names) if color_code else ""
             supplier_text = supplier_location_label(line.get("supplier_location"))
-            install_text = _line_install_text(line, row)
+            install_text = _line_install_text(line, row, opts)
             cut_angle_raw = str(
                 line.get("cut_angle") or vars_dict.get("cut_angle") or ""
             ).strip()
@@ -1336,8 +1864,9 @@ def build_materials_report(rows, quote_info=None, options=None):
     groups = []
     group_stats = {}
     grand_total = 0.0
-    known = {key for key, _label, _uom in MATERIAL_GROUPS}
-    ordered = [(key, label, uom) for key, label, uom in MATERIAL_GROUPS]
+    specs = _material_group_specs(bucket_labels)
+    known = {key for key, _label, _uom in specs}
+    ordered = [(key, label, uom) for key, label, uom in specs]
     extra_codes = sorted({r["group"] for r in all_rows if r["group"] not in known})
     for code in extra_codes:
         ordered.append((code, _bucket_label(code, bucket_labels), ""))
@@ -1362,7 +1891,7 @@ def build_materials_report(rows, quote_info=None, options=None):
 
     summary_groups = [
         {"code": code, "label": label, "amount": group_stats.get(code, 0.0)}
-        for code, label, _uom in MATERIAL_GROUPS[:4]
+        for code, label, _uom in specs[:4]
     ]
     return {
         "type": "materials",
@@ -1648,7 +2177,7 @@ def _row_color_label(row, color_names=None, limit=4):
 def build_cost_report(rows, quote_info=None, options=None):
     opts = options or {}
     color_names = opts.get("color_names") or {}
-    all_products, products, excluded, warnings = _split_products(rows)
+    all_products, products, excluded, warnings = _split_products(rows, opts)
     columns = [
         {"key": "material", "label": _("Vật liệu")},
         {"key": "labor", "label": _("Nhân công")},
@@ -1738,7 +2267,7 @@ def build_aluminum_report(rows, quote_info=None, options=None):
     opts = options or {}
     color_names = opts.get("color_names") or {}
     item_images = opts.get("item_images") or {}
-    all_products, products, excluded, warnings = _split_products(rows)
+    all_products, products, excluded, warnings = _split_products(rows, opts)
     report_rows = []
     for row in products:
         for line in row["lines"]:
@@ -1758,7 +2287,7 @@ def build_aluminum_report(rows, quote_info=None, options=None):
             kg_per_m = _num(line.get("weight_per_unit"))
             weight_qty = _line_total_qty(line) * row["qty"]
             total_weight = weight_qty * kg_per_m if kg_per_m > 0 else 0.0
-            color_code = line.get("color") or (row["vars"] or {}).get("aluminum_color") or ""
+            color_code = line.get("color") or _pick_var(row["vars"] or {}, _color_var_candidates(opts, ("aluminum_color",))) or ""
             cut_angle_raw = line.get("cut_angle") or (row["vars"] or {}).get("cut_angle") or ""
             report_rows.append({
                 "product_code": row["product_code"],
@@ -1772,7 +2301,7 @@ def build_aluminum_report(rows, quote_info=None, options=None):
                 "kg_per_m": kg_per_m,
                 "weight_kg": total_weight,
                 "supplier": supplier_location_label(line.get("supplier_location")) or "—",
-                "install_position": _install_position(line, row),
+                "install_position": _install_position(line, row, opts),
                 "total_length_m": total_length_m,
                 "image": _safe_image_url(
                     line.get("image") or item_images.get(str(line.get("item_code") or "").strip()) or ""
@@ -1802,7 +2331,7 @@ def build_glass_report(rows, quote_info=None, options=None):
     opts = options or {}
     color_names = opts.get("color_names") or {}
     item_images = opts.get("item_images") or {}
-    all_products, products, excluded, warnings = _split_products(rows)
+    all_products, products, excluded, warnings = _split_products(rows, opts)
     report_rows = []
     for row in products:
         for line in row["lines"]:
@@ -1821,7 +2350,7 @@ def build_glass_report(rows, quote_info=None, options=None):
             amount = _line_amount(line, row["qty"])
             if amount <= 0 and area > 0:
                 amount = area * unit_price
-            color_code = line.get("color") or (row["vars"] or {}).get("color_glass") or ""
+            color_code = line.get("color") or _pick_var(row["vars"] or {}, _color_var_candidates(opts, ("color_glass",))) or ""
             report_rows.append({
                 "product_code": row["product_code"],
                 "customer_code": row["customer_code"],
@@ -1835,7 +2364,7 @@ def build_glass_report(rows, quote_info=None, options=None):
                 "unit_price": unit_price,
                 "amount": amount,
                 "supplier": supplier_location_label(line.get("supplier_location")) or "—",
-                "install_position": _install_position(line, row),
+                "install_position": _install_position(line, row, opts),
                 "image": _safe_image_url(
                     line.get("image") or item_images.get(str(line.get("item_code") or "").strip()) or ""
                 ),
@@ -1863,7 +2392,7 @@ def build_glass_report(rows, quote_info=None, options=None):
 def build_hardware_report(rows, quote_info=None, options=None):
     opts = options or {}
     item_images = opts.get("item_images") or {}
-    all_products, products, excluded, warnings = _split_products(rows)
+    all_products, products, excluded, warnings = _split_products(rows, opts)
     merged = {}
     for row in products:
         for line in row["lines"]:
@@ -1932,7 +2461,7 @@ def build_customer_print(rows, quote_info=None, options=None):
     info = quote_info or {}
     opts = options or {}
     item_images = opts.get("item_images") or {}
-    all_products, products, excluded, warnings = _split_products(rows)
+    all_products, products, excluded, warnings = _split_products(rows, opts)
     line_rows = []
     for row in products:
         unit_price = row["unit_price"]
@@ -2261,10 +2790,7 @@ def _render_materials(data, quote_info):
         _esc(_("TỔNG CỘNG")),
         _fmt_money(data["grand_total"], currency),
     )
-    unit_note = _(
-        "Đơn vị: Tổng Dài của nhôm tính bằng mm; kính/tấm 2D tính bằng m²; "
-        "KL kính = diện tích (m²). «—» = không có số liệu."
-    )
+    unit_note = materials_unit_note()
     return (
         _stat_row(stats)
         + '<p class="meta-line">{0}</p>'.format(_esc(meta))
@@ -2886,19 +3412,22 @@ def _load_cost_template_snapshots(rows):
     return snapshots
 
 
-def _load_color_names(rows):
+def _load_color_names(rows, options=None):
     codes = set()
+    keys = _var_keys_for(options)
+    color_map_key = str(keys.get("color_map") or "").strip() or "color_master_map"
+    color_vars = _color_var_candidates(options, ("aluminum_color", "color_glass"))
     for row in rows or []:
         if not isinstance(row, dict):
             continue
         vars_dict = _parse_json_obj(row.get("al_bom_vars"))
         if not vars_dict and isinstance(row.get("vars"), dict):
             vars_dict = row.get("vars")
-        for key in ("aluminum_color", "color_glass"):
+        for key in color_vars:
             val = str(vars_dict.get(key) or "").strip()
             if val:
                 codes.add(val)
-        color_map = vars_dict.get("color_master_map")
+        color_map = vars_dict.get(color_map_key)
         if isinstance(color_map, dict):
             for val in color_map.values():
                 clean = str(val or "").strip()

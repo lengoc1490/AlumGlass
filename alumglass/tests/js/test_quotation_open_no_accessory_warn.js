@@ -1,26 +1,33 @@
 #!/usr/bin/env node
 /**
- * Test Node thuần cho yêu cầu Owner 2026-12-15e: MỞ dialog Tham số BOM
- * KHÔNG được cảnh báo thiếu lựa chọn phụ kiện (chỉ hiện khi người dùng chủ
- * động bấm «Preview tính giá» / «Áp dụng vào dòng» mà còn thiếu lựa chọn).
+ * Test Node thuần cho yêu cầu Owner 2026-12-15e + 2026-12-21:
+ *   · 2026-12-15e: MỞ dialog Tham số BOM KHÔNG được cảnh báo thiếu lựa chọn
+ *     phụ kiện (chỉ hiện khi người dùng chủ động bấm tính/áp dụng).
+ *   · 2026-12-21: TRƯỚC KHI người dùng bấm nút tính toán/áp dụng, dialog
+ *     KHÔNG hiển thị cảnh báo thiếu biến / chưa chọn kính / mã kính sai /
+ *     thiếu lựa chọn phụ kiện — giữ trạng thái trung tính (không đỏ/vàng,
+ *     không banner lỗi, không popup). Chỉ sau khi bấm «Preview tính giá» /
+ *     «Áp dụng vào dòng» mới hiện đầy đủ cảnh báo. Lỗi hệ thống/API thật và
+ *     lỗi cấu hình bộ phụ kiện vẫn báo ngay.
  *
  * Phủ:
  *   (1) `_missing_accessory_selections` nhận đúng biến phụ kiện bắt buộc
  *       đang trống (bỏ biến không bắt buộc / không phải phụ kiện / hệ thống).
  *   (2) Auto-preview (`_run_preview(false)`) khi thiếu lựa chọn ⇒ KHÔNG gọi
- *       API preview_bom, KHÔNG ghi dòng, KHÔNG msgprint/banner đỏ; panel chỉ
- *       có lời nhắc trung tính (nêu tên ô còn thiếu). Chọn đủ ⇒ chạy bình
- *       thường.
+ *       API preview_bom, KHÔNG ghi dòng, KHÔNG msgprint/banner đỏ; panel giữ
+ *       trạng thái trung tính, ⛔ dội lời nhắc thiếu lựa chọn. Chọn đủ ⇒ chạy
+ *       bình thường.
  *   (3) «Áp dụng vào dòng» (thường + standalone, kể cả kết quả cũ wasStale)
  *       khi còn thiếu ⇒ chặn kèm toast cam, không ghi dòng, không đóng dialog.
  *   (4) «Preview tính giá» (manual=true) khi còn thiếu ⇒ VẪN gọi API và hiện
  *       cảnh báo đỏ (banner + popup).
- *   (5) `_render_preview_panel` với Failed do thiếu lựa chọn ⇒ lời nhắc trung
- *       tính, không khung đỏ; lỗi cấu hình phụ kiện khác vẫn hiện khung đỏ.
- *       Trạng thái Failed/câu lỗi trên dòng giữ nguyên.
- *   (6) `_render_display_model` / `_render_result_json` mở dialog (force=false)
- *       lọc bỏ nhóm thiếu lựa chọn khỏi banner/msgprint + hiện nhắc trung
- *       tính; lỗi khác (cấu hình phụ kiện, kính vượt khổ) vẫn cảnh báo.
+ *   (5) `_render_preview_panel` với Failed do thiếu dữ liệu: chưa bấm tính ⇒
+ *       trung tính; sau khi bật cờ ⇒ lời nhắc/khung đỏ như cũ; lỗi cấu hình
+ *       phụ kiện khác vẫn hiện khung đỏ. Trạng thái Failed/câu lỗi trên dòng
+ *       giữ nguyên.
+ *   (6) `_render_display_model` / `_render_result_json` mở dialog (force=false,
+ *       chưa bấm tính) ⇒ ẩn lỗi thiếu dữ liệu khỏi banner/msgprint; lỗi khác
+ *       (cấu hình phụ kiện, kính vượt khổ) vẫn cảnh báo.
  *
  * KHÔNG cần site, KHÔNG cần npm — chạy:
  *     node alumglass/tests/js/test_quotation_open_no_accessory_warn.js
@@ -200,11 +207,14 @@ function assert(cond, msg) {
 // ── Giả lập dialog/container/control ──────────────────────────────────────
 const ACCESSORY_VARS = [
     { var_name: "loai_khoa", var_label: "Loại khóa", var_type: "Select",
-        group_label: "Phụ kiện", is_required: 1, select_options: "Khóa đơn điểm\nKhóa đa điểm" },
+        group_label: "Phụ kiện", zone: "accessory",
+        is_required: 1, select_options: "Khóa đơn điểm\nKhóa đa điểm" },
     { var_name: "loai_ban_le", var_label: "Loại bản lề", var_type: "Select",
-        group_label: "Phụ kiện", is_required: 1, select_options: "Bản lề Cối\nBản lề 3D" },
+        group_label: "Phụ kiện", zone: "accessory",
+        is_required: 1, select_options: "Bản lề Cối\nBản lề 3D" },
     { var_name: "loai_tay_nam", var_label: "Loại tay nắm", var_type: "Select",
-        group_label: "Phụ kiện", is_required: 1, select_options: "Tay nắm cửa đi\nTay nắm chữ D" },
+        group_label: "Phụ kiện", zone: "accessory",
+        is_required: 1, select_options: "Tay nắm cửa đi\nTay nắm chữ D" },
 ];
 
 function makeContainer() {
@@ -254,6 +264,7 @@ function makeAccessoryDialog(opts) {
     }));
     dlg._glass_controls = [];
     dlg._color_controls = [];
+    dlg._calc_attempted = false;
     dlg._preview_seq = 0;
     dlg._preview_waiters = [];
     dlg._preview_inflight = false;
@@ -350,10 +361,10 @@ check("(1b) chọn 1 biến ⇒ chỉ còn 2 biến thiếu; đủ cả 3 ⇒ r�
 
 check("(1c) bỏ qua biến không bắt buộc / không phải phụ kiện / biến hệ thống", () => {
     const vars = [
-        { var_name: "loai_khoa", var_label: "Loại khóa", is_required: 1, group_label: "Phụ kiện" },
-        { var_name: "ghi_chu_pk", var_label: "Ghi chú phụ kiện", is_required: 0, group_label: "Phụ kiện" },
-        { var_name: "chieu_cao", var_label: "Chiều cao", is_required: 1, group_label: "Kích thước" },
-        { var_name: "he_thong", var_label: "Hệ thống", is_required: 1, group_label: "Phụ kiện", is_system: 1 },
+        { var_name: "loai_khoa", var_label: "Loại khóa", is_required: 1, zone: "accessory" },
+        { var_name: "ghi_chu_pk", var_label: "Ghi chú phụ kiện", is_required: 0, zone: "accessory" },
+        { var_name: "chieu_cao", var_label: "Chiều cao", is_required: 1, zone: "size" },
+        { var_name: "he_thong", var_label: "Hệ thống", is_required: 1, zone: "accessory", is_system: 1 },
     ];
     const dlg = makeAccessoryDialog({
         vars: vars,
@@ -367,29 +378,33 @@ check("(1d) `_current_vars` rỗng ⇒ không xác định (rỗng), ⛔ chặn 
     eq(dlg._missing_accessory_selections(), []);
 });
 
-check("(1e) không có group_label/_var_meta ⇒ fallback tên/nhãn vẫn nhận biến phụ kiện", () => {
-    const vars = [
-        { var_name: "loai_khoa", var_label: "Loại khóa", is_required: 1 },
-        { var_name: "loai_ban_le", var_label: "Loại bản lề", is_required: 1 },
-        { var_name: "loai_tay_nam", var_label: "Loại tay nắm", is_required: 1 },
+check("(1e) phân loại vùng CHỈ theo metadata: thiếu metadata ⇒ trung tính, ⛔ đoán theo tên/nhãn", () => {
+    const withMeta = [
+        { var_name: "loai_khoa", var_label: "Loại khóa", is_required: 1, zone: "accessory" },
+        { var_name: "loai_ban_le", var_label: "Loại bản lề", is_required: 1, zone: "accessory" },
+        { var_name: "loai_tay_nam", var_label: "Loại tay nắm", is_required: 1, zone: "accessory" },
     ];
-    vars.forEach((v) => {
+    withMeta.forEach((v) => {
         eq(alumglass.quotation.classify_variable_zone(v, {}), "accessory",
-            "nhãn/tên " + v.var_label + " phải rơi về vùng phụ kiện");
+            "zone metadata của " + v.var_label + " phải là vùng phụ kiện");
     });
-    const dlg = makeAccessoryDialog({ vars: vars, values: {}, var_meta: {} });
+    const dlg = makeAccessoryDialog({ vars: withMeta, values: {}, var_meta: {} });
     eq(dlg._missing_accessory_selections().map((v) => v.var_name),
         ["loai_khoa", "loai_ban_le", "loai_tay_nam"]);
-    const call = withCallSpy();
-    try { dlg._run_preview(false); } finally { call.restore(); }
-    eq(call.calls.length, 0, "API cũ không trả group_label ⇒ vẫn hoãn auto-preview");
-    assert(dlg.$container._html.indexOf("Loại khóa") >= 0, dlg.$container._html);
+    // Thiếu metadata ⇒ vùng trung tính "input", ⛔ đoán theo tên biến/nhãn.
+    const bare = [
+        { var_name: "loai_khoa", var_label: "Loại khóa", is_required: 1 },
+    ];
+    eq(alumglass.quotation.classify_variable_zone(bare[0], {}), "input");
+    const dlgBare = makeAccessoryDialog({ vars: bare, values: {}, var_meta: {} });
+    eq(dlgBare._missing_accessory_selections(), [],
+        "thiếu metadata ⇒ ⛔ chặn oan như biến phụ kiện");
 });
 
 check("(1f) `_on_version_change` lúc mở vẫn đi qua guard hoãn auto-preview", () => {
     const vars = [
-        { var_name: "loai_khoa", var_label: "Loại khóa", is_required: 1 },
-        { var_name: "loai_ban_le", var_label: "Loại bản lề", is_required: 1 },
+        { var_name: "loai_khoa", var_label: "Loại khóa", is_required: 1, zone: "accessory" },
+        { var_name: "loai_ban_le", var_label: "Loại bản lề", is_required: 1, zone: "accessory" },
     ];
     const dlg = makeAccessoryDialog({
         vars: vars,
@@ -424,8 +439,11 @@ check("(1f) `_on_version_change` lúc mở vẫn đi qua guard hoãn auto-previe
     eq(dlg._save_calls, 0, "⛔ ghi dòng");
     eq(alerts.alerts.length, 0, "⛔ toast/cảnh báo");
     eq(msgs.msgs.length, 0, "⛔ popup");
-    assert(dlg.$container._html.indexOf("al-missing-accessory-hint") >= 0,
-        "panel phải là lời nhắc trung tính: " + dlg.$container._html);
+    eq(dlg._calc_attempted, false, "cờ tính phải còn TẮT — người dùng chưa bấm tính");
+    assert(dlg.$container._html.indexOf("al-missing-accessory-hint") < 0,
+        "chưa bấm tính ⇒ ⛔ nhắc thiếu lựa chọn: " + dlg.$container._html);
+    assert(dlg.$container._html.indexOf("Nhấn nút «Preview tính giá»") >= 0,
+        "panel giữ trạng thái trung tính: " + dlg.$container._html);
 });
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -455,16 +473,19 @@ check("(2a) thiếu lựa chọn ⇒ KHÔNG gọi preview_bom, KHÔNG ghi dòng,
     eq(msgs.msgs.length, 0, "⛔ popup msgprint");
     eq(waiterDone, 1, "phải đánh thức chỗ đang chờ");
     eq(dlg._preview_inflight, false, "không để trạng thái đang tính treo");
+    eq(dlg._calc_attempted, false, "chưa bấm tính ⇒ cờ vẫn tắt");
     const html = dlg.$container._html;
-    assert(html.indexOf("Tham số phụ kiện") >= 0, "có nhắc mục Tham số phụ kiện: " + html);
-    assert(html.indexOf("Loại khóa") >= 0 && html.indexOf("Loại bản lề") >= 0
-        && html.indexOf("Loại tay nắm") >= 0, "nêu tên ô còn thiếu: " + html);
-    assert(html.indexOf("⛔") < 0, "⛔ icon đỏ trong lời nhắc trung tính");
+    assert(html.indexOf("al-missing-accessory-hint") < 0,
+        "chưa bấm tính ⇒ ⛔ nhắc thiếu lựa chọn phụ kiện: " + html);
+    assert(html.indexOf("Loại khóa") < 0 && html.indexOf("Loại tay nắm") < 0,
+        "chưa bấm tính ⇒ ⛔ nêu tên ô còn thiếu: " + html);
+    assert(html.indexOf("⛔") < 0, "⛔ icon đỏ");
     assert(html.indexOf("Tính giá thất bại") < 0, "⛔ khung đỏ lỗi");
-    assert(html.indexOf("al-missing-accessory-hint") >= 0, "dùng style nhắc trung tính");
+    assert(html.indexOf("Nhấn nút «Preview tính giá»") >= 0,
+        "panel phải giữ trạng thái trung tính: " + html);
 });
 
-check("(2b) chỉ còn thiếu 1 biến ⇒ cũng hoãn auto-preview, nhắc đúng tên ô đó", () => {
+check("(2b) chỉ còn thiếu 1 biến ⇒ cũng hoãn auto-preview, panel giữ trung tính", () => {
     const dlg = makeAccessoryDialog({ values: {
         loai_khoa: "Khóa đơn điểm",
         loai_ban_le: "Bản lề Cối",
@@ -473,8 +494,21 @@ check("(2b) chỉ còn thiếu 1 biến ⇒ cũng hoãn auto-preview, nhắc đ�
     try { dlg._run_preview(false); } finally { call.restore(); }
     eq(call.calls.length, 0);
     const html = dlg.$container._html;
-    assert(html.indexOf("Loại tay nắm") >= 0, html);
-    assert(html.indexOf("Loại khóa") < 0, "ô đã chọn ⛔ nêu là còn thiếu: " + html);
+    assert(html.indexOf("al-missing-accessory-hint") < 0, html);
+    assert(html.indexOf("Loại tay nắm") < 0, "chưa bấm tính ⇒ ⛔ nêu ô thiếu: " + html);
+});
+
+check("(2d) SAU khi bật cờ tính ⇒ auto-preview hoãn vẫn nhắc trung tính đúng tên ô", () => {
+    const dlg = makeAccessoryDialog({ values: {} });
+    dlg._calc_attempted = true;
+    const call = withCallSpy();
+    try { dlg._run_preview(false); } finally { call.restore(); }
+    eq(call.calls.length, 0);
+    const html = dlg.$container._html;
+    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("Loại khóa") >= 0 && html.indexOf("Loại bản lề") >= 0
+        && html.indexOf("Loại tay nắm") >= 0, "nêu tên ô còn thiếu: " + html);
+    assert(html.indexOf("⛔") < 0, "vẫn là nhắc trung tính");
 });
 
 check("(2c) chọn đủ 3 biến ⇒ auto-preview gọi API bình thường", () => {
@@ -579,7 +613,7 @@ checkAsync("(4a) Preview thủ công khi thiếu ⇒ VẪN gọi preview_bom + c
 // ═════════════════════════════════════════════════════════════════════════
 // (5) `_render_preview_panel` khi mở lại dialog
 // ═════════════════════════════════════════════════════════════════════════
-check("(5a) Failed do thiếu lựa chọn ⇒ lời nhắc trung tính, giữ trạng thái dòng", () => {
+check("(5a) Failed do thiếu lựa chọn, CHƯA bấm tính ⇒ panel trung tính, giữ trạng thái dòng", () => {
     const row = {
         name: "QTN-ITEM-OPEN-5A", doctype: "Quotation Item", idx: 1,
         al_calc_status: "Failed",
@@ -593,13 +627,22 @@ check("(5a) Failed do thiếu lựa chọn ⇒ lời nhắc trung tính, giữ t
     const html = dlg.$container._html;
     eq(errorHtmlCalls, 0, "⛔ gọi khung đỏ _preview_error_html");
     assert(html.indexOf("⛔") < 0 && html.indexOf("❌") < 0, "không icon đỏ: " + html);
-    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
-    assert(html.indexOf("Loại khóa") >= 0 && html.indexOf("Loại bản lề") >= 0, html);
+    assert(html.indexOf("al-missing-accessory-hint") < 0,
+        "chưa bấm tính ⇒ ⛔ dội lời nhắc thiếu lựa chọn: " + html);
+    assert(html.indexOf("Nhấn nút «Preview tính giá»") >= 0,
+        "panel giữ trạng thái trung tính: " + html);
     eq(row.al_calc_status, "Failed", "trạng thái Failed trên dòng GIỮ NGUYÊN");
     assert(row.al_calc_error.indexOf("cần chọn") >= 0, "câu lỗi trên dòng giữ nguyên");
+
+    // ĐỐI CHỨNG DƯƠNG: sau khi người dùng bấm tính ⇒ mới hiện lời nhắc trung tính.
+    dlg._calc_attempted = true;
+    dlg._render_preview_panel();
+    const html2 = dlg.$container._html;
+    assert(html2.indexOf("al-missing-accessory-hint") >= 0, html2);
+    assert(html2.indexOf("Loại khóa") >= 0 && html2.indexOf("Loại bản lề") >= 0, html2);
 });
 
-check("(5b) Failed chỉ có al_bom_result errors phu_kien_thieu_lua_chon* ⇒ trung tính", () => {
+check("(5b) Failed chỉ có al_bom_result errors phu_kien_thieu_lua_chon*: chưa bấm tính ⇒ trung tính", () => {
     const row = {
         name: "QTN-ITEM-OPEN-5B", doctype: "Quotation Item", idx: 1,
         al_calc_status: "Failed", al_calc_error: "",
@@ -608,7 +651,7 @@ check("(5b) Failed chỉ có al_bom_result errors phu_kien_thieu_lua_chon* ⇒ t
     const dlg = makeAccessoryDialog({ child_doc: row, values: {} });
     dlg._render_preview_panel();
     const html = dlg.$container._html;
-    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("al-missing-accessory-hint") < 0, html);
     assert(html.indexOf("⛔") < 0 && html.indexOf("❌") < 0, html);
     eq(row.al_calc_status, "Failed");
 });
@@ -631,7 +674,7 @@ check("(5c) Failed do CẤU HÌNH bộ phụ kiện ⇒ vẫn hiện khung đỏ
 // ═════════════════════════════════════════════════════════════════════════
 // (6) Banner/notify khi hiển thị kết quả (mở dialog vs vừa tính)
 // ═════════════════════════════════════════════════════════════════════════
-check("(6a) _render_result_json mở dialog (force=false) lọc lỗi thiếu lựa chọn", () => {
+check("(6a) _render_result_json mở dialog (force=false, chưa bấm tính) ẩn lỗi thiếu dữ liệu", () => {
     alumglass._calc_err_sig = {};
     const row = {
         name: "new-open-display-6a", doctype: "Quotation Item",
@@ -644,10 +687,16 @@ check("(6a) _render_result_json mở dialog (force=false) lọc lỗi thiếu l�
         dlg._render_result_json(container, JSON.stringify(RESULT_MISSING), false);
     } finally { msgs.restore(); }
     const html = container._html;
-    assert(html.indexOf("al-missing-accessory-hint") >= 0, "có lời nhắc trung tính: " + html);
+    assert(html.indexOf("al-missing-accessory-hint") < 0,
+        "chưa bấm tính ⇒ ⛔ lời nhắc thiếu lựa chọn: " + html);
     assert(html.indexOf("Tính giá có lỗi") < 0, "⛔ banner đỏ khi mở dialog: " + html);
     assert(html.indexOf("⛔") < 0, "⛔ icon đỏ: " + html);
     eq(msgs.msgs.length, 0, "⛔ popup khi mở dialog");
+
+    // ĐỐI CHỨNG DƯƠNG: đã bật cờ ⇒ hiện lời nhắc trung tính như cũ.
+    dlg._calc_attempted = true;
+    dlg._render_result_json(container, JSON.stringify(RESULT_MISSING), false);
+    assert(container._html.indexOf("al-missing-accessory-hint") >= 0, container._html);
 });
 
 check("(6b) _render_result_json vừa tính (force=true) vẫn giữ cảnh báo như cũ", () => {
@@ -710,7 +759,8 @@ check("(6d) _render_display_model (dòng đã lưu) mở dialog ⇒ lọc thiế
         dlg._render_display_model(container, row.name, false, JSON.stringify(RESULT_MISSING));
     } finally { call.restore(); msgs.restore(); }
     const html = container._html;
-    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("al-missing-accessory-hint") < 0,
+        "chưa bấm tính ⇒ ⛔ lời nhắc thiếu lựa chọn: " + html);
     assert(html.indexOf("Tính giá có lỗi") < 0, "⛔ banner đỏ khi mở lại dialog: " + html);
     eq(msgs.msgs.length, 0, "⛔ popup khi mở lại dialog");
 });
@@ -734,7 +784,8 @@ check("(6e) trộn thiếu lựa chọn + lỗi cấu hình ⇒ chỉ ẩn nhóm
         dlg._render_result_json(container, JSON.stringify(raw), false);
     } finally { msgs.restore(); }
     const html = container._html;
-    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("al-missing-accessory-hint") < 0,
+        "chưa bấm tính ⇒ ⛔ lời nhắc thiếu lựa chọn: " + html);
     assert(html.indexOf("Tính giá có lỗi") >= 0, "lỗi cấu hình phải còn banner: " + html);
     assert(html.indexOf("không còn trong Thư viện biến") >= 0, html);
     assert(html.indexOf("cần chọn «Loại khóa»") < 0,
@@ -770,20 +821,27 @@ function withRealtime(fn) {
     try { return fn(handlers); } finally { global.frappe.realtime = old; }
 }
 
-check("(7a) BOMDialog render_results raw chỉ lỗi thiếu lựa chọn ⇒ hint trung tính", () => {
+check("(7a) BOMDialog render_results raw chỉ lỗi thiếu lựa chọn: chưa bấm áp dụng ⇒ ẩn cảnh báo", () => {
     const bom = makeBomDialogForTest("new-bom-raw-7a");
     const msgs = withMsgprintSpy();
     try { bom.render_results(RESULT_MISSING); } finally { msgs.restore(); }
     const html = String(bom.dialog.values["result_html"] || "");
-    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
-    assert(html.indexOf("Loại khóa") >= 0 && html.indexOf("Loại bản lề") >= 0, html);
+    assert(html.indexOf("al-missing-accessory-hint") < 0,
+        "chưa bấm áp dụng ⇒ ⛔ hint thiếu lựa chọn: " + html);
     assert(html.indexOf("Tính giá có lỗi") < 0, "⛔ banner đỏ: " + html);
     assert(html.indexOf("alert-danger") < 0, "⛔ khung đỏ: " + html);
     assert(html.indexOf("⛔") < 0, "⛔ icon đỏ: " + html);
     eq(msgs.msgs.length, 0, "⛔ popup đỏ");
+
+    // ĐỐI CHỨNG DƯƠNG: sau khi bấm áp dụng ⇒ hint trung tính hiện lại.
+    bom._calc_attempted = true;
+    bom.render_results(RESULT_MISSING);
+    const html2 = String(bom.dialog.values["result_html"] || "");
+    assert(html2.indexOf("al-missing-accessory-hint") >= 0, html2);
+    assert(html2.indexOf("Tính giá có lỗi") < 0, html2);
 });
 
-check("(7b) BOMDialog show() với params tính ra lỗi thiếu lựa chọn ⇒ hint, ⛔ popup", () => {
+check("(7b) BOMDialog show() với params tính ra lỗi thiếu lựa chọn: chưa bấm áp dụng ⇒ ẩn, ⛔ popup", () => {
     DIALOG_INSTANCES.length = 0;
     const bom = new quotation.BOMDialog(
         "new-bom-open-7b", { al_bom: "BOM-1" }, null);
@@ -797,13 +855,14 @@ check("(7b) BOMDialog show() với params tính ra lỗi thiếu lựa chọn �
     eq(call.calls.length, 1);
     const dlg = DIALOG_INSTANCES[DIALOG_INSTANCES.length - 1];
     const html = String((dlg && dlg.values["result_html"]) || "");
-    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("al-missing-accessory-hint") < 0,
+        "chưa bấm áp dụng ⇒ ⛔ hint: " + html);
     assert(html.indexOf("Tính giá có lỗi") < 0, "⛔ banner đỏ khi mở dialog: " + html);
     assert(html.indexOf("⛔") < 0, "⛔ icon đỏ: " + html);
     eq(msgs.msgs.length, 0, "⛔ popup khi mở dialog");
 });
 
-check("(7c) BOMDialog dòng đã lưu (get_result_display) lỗi thiếu lựa chọn ⇒ hint, ⛔ popup", () => {
+check("(7c) BOMDialog dòng đã lưu (get_result_display) lỗi thiếu lựa chọn: chưa bấm ⇒ ẩn, ⛔ popup", () => {
     alumglass._calc_err_sig = {};
     const bom = makeBomDialogForTest("QTN-ITEM-BOM-7C");
     const msgs = withMsgprintSpy();
@@ -819,7 +878,7 @@ check("(7c) BOMDialog dòng đã lưu (get_result_display) lỗi thiếu lựa c
     try { bom.render_results(RESULT_MISSING); }
     finally { call.restore(); msgs.restore(); }
     const html = String(bom.dialog.values["result_html"] || "");
-    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("al-missing-accessory-hint") < 0, html);
     assert(html.indexOf("Tính giá có lỗi") < 0, "⛔ banner đỏ: " + html);
     eq(msgs.msgs.length, 0, "⛔ popup đỏ");
 });
@@ -857,7 +916,8 @@ check("(7e) BOMDialog render_results raw trộn lỗi cấu hình ⇒ giữ bann
     const bom = makeBomDialogForTest("new-bom-mixed-7e");
     bom.render_results(raw);
     const html = String(bom.dialog.values["result_html"] || "");
-    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("al-missing-accessory-hint") < 0,
+        "chưa bấm áp dụng ⇒ ⛔ hint thiếu lựa chọn: " + html);
     assert(html.indexOf("Tính giá có lỗi") >= 0, "lỗi cấu hình vẫn banner: " + html);
     assert(html.indexOf("không còn trong Thư viện biến") >= 0, html);
     assert(html.indexOf("cần chọn «Loại khóa»") < 0,
@@ -879,7 +939,8 @@ check("(7f) BOMDialog async realtime chỉ lỗi thiếu lựa chọn ⇒ hint, 
         });
     } finally { alerts.restore(); msgs.restore(); }
     const html = String(bom.dialog.values["result_html"] || "");
-    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
+    assert(html.indexOf("al-missing-accessory-hint") < 0,
+        "chưa bấm áp dụng ⇒ ⛔ hint thiếu lựa chọn: " + html);
     assert(html.indexOf("Tính giá có lỗi") < 0, "⛔ banner đỏ: " + html);
     eq(msgs.msgs.length, 0, "⛔ popup đỏ async");
     assert(!alerts.alerts.some((a) => String(a.message).indexOf("Tính giá xong") >= 0),
@@ -904,9 +965,12 @@ check("(7g) BOMDialog _load_existing_state Failed thiếu lựa chọn ⇒ hint;
             al_bom_result: JSON.stringify(RESULT_MISSING),
         });
         const html1 = String(dlgMissing.values["result_html"] || "");
-        assert(html1.indexOf("al-missing-accessory-hint") >= 0, html1);
+        assert(html1.indexOf("al-missing-accessory-hint") < 0,
+            "chưa bấm áp dụng ⇒ ⛔ hint thiếu lựa chọn: " + html1);
         assert(html1.indexOf("alert-danger") < 0 && html1.indexOf("Tính giá thất bại") < 0,
             "lỗi thiếu lựa chọn ⛔ hiện khung đỏ: " + html1);
+        assert(html1.indexOf("Chưa có kết quả tính giá") >= 0,
+            "phải giữ trạng thái trung tính: " + html1);
 
         const dlgConfig = makeBom({
             al_calc_status: "Failed", al_calc_job_id: "",
@@ -921,16 +985,29 @@ check("(7g) BOMDialog _load_existing_state Failed thiếu lựa chọn ⇒ hint;
     } finally { global.frappe.db = oldDb; }
 });
 
-check("(7h) BOMDialog _render_error câu thiếu lựa chọn ⇒ hint, ⛔ khung đỏ", () => {
+check("(7h) BOMDialog _render_error câu thiếu lựa chọn: chưa bấm ⇒ trung tính; sau khi bật ⇒ hint; lỗi thật ⇒ khung đỏ", () => {
     const bom = makeBomDialogForTest("QTN-ITEM-BOM-7H");
     bom._render_error(MISSING_MSG);
     const html = String(bom.dialog.values["result_html"] || "");
-    assert(html.indexOf("al-missing-accessory-hint") >= 0, html);
-    assert(html.indexOf("Loại khóa") >= 0, html);
+    assert(html.indexOf("al-missing-accessory-hint") < 0,
+        "chưa bấm áp dụng ⇒ ⛔ hint: " + html);
+    assert(html.indexOf("al-missing-accessory-hint") < 0 && html.indexOf("Loại khóa") < 0, html);
     assert(html.indexOf("alert-danger") < 0 && html.indexOf("Tính giá thất bại") < 0, html);
+    assert(html.indexOf("Chưa có kết quả tính giá") >= 0, html);
 
-    bom._render_error("Máy chủ không phản hồi");
-    const html2 = String(bom.dialog.values["result_html"] || "");
+    // ĐỐI CHỨNG DƯƠNG: đã bật cờ ⇒ hint trung tính như cũ.
+    bom._calc_attempted = true;
+    bom._render_error(MISSING_MSG);
+    const htmlAttempt = String(bom.dialog.values["result_html"] || "");
+    assert(htmlAttempt.indexOf("al-missing-accessory-hint") >= 0, htmlAttempt);
+    assert(htmlAttempt.indexOf("Loại khóa") >= 0, htmlAttempt);
+    assert(htmlAttempt.indexOf("alert-danger") < 0
+        && htmlAttempt.indexOf("Tính giá thất bại") < 0, htmlAttempt);
+
+    // Lỗi hệ thống/API thật VẪN báo ngay khung đỏ dù chưa bấm.
+    const bom2 = makeBomDialogForTest("QTN-ITEM-BOM-7H2");
+    bom2._render_error("Máy chủ không phản hồi");
+    const html2 = String(bom2.dialog.values["result_html"] || "");
     assert(html2.indexOf("alert-danger") >= 0 && html2.indexOf("Tính giá thất bại") >= 0, html2);
 });
 

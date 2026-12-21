@@ -16,8 +16,91 @@ FORMULA_FIELDS = ("width", "height", "qty", "show_condition")
 # al_bom._cross_row_known_fields().
 ENGINE_SYNTHETIC_FIELDS = ("unit_qty", "total_qty", "line_total")
 
-#: Mã kính đại diện mặc định khi tạo dòng BOM kính (Owner 2026-12-19).
-GLASS_REPRESENTATIVE_DEFAULT = "KINH_01"
+#: Mã kính đại diện mặc định khi tạo dòng BOM kính (Owner 2026-12-19;
+#: 2026-12-21 đổi sang dấu gạch nối `KINH-01`). Dùng làm dự phòng khi site
+#: chưa có Item nào mang cờ `al_is_glass_representative = 1`.
+GLASS_REPRESENTATIVE_DEFAULT = "KINH-01"
+
+
+def get_default_glass_representative_code():
+    """Mã kính đại diện mặc định, suy động từ Item đang bật cờ.
+
+    Lấy Item đầu tiên (`order_by name`) có `al_is_glass_representative = 1`
+    và đang dùng; chưa có Item nào (site mới/chưa nạp mẫu) thì trả hằng
+    `GLASS_REPRESENTATIVE_DEFAULT`.
+    """
+    try:
+        if frappe.get_meta("Item").has_field("al_is_glass_representative"):
+            rows = frappe.get_all(
+                "Item",
+                filters={
+                    "al_is_glass_representative": 1,
+                    "disabled": 0,
+                },
+                fields=["name"],
+                order_by="name",
+                limit=1,
+            ) or []
+            if rows and rows[0].get("name"):
+                return rows[0]["name"]
+    except Exception:
+        pass
+    return GLASS_REPRESENTATIVE_DEFAULT
+
+#: Chuẩn hoá Nơi cấp (`supplier_location`) về 2 lựa chọn lưu DB.
+#: Owner 2026-12-21: CT — Công trình; NM — Nhà máy.
+SUPPLIER_LOCATION_ALIASES = {
+    "ct": "CT",
+    "nm": "NM",
+    "công trình": "CT",
+    "công ty": "CT",
+    "nhà máy": "NM",
+}
+
+
+def canonical_supplier_location(value):
+    """Trả mã `CT`/`NM` chuẩn cho giá trị Nơi cấp; rỗng/giá trị lạ trả về
+    như cũ (đã bỏ khoảng trắng thừa)."""
+    raw = _text(value)
+    if not raw:
+        return ""
+    return SUPPLIER_LOCATION_ALIASES.get(raw.casefold(), raw)
+
+
+def normalize_supplier_locations():
+    """Chuẩn hoá `AL Bom Item.supplier_location` về `CT`/`NM` (idempotent).
+
+    Chạy một lần sau khi đổi field từ Data sang Select: giá trị cũ viết đầy
+    đủ ("Công trình"/"Công ty"/"Nhà máy") hoặc khác hoa-thường được đưa về
+    đúng mã lưu. Giá trị trống giữ trống. Giá trị lạ **giữ nguyên** và trả
+    trong `unknown` để người phụ trách xem lại (Select sẽ chặn lưu nếu còn
+    giá trị ngoài CT/NM). Chỉ ghi dòng lệch.
+    """
+    stats = {"updated": [], "unknown": []}
+    try:
+        rows = frappe.get_all(
+            "AL Bom Item",
+            fields=["name", "supplier_location"],
+        ) or []
+    except Exception:
+        return stats
+    for row in rows:
+        name = row.get("name")
+        original = row.get("supplier_location")
+        raw = _text(original)
+        if not raw:
+            continue
+        canonical = canonical_supplier_location(raw)
+        if canonical not in ("CT", "NM"):
+            stats["unknown"].append({"name": name, "value": raw})
+            continue
+        if original == canonical:
+            continue
+        frappe.db.set_value(
+            "AL Bom Item", name, "supplier_location", canonical,
+            update_modified=False)
+        stats["updated"].append(name)
+    return stats
 
 
 def _row_get(row, key, default=None):
@@ -105,14 +188,15 @@ def _glass_category_codes(categories):
 
 
 def apply_glass_representative_defaults(items):
-    """Mặc định `KINH_01` (và tích «Kính đại diện») cho dòng BOM kính.
+    """Mặc định mã kính đại diện (và tích «Kính đại diện») cho dòng BOM kính.
 
     Nhận diện dòng kính qua `AL Material Category.requires_glass_master = 1`
     của `category` (tự điền từ `slug` nếu còn trống). Luôn ghi cờ
     `is_glass_category` cho từng dòng để form chỉ hiện ô «Kính đại diện» ở
-    dòng kính (xem `depends_on` trong JSON DocType). Chỉ mặc định `KINH_01`
-    cho dòng `Fixed` đang trống mã hàng — dòng đã có mã chính xác (vd
-    `KINH-LOWE-24`) giữ nguyên, ⛔ tự đổi sang mã đại diện.
+    dòng kính (xem `depends_on` trong JSON DocType). Chỉ mặc định mã kính
+    đại diện (suy động từ Item bật cờ, dự phòng `KINH-01`) cho dòng `Fixed`
+    đang trống mã hàng — dòng đã có mã chính xác (vd `KINH-LOWE-24`) giữ
+    nguyên, ⛔ tự đổi sang mã đại diện.
     """
     rows = list(items or [])
     if not rows:
@@ -123,6 +207,7 @@ def apply_glass_representative_defaults(items):
         if _text(_row_get(item, "category"))
     }
     glass_categories = _glass_category_codes(categories)
+    default_code = None
     for item in rows:
         category = _text(_row_get(item, "category"))
         is_glass = category in glass_categories
@@ -133,7 +218,9 @@ def apply_glass_representative_defaults(items):
             continue
         if _text(_row_get(item, "item_code")):
             continue
-        _row_set(item, "item_code", GLASS_REPRESENTATIVE_DEFAULT)
+        if default_code is None:
+            default_code = get_default_glass_representative_code()
+        _row_set(item, "item_code", default_code)
         _row_set(item, "is_representative_glass", 1)
 
 
@@ -388,8 +475,11 @@ class ALBomItem(Document):
         # category check để luôn đồng bộ kể cả line chưa đủ thông tin).
         backfill_input_vars(self)
         # Dòng mới có thể chưa có category (form chỉ chọn slug) ⇒ điền từ
-        # slug rồi mới kiểm nhóm + áp mặc định KINH_01 cho dòng kính.
+        # slug rồi mới kiểm nhóm + áp mặc định KINH-01 cho dòng kính.
         apply_glass_representative_defaults([self])
+        if self.supplier_location:
+            self.supplier_location = canonical_supplier_location(
+                self.supplier_location)
         if not self.category:
             return
         cat = frappe.get_cached_doc("AL Material Category", self.category)
@@ -484,6 +574,8 @@ def get_slug_info(slug):
         "category": doc.category,
         "line_name": doc.label,
         "is_glass": is_glass,
+        "glass_representative_default": (
+            get_default_glass_representative_code() if is_glass else ""),
     }
 
 
@@ -499,8 +591,8 @@ def glass_representative_item_query(doctype, txt, searchfield, start, page_len,
                                     filters, as_dict=False):
     """Server-side query cho ô «Mã hàng» khi dòng BOM tích «Kính đại diện».
 
-    Chỉ trả Item có `al_is_glass_representative = 1` (các mã `KINH_01` …
-    `KINH_10`). Contract giống `erpnext.controllers.queries.item_query`:
+    Chỉ trả Item có `al_is_glass_representative = 1` (các mã `KINH-01` …
+    `KINH-10`). Contract giống `erpnext.controllers.queries.item_query`:
     `(doctype, txt, searchfield, start, page_len, filters, as_dict)`.
     """
     txt = (txt or "").strip()

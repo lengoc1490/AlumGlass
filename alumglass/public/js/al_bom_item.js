@@ -48,9 +48,10 @@ frappe.ui.form.on("AL Bom Item", {
     },
 });
 
-//: Mã kính đại diện mặc định khi tạo dòng BOM kính (đồng bộ với
+//: Mã kính đại diện mặc định khi tạo dòng BOM kính — chỉ là dự phòng khi
+//: server chưa trả `glass_representative_default` (đồng bộ với
 //: `al_bom_item.GLASS_REPRESENTATIVE_DEFAULT`).
-var AL_BOM_ITEM_GLASS_DEFAULT = "KINH_01";
+var AL_BOM_ITEM_GLASS_DEFAULT = "KINH-01";
 
 /** Dòng con chưa lưu (name trống hoặc `new-…`). */
 function _al_bom_item_is_new_row(row) {
@@ -60,7 +61,7 @@ function _al_bom_item_is_new_row(row) {
 
 /**
  * Ô «Mã hàng» của dòng BOM:
- *   · tích «Kính đại diện» ⇒ chỉ mời Item kính đại diện (`KINH_01`…);
+ *   · tích «Kính đại diện» ⇒ chỉ mời Item kính đại diện (`KINH-01`…);
  *   · không tích ⇒ hành vi cũ (chọn mã vật tư chính xác).
  * Đặt 1 lần cho bảng con của form cha (lặp lại vô hại).
  */
@@ -88,7 +89,7 @@ function _al_bom_item_setup_item_query(frm, table) {
     }
 }
 
-/** Mặc định KINH_01 + tích «Kính đại diện» cho dòng kính mới. */
+/** Mặc định mã kính đại diện + tích «Kính đại diện» cho dòng kính mới. */
 function _al_bom_item_apply_glass_default(cdt, cdn, info) {
     var row = (typeof locals !== "undefined" && locals[cdt])
         ? locals[cdt][cdn] : null;
@@ -96,8 +97,10 @@ function _al_bom_item_apply_glass_default(cdt, cdn, info) {
     if (String(row.item_selection_mode || "Fixed") !== "Fixed") return false;
     if (!_al_bom_item_is_new_row(row)) return false;
     if (String(row.item_code || "").trim()) return false;
+    var defaultCode = String(info.glass_representative_default || "").trim()
+        || AL_BOM_ITEM_GLASS_DEFAULT;
     frappe.model.set_value(cdt, cdn, "is_representative_glass", 1);
-    frappe.model.set_value(cdt, cdn, "item_code", AL_BOM_ITEM_GLASS_DEFAULT);
+    frappe.model.set_value(cdt, cdn, "item_code", defaultCode);
     return true;
 }
 
@@ -136,7 +139,7 @@ function _al_bom_item_handle_slug(frm, cdt, cdn) {
     });
 }
 
-/** Tích «Kính đại diện» khi ô mã hàng còn trống ⇒ điền KINH_01. */
+/** Tích «Kính đại diện» khi ô mã hàng còn trống ⇒ điền mã kính đại diện mặc định. */
 function _al_bom_item_handle_representative_glass(frm, cdt, cdn) {
     var row = (typeof locals !== "undefined" && locals[cdt])
         ? locals[cdt][cdn] : null;

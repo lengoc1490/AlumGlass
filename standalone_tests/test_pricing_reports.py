@@ -304,7 +304,7 @@ def test_reports_html_and_errors():
         assert "<style>" in html and "al-rpt" in html
         assert "VL_NHOM" not in html and "VL_KINH" not in html, "⛔ phơi mã nhóm kỹ thuật"
     materials_html = mod.render_report_html("materials", rows, {}, options)
-    assert "Nhôm" in materials_html and "Kính" in materials_html
+    assert "Vật liệu nhôm" in materials_html and "Vật liệu kính" in materials_html
     assert "TỔNG CỘNG" in materials_html
     cost_html = mod.render_report_html("cost", rows, {}, options)
     assert "Vật liệu" in cost_html and "Nhân công" in cost_html and "Lợi nhuận" in cost_html
@@ -1033,20 +1033,23 @@ def test_materials_new_columns_dims_length_kl_and_order():
     assert abs(alu["total_length_mm"] - 2400 * 4) < 1e-6
     assert abs(alu["kl"] - (2400 * 4 / 1000 * 1.2)) < 1e-6
     assert alu["color"] == "Trắng sứ"
-    assert alu["supplier"] == "Công ty" and alu["install_position"] == "Cánh mở"
+    assert alu["supplier"] == "CT" and alu["install_position"] == "Cánh mở"
     assert alu["cut_angle"] == "45°"
     glass = by_code["KINH-01"]
     assert glass["width_mm"] == 1200 and glass["height_mm"] == 1800
-    # Kính chỉ Rộng × Cao, không điền Dày; Tổng Dài của tấm 2D = diện tích Rộng × Cao.
+    # Kính tấm 2D: chỉ Rộng × Cao, không điền Dày; ⛔ Tổng Dài (để «—»);
+    # KL = Rộng × Cao × Tổng SL / 1.000.000.
     assert glass["thickness_mm"] is None
-    assert abs(glass["total_length_mm"] - (1200 * 1800 / 1_000_000 * 2)) < 1e-6
-    assert abs(glass["kl"] - (1200 * 1800 / 1_000_000 * 2)) < 1e-6
+    assert glass["total_length_mm"] is None
+    assert abs(glass["kl"] - (1200 * 1800 * 2 / 1_000_000)) < 1e-6
     vtp = by_code["VTP-01"]
     assert vtp["width_mm"] == 1000 and vtp["height_mm"] is None
     assert abs(vtp["total_length_mm"] - 1000 * 4) < 1e-6
+    assert vtp["kl"] is None, "VTP dạng dài thiếu trọng lượng ⇒ KL «—»"
     assert vtp["install_position"] == ""
     pk = by_code["PK-01"]
-    assert pk["width_mm"] is None and pk["height_mm"] is None and pk["kl"] is None
+    assert pk["width_mm"] is None and pk["height_mm"] is None
+    assert abs(pk["kl"] - 8) < 1e-9, "phụ kiện: KL = Tổng SL"
 
     html = mod.render_report_html("materials", [row], {"currency": "VND"}, options)
     labels = re.findall(r"<th[^>]*>(.*?)</th>", html)
@@ -1060,12 +1063,14 @@ def test_materials_new_columns_dims_length_kl_and_order():
     assert labels.index("ĐVT") == labels.index("KL") + 1
     assert "Trắng sứ" in html and "WHITE" not in html
     assert "45°" in html
-    assert "Công ty" in html and "Nhà máy" in html
-    assert ">CT<" not in html and ">NM<" not in html, "⛔ phơi mã trần CT/NM"
+    assert ">CT<" in html and ">NM<" in html
+    assert "Công ty" not in html and "Nhà máy" not in html, "đổi hẳn sang viết tắt CT/NM"
     assert "11,52" in html and "11,52 kg" not in html, "KL bỏ đơn vị đi kèm"
     assert "9.600" in html, "nhôm: Tổng Dài = Rộng × Tổng SL"
-    assert "Tổng Dài của nhôm tính bằng mm" in html
-    assert "kính/tấm 2D tính bằng m²" in html
+    assert "Tổng Dài chỉ tính cho vật tư dạng dài, theo mm" in html
+    assert "kính và tấm 2D không hiển thị Tổng Dài" in html
+    assert "kính = Rộng × Cao × Tổng SL / 1.000.000" in html
+    assert "kính/tấm 2D tính bằng m²" not in html, "bỏ ghi chú m² cũ"
     assert "«—» = không có số liệu" in html
     # Căn lề: chữ trái, số phải; cột mới có class.
     for label in ("Rộng (mm)", "Cao (mm)", "Dày (mm)", "Tổng SL", "Tổng Dài", "KL"):
@@ -1078,9 +1083,9 @@ def test_materials_new_columns_dims_length_kl_and_order():
 def test_supplier_location_labels_shared_all_reports():
     """Nơi cấp: CT → Công ty, NM → Nhà máy; giá trị khác giữ nguyên; không phơi mã trần."""
     mod = _load_reports_module()
-    assert mod.supplier_location_label("CT") == "Công ty"
-    assert mod.supplier_location_label("NM") == "Nhà máy"
-    assert mod.supplier_location_label("ct") == "Công ty"
+    assert mod.supplier_location_label("CT") == "CT"
+    assert mod.supplier_location_label("NM") == "NM"
+    assert mod.supplier_location_label("ct") == "CT"
     assert mod.supplier_location_label("Kho A") == "Kho A"
     assert mod.supplier_location_label("") == ""
     assert mod.supplier_location_label(None) == ""
@@ -1117,23 +1122,23 @@ def test_supplier_location_labels_shared_all_reports():
     options = {"bucket_labels": BUCKET_LABELS, "color_names": COLOR_NAMES}
     mats = mod.build_materials_report([row], {}, options)
     mats_by = {r["code"]: r for g in mats["groups"] for r in g["rows"]}
-    assert mats_by["NHOM-01"]["supplier"] == "Công ty"
-    assert mats_by["KINH-01"]["supplier"] == "Nhà máy"
+    assert mats_by["NHOM-01"]["supplier"] == "CT"
+    assert mats_by["KINH-01"]["supplier"] == "NM"
     assert mats_by["PK-01"]["supplier"] == "Kho A"
-    assert mod.build_aluminum_report([row], {}, options)["rows"][0]["supplier"] == "Công ty"
-    assert mod.build_glass_report([row], {}, options)["rows"][0]["supplier"] == "Nhà máy"
+    assert mod.build_aluminum_report([row], {}, options)["rows"][0]["supplier"] == "CT"
+    assert mod.build_glass_report([row], {}, options)["rows"][0]["supplier"] == "NM"
     hw = mod.build_hardware_report([row], {}, options)["rows"][0]
     assert hw["supplier"] == "Kho A"
     for rtype, expected in (
-        ("materials", ("Công ty", "Nhà máy")),
-        ("aluminum", ("Công ty",)),
-        ("glass", ("Nhà máy",)),
+        ("materials", ("CT", "NM")),
+        ("aluminum", ("CT",)),
+        ("glass", ("NM",)),
         ("hardware", ("Kho A",)),
     ):
         html = mod.render_report_html(rtype, [row], {"currency": "VND"}, options)
         for label in expected:
-            assert label in html, (rtype, label)
-        assert ">CT<" not in html and ">NM<" not in html, rtype
+            assert ">%s<" % label in html, (rtype, label)
+        assert "Công ty" not in html and "Nhà máy" not in html, rtype
     print("ok - Nơi cấp CT/NM dùng nhãn dùng chung ở mọi báo cáo/bản in, giá trị khác giữ nguyên")
 
 
@@ -1195,6 +1200,188 @@ def test_cost_report_sections_order():
     print("ok - thứ tự nhóm phân tích chi phí: Chi tiết theo nhóm trên, Cấu trúc đầy đủ dưới")
 
 
+
+
+def test_description_templates_a_b_and_metadata_keys():
+    """Diễn giải sản phẩm đúng Mẫu A/B, đọc dữ liệu động theo variable_keys/vars."""
+    mod = _load_reports_module()
+    opts = {
+        "variable_keys": {
+            "brand": "_brand", "profile_system": "_profile_system",
+            "accessory_set": "_accessory_set", "accessory_brand": "_accessory_brand",
+            "glass_map": "glass_master_map", "color_map": "color_master_map",
+            "glass_override": "glass_master", "extra_vars": "extra_vars",
+        },
+        "enum_labels": {
+            "IMPORT": "Nhập khẩu", "POWDER_COATED": "Sơn tĩnh điện",
+        },
+        "color_names": {"WHITE": "Trắng", "CLEAR": "trắng trong"},
+        "profile_names": {"TECHNAL": "Technal"},
+        "glass_names": {"GM-CLD": "Kính  CLD 17.52mm  trắng trong"},
+        "accessory_names": {"ACC-DRAHO": "Draho đồng bộ"},
+    }
+    row_a = {
+        "item_code": "SP-A", "item_name": "VÁCH KÍNH CỐ ĐỊNH CÓ CHIA ĐỐT", "qty": 1,
+        "calc_status": "priced", "price_before_vat": 100, "amount": 100,
+        "al_bom_vars": json.dumps({
+            "_brand": "Xingfa", "aluminum_origin": "IMPORT",
+            "_accessory_set": "ACC-DRAHO",
+        }, ensure_ascii=False),
+        "result": {
+            "lines": [{
+                "cost_bucket": "VL_KINH", "is_glass_row": 1,
+                "glass_master": "GM-CLD", "qty": 1, "total_qty": 1.0,
+            }],
+            "cost_template": {},
+        },
+    }
+    eq_a = (
+        "VÁCH KÍNH CỐ ĐỊNH CÓ CHIA ĐỐT\n"
+        "- Nhôm: Nhôm Xingfa nhập khẩu\n"
+        "- Kính: Kính  CLD 17.52mm  trắng trong\n"
+        "- Phụ kiện: Draho đồng bộ"
+    )
+    got_a = mod.compose_row_description(row_a, 0, opts)
+    assert got_a == eq_a, got_a
+    row_b = {
+        "item_code": "SP-B", "item_name": "Cửa đi mở quay 1 cánh, khóa đa điểm", "qty": 1,
+        "al_bom_vars": json.dumps({
+            "_profile_system": "TECHNAL", "_accessory_brand": "Technal",
+            "_brand": "Technal", "aluminum_surface": "POWDER_COATED",
+            "aluminum_color": "WHITE", "accessory_color": "WHITE",
+        }, ensure_ascii=False),
+        "result": {
+            "lines": [
+                {"cost_bucket": "VL_NHOM", "qty": 1, "total_qty": 1.0, "color": "WHITE"},
+                {
+                    "cost_bucket": "VL_KINH", "is_glass_row": 1, "qty": 1, "total_qty": 1.0,
+                    "glass_master_name": "Kính hộp 24,76mm (3mm trắng + 0.38mm PVB màu đen + 3mm trắng + 12mm spacer + 3mm trắng + 0.38mm PVB màu đen + 3mm)",
+                },
+                {"cost_bucket": "VL_PK", "qty": 1, "total_qty": 1.0, "color": "WHITE"},
+            ],
+            "cost_template": {},
+        },
+    }
+    eq_b = (
+        "Cửa đi mở quay 1 cánh, khóa đa điểm\n"
+        "- Hệ profile: Technal\n"
+        "- Nhôm màu: Sơn tĩnh điện màu trắng\n"
+        "- PKKK: Technal\n"
+        "- Màu PK: Trắng\n"
+        "- Kính: Kính hộp 24,76mm (3mm trắng + 0.38mm PVB màu đen + 3mm trắng + 12mm spacer + 3mm trắng + 0.38mm PVB màu đen + 3mm)"
+    )
+    got_b = mod.compose_row_description(row_b, 0, opts)
+    assert got_b == eq_b, got_b
+    # Thiếu dữ liệu ⇒ chỉ còn tiêu đề, ⛔ bịa dòng rỗng.
+    bare = {"item_code": "SP-C", "item_name": "Cửa trơn", "qty": 1,
+            "al_bom_vars": "{}", "result": {"lines": []}}
+    assert mod.compose_row_description(bare, 0, opts) == "Cửa trơn"
+    # Đổi khoá biến theo metadata server ⇒ đọc đúng khoá mới (⛔ phụ thuộc tên cũ).
+    custom_opts = dict(opts, variable_keys={
+        "brand": "nhan_hieu", "profile_system": "he_nhom",
+        "accessory_set": "bo_pk", "accessory_brand": "hang_pk",
+        "glass_map": "kinh_theo_vi_tri", "color_map": "mau_theo_vi_tri",
+        "glass_override": "kinh_chung", "extra_vars": "bien_them",
+    })
+    custom_row = {
+        "item_code": "SP-D", "item_name": "VÁCH KÍNH CỐ ĐỊNH CÓ CHIA ĐỐT", "qty": 1,
+        "al_bom_vars": json.dumps({
+            "nhan_hieu": "Xingfa", "aluminum_origin": "IMPORT",
+            "bo_pk": "ACC-DRAHO",
+        }, ensure_ascii=False),
+        "result": {"lines": [{
+            "cost_bucket": "VL_KINH", "is_glass_row": 1,
+            "glass_master": "GM-CLD", "qty": 1, "total_qty": 1.0,
+        }]},
+    }
+    assert mod.compose_row_description(custom_row, 0, custom_opts) == eq_a
+    # Bản in khách dùng đúng chuỗi diễn giải này.
+    html = mod.render_report_html("print", [row_a], {"currency": "VND"}, opts)
+    for line in ("- Nhôm: Nhôm Xingfa nhập khẩu",
+                 "- Kính: Kính  CLD 17.52mm  trắng trong",
+                 "- Phụ kiện: Draho đồng bộ"):
+        assert line in html, line
+    # Khoá kỹ thuật + nhãn enum tuỳ biến đọc từ metadata (⛔ bảng cứng trong mã).
+    meta_row = {
+        "item_code": "SP-E", "item_name": "Cửa E", "qty": 1,
+        "description": "Cửa E\nThông số: Mã nội bộ: 123 · Bề mặt: CUSTOM_SURFACE · Rộng: 900",
+        "al_bom_vars": "{}", "result": {"lines": []},
+    }
+    meta_opts = dict(opts, technical_param_keys=["Mã nội bộ"],
+                     enum_labels=dict(opts["enum_labels"], CUSTOM_SURFACE="Bề mặt đặc biệt"))
+    got_meta = mod.compose_row_description(meta_row, 0, meta_opts)
+    assert "Mã nội bộ" not in got_meta, got_meta
+    assert "Bề mặt đặc biệt" in got_meta and "CUSTOM_SURFACE" not in got_meta, got_meta
+    assert "Rộng: 900" in got_meta, got_meta
+    print("ok - diễn giải sản phẩm: mẫu A/B + đọc khoá biến động từ metadata")
+
+
+def test_weight_formulas_three_kinds_and_materials_html():
+    """Tổng Dài chỉ mm cho dạng dài; KL 3 công thức; kính/2D ⛔ Tổng Dài."""
+    mod = _load_reports_module()
+    result = {
+        "lines": [
+            {
+                "item_code": "NHOM-01", "item_name": "Thanh nhôm", "cost_bucket": "VL_NHOM",
+                "width": 2000, "height": 0, "qty": 3, "unit": "m",
+                "unit_price": 100000, "line_total": 600000,
+                "weight_per_unit": 1.5, "has_weight": 1,
+            },
+            {
+                "item_code": "VTP-DAI", "item_name": "Gioăng dài", "cost_bucket": "VL_VTP",
+                "width": 1500, "qty": 2, "unit": "m",
+                "unit_price": 30000, "line_total": 60000,
+                "weight_per_unit": 0.5, "has_weight": 1,
+            },
+            {
+                "item_code": "VTP-DEM", "item_name": "Ốc vít", "cost_bucket": "VL_VTP",
+                "qty": 4, "unit": "cái", "unit_price": 5000, "line_total": 20000,
+            },
+            {
+                "item_code": "KINH-01", "item_name": "Kính", "cost_bucket": "VL_KINH",
+                "width": 1000, "height": 2000, "qty": 2, "unit": "m²",
+                "unit_price": 500000, "line_total": 1000000,
+            },
+            {
+                "item_code": "PK-01", "item_name": "Bản lề", "cost_bucket": "VL_PK",
+                "qty": 5, "unit": "bộ", "unit_price": 50000, "line_total": 250000,
+            },
+        ],
+        "cost_template": {"GIA_BAN": 5000000},
+    }
+    row = {
+        "item_code": "SP-01", "item_name": "Cửa", "qty": 2, "uom": "Bộ",
+        "price_before_vat": 5000000, "unit_price": 5000000, "amount": 10000000,
+        "calc_status": "priced", "result": result,
+    }
+    options = {"bucket_labels": BUCKET_LABELS}
+    data = mod.build_materials_report([row], {}, options)
+    by = {r["code"]: r for g in data["groups"] for r in g["rows"]}
+    # Nhôm: Tổng Dài = 2000 × (3 × 2) = 12.000 mm; KL = 12.000 × 1,5 / 1000 = 18.
+    assert abs(by["NHOM-01"]["total_length_mm"] - 12000) < 1e-6
+    assert abs(by["NHOM-01"]["kl"] - 18) < 1e-6
+    # VTP dạng dài: Tổng Dài = 1500 × (2 × 2) = 6.000 mm; KL = 6.000 × 0,5 / 1000 = 3.
+    assert abs(by["VTP-DAI"]["total_length_mm"] - 6000) < 1e-6
+    assert abs(by["VTP-DAI"]["kl"] - 3) < 1e-6
+    # Kính 2D: ⛔ Tổng Dài; KL = 1000 × 2000 × (2 × 2) / 1.000.000 = 8.
+    assert by["KINH-01"]["total_length_mm"] is None
+    assert abs(by["KINH-01"]["kl"] - 8) < 1e-6
+    # Phụ kiện và VTP đếm số lượng: KL = Tổng SL.
+    assert by["PK-01"]["total_length_mm"] is None
+    assert abs(by["PK-01"]["kl"] - 10) < 1e-6
+    assert by["VTP-DEM"]["total_length_mm"] is None
+    assert abs(by["VTP-DEM"]["kl"] - 8) < 1e-6
+    note = mod.materials_unit_note()
+    assert "Tổng Dài chỉ tính cho vật tư dạng dài, theo mm" in note
+    assert "kính và tấm 2D không hiển thị Tổng Dài" in note
+    assert "Tổng Dài × Trọng lượng / 1000" in note
+    assert "Rộng × Cao × Tổng SL / 1.000.000" in note
+    assert "m²" not in note, "bỏ ghi chú m² cũ"
+    html = mod.render_report_html("materials", [row], {}, options)
+    assert "Kính" in html and "18,00" in html and "3,00" in html and "8,00" in html
+    print("ok - Tổng Dài chỉ mm; KL đủ 3 công thức nhôm/VTP dài, kính, phụ kiện/đếm SL")
+
+
 def main():
     tests = [
         test_materials_report,
@@ -1219,6 +1406,8 @@ def main():
         test_materials_new_columns_dims_length_kl_and_order,
         test_supplier_location_labels_shared_all_reports,
         test_materials_zero_shows_dash_and_unit_note,
+        test_description_templates_a_b_and_metadata_keys,
+        test_weight_formulas_three_kinds_and_materials_html,
         test_cost_report_sections_order,
         test_print_format_registration_and_upsert,
         test_templates_and_setup,

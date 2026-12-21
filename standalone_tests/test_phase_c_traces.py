@@ -1555,42 +1555,76 @@ def test_get_glass_master_price_missing_price_note():
 
 
 def test_get_glass_master_price_unknown_code():
-    """Mã kính không tồn tại ⇒ câu người đọc, ⛔ không phơi mã kỹ thuật."""
+    """Mã kính không có trong AL Glass Master ⇒ câu người đọc + lối xử lý,
+    ⛔ không phơi mã kỹ thuật."""
     import alumglass.api as api
 
     base._STUB.has_permission = lambda *a, **k: True
     result = api.get_glass_master_price("QI-0001", "GM-KHONG-CO")
-    assert result == {"success": False, "message": "Không tìm thấy mã kính này."}, \
-        result
+    assert result["success"] is False, result
+    msg = str(result.get("message") or "")
+    assert "danh mục kính chuẩn" in msg, msg
+    assert "chọn lại mã kính thực tế" in msg.lower(), msg
+    for bad in ("GM-KHONG-CO", "Item Price", "composite", "dimension", "AL Glass Master"):
+        assert bad not in msg, msg
 
 
-def _setup_representative_glass_case(saved_map):
-    """Dòng BOM kính tích «Kính đại diện» (KINH_01 mặc định, chọn KINH_02)."""
+def _setup_representative_glass_case(saved_map, extra_rep=False,
+                                      with_dimensions=False):
+    """BOM có dòng kính đại diện KINH-01 (và tuỳ chọn KINH-02).
+
+    Mô hình 2026-12-21: KINH-xx chỉ là mã đại diện vị trí trên AL Bom Item;
+    kính thực tế do người dùng chọn trong AL Glass Master chuẩn. Giá tra theo
+    `AL Glass Master.item_code`; keo/nẹp/NVL liên quan đọc thông số của
+    Glass Master đã chọn. Cố ý gắn Item.al_glass_master + Item Price cho
+    KINH-xx để chứng minh engine KHÔNG dùng chúng làm kính mặc định.
+    """
     import types
 
     base._prepare_orchestrator()
     st = base._STUB
-    item = {
+    glass_item = {
         "slug": "kinh_tren", "line_name": "Kính trên",
-        "item_code": "KINH_01", "price_base_item": "",
+        "item_code": "KINH-01", "price_base_item": "",
         "default_glass_master": "", "is_representative_glass": 1,
         "item_selection_mode": "Manual",
         "category": "VL_KINH", "cost_bucket": "VL_KINH", "calc_pattern": "AREA",
         "width": "1000", "height": "1000", "qty": "1", "show_condition": "",
     }
+    items = [glass_item]
+    if extra_rep:
+        items.append({
+            "slug": "kinh_duoi", "line_name": "Kính dưới",
+            "item_code": "KINH-02", "price_base_item": "",
+            "default_glass_master": "", "is_representative_glass": 1,
+            "item_selection_mode": "Manual",
+            "category": "VL_KINH", "cost_bucket": "VL_KINH", "calc_pattern": "AREA",
+            "width": "1000", "height": "1000", "qty": "1", "show_condition": "",
+        })
+    # Dòng Nẹp theo quy tắc đọc độ dày kính đã chọn: 8ly ⇒ NEP-8, 24ly ⇒ NEP-24.
+    items.append({
+        "slug": "nep", "line_name": "Nẹp theo kính",
+        "item_code": "", "price_base_item": "",
+        "default_glass_master": "", "item_selection_mode": "Rule",
+        "item_rule": "RULE-NEP", "rule_input_row": "kinh_tren",
+        "category": "VL_NHOM", "cost_bucket": "VL_NHOM",
+        "calc_pattern": "LENGTH_ONLY",
+        "width": "1000", "height": "0", "qty": "1", "show_condition": "",
+    })
     st.set_doc("AL BOM Version", "ALBOMV-1", {
         "bom": "BOM-1",
-        "bom_set_snapshot": json.dumps({"items": [item]}),
+        "bom_set_snapshot": json.dumps({"items": items}),
         "cost_template_snapshot": json.dumps({"items": []}),
     })
+    extra_vars = {"mau_sac": "WHITE"} if with_dimensions else {}
     st.set_doc("Quotation Item", "QI-0001", {
         "al_bom": "BOM-1", "al_bom_version": "ALBOMV-1", "parent": "QTN-1",
         "al_bom_vars": json.dumps({
-            "extra_vars": {}, "glass_master_map": saved_map}),
+            "extra_vars": extra_vars, "glass_master_map": saved_map}),
     })
     st.set_doc("AL BOM", "BOM-1", {
         "name": "BOM-1", "bom_code": "BOM-1", "bom_name": "BOM kính",
-        "current_version": "ALBOMV-1", "items": [item],
+        "current_version": "ALBOMV-1", "items": items,
     })
     st.set_meta_fields("Item", [
         types.SimpleNamespace(fieldname="al_is_glass_representative",
@@ -1599,33 +1633,91 @@ def _setup_representative_glass_case(saved_map):
                               fieldtype="Link", options="AL Glass Master"),
     ])
     st.set_get_all("Item", [
-        {"name": "KINH_01", "weight_per_unit": 15.0,
+        {"name": "KINH-01", "weight_per_unit": 15.0,
          "item_name": "Kính đại diện 01",
          "al_is_glass_representative": 1, "disabled": 0, "has_variants": 0,
-         "al_glass_master": "GM-REP"},
-        {"name": "KINH_02", "weight_per_unit": 15.0,
+         "al_glass_master": "KINH-LOWE-24"},
+        {"name": "KINH-02", "weight_per_unit": 15.0,
          "item_name": "Kính đại diện 02",
          "al_is_glass_representative": 1, "disabled": 0, "has_variants": 0,
-         "al_glass_master": "GM-REP"},
+         "al_glass_master": "KINH-DON-8"},
+        {"name": "ITEM-KINH-8", "weight_per_unit": 20.0,
+         "item_name": "Kính đơn 8mm", "disabled": 0, "has_variants": 0},
+        {"name": "ITEM-KINH-24", "weight_per_unit": 30.0,
+         "item_name": "Kính hộp 24mm", "disabled": 0, "has_variants": 0},
+        {"name": "NEP-8", "weight_per_unit": 0.5, "item_name": "Nẹp 8"},
+        {"name": "NEP-24", "weight_per_unit": 0.6, "item_name": "Nẹp 24"},
     ])
     st.set_get_all("Item Price", [
-        {"name": "IP-1", "item_code": "KINH_01", "price_list_rate": 300000,
+        # Giá thật nằm ở Item của AL Glass Master.item_code.
+        {"name": "IP-G8", "item_code": "ITEM-KINH-8", "price_list_rate": 300000,
          "price_list": "Standard Selling"},
-        {"name": "IP-2", "item_code": "KINH_02", "price_list_rate": 250000,
+        {"name": "IP-G24", "item_code": "ITEM-KINH-24", "price_list_rate": 450000,
+         "price_list": "Standard Selling"},
+        # Giá mồi trên mã đại diện: nếu engine tra nhầm sẽ ra số này.
+        {"name": "IP-R1", "item_code": "KINH-01", "price_list_rate": 111111,
+         "price_list": "Standard Selling"},
+        {"name": "IP-R2", "item_code": "KINH-02", "price_list_rate": 222222,
+         "price_list": "Standard Selling"},
+        {"name": "IP-N8", "item_code": "NEP-8", "price_list_rate": 50000,
+         "price_list": "Standard Selling"},
+        {"name": "IP-N24", "item_code": "NEP-24", "price_list_rate": 70000,
          "price_list": "Standard Selling"},
     ])
+    if with_dimensions:
+        st.get_all_rows["Item Price"].append({
+            "name": "IP-G8-W", "item_code": "ITEM-KINH-8",
+            "price_list_rate": 320000, "price_list": "Standard Selling",
+            "custom_color": "WHITE",
+        })
+        st.set_get_all("AL Variable Dimension Mapping", [
+            {"variable_name": "mau_sac", "pricing_dimension": "PD-COLOR",
+             "is_active": 1, "material_category": "VL_KINH"},
+        ])
+        st.set_get_all("AL Pricing Dimension", [
+            {"name": "PD-COLOR", "dimension_name": "Màu sắc",
+             "custom_fieldname": "custom_color", "link_doctype": ""},
+        ])
     st.set_get_all("AL Glass Master", [
-        {"name": "GM-REP", "total_thick_mm": 8, "glass_type": "Clear",
-         "glass_name": "Kính đại diện 8ly", "max_area_m2": 6.6},
+        {"name": "KINH-DON-8", "glass_code": "KINH-DON-8",
+         "glass_name": "Kính đơn 8mm", "total_thick_mm": 8,
+         "glass_type": "Clear", "max_area_m2": 6.6,
+         "item_code": "ITEM-KINH-8"},
+        {"name": "KINH-LOWE-24", "glass_code": "KINH-LOWE-24",
+         "glass_name": "Kính hộp 24mm", "total_thick_mm": 24,
+         "glass_type": "LowE", "max_area_m2": 5.0,
+         "item_code": "ITEM-KINH-24"},
+    ])
+    st.set_get_all("AL Glass Type", [
+        {"name": "Clear", "type_name": "Kính trong"},
+        {"name": "LowE", "type_name": "Kính LowE"},
     ])
     st.set_get_all("AL Material Category", [
         {"name": "VL_KINH", "requires_glass_master": 1},
+        {"name": "VL_NHOM"},
     ])
     st.set_get_all("AL Quantity Calc Method", [
         {"name": "AREA", "output_unit": "m²",
          "calc_pattern_name": "Tính theo diện tích"},
+        {"name": "LENGTH_ONLY", "output_unit": "m",
+         "calc_pattern_name": "Tính theo chiều dài"},
     ])
+    st.set_doc("AL Rule", "RULE-NEP", {
+        "rule_name": "Nẹp theo độ dày kính",
+        "result_type": "ITEM",
+        "rule_type": "THRESHOLD",
+        "input_variable": "total_thick_mm",
+        "input_scope": "ROW",
+        "input_label": "Độ dày kính",
+        "input_unit": "mm",
+        "threshold_rows": [
+            {"from_value": 0, "to_value": 10, "result_item": "NEP-8"},
+            {"from_value": 10, "to_value": 100, "result_item": "NEP-24"},
+        ],
+        "resolve": lambda value: "NEP-%d" % (8 if float(value or 0) <= 10 else 24),
+    })
     st.calc_fn["AREA"] = "lambda w,h,tlr,**kw: (w/1000)*(h/1000)"
+    st.calc_fn["LENGTH_ONLY"] = "lambda w,h,tlr,**kw: w/1000"
     st.has_permission = lambda *a, **k: True
     _orig = st.get_all
 
@@ -1638,83 +1730,197 @@ def _setup_representative_glass_case(saved_map):
     return st, _orig
 
 
-def test_representative_glass_uses_exact_item_code_price():
-    """Kính đại diện: mặc định KINH_01; chọn theo vị trí KINH_02 ⇒ tra giá
-    ĐÚNG mã Item đã chọn (Item Price; thông số kính nối qua Item.al_glass_master)."""
+def _run_rep_glass_engine():
+    orch = BomOrchestrator("QI-0001")
+    orch.b0_version_pinning()
+    orch.b1_gather_inputs()
+    orch.b2_prefetch_master_data()
+    orch.b3_build_formulas()
+    orch.b4_calculate_bom_items()
+    return orch
+
+
+def test_representative_glass_selects_real_glass_master():
+    """Chọn mã kính thực tế trong AL Glass Master ⇒ tra giá theo đúng
+    Glass Master.item_code + thông số kính dùng cho quy tắc nẹp/sản phẩm."""
     import alumglass.api as api
 
-    # Chưa chọn ⇒ dùng mã đại diện mặc định của dòng BOM (KINH_01).
-    st, orig = _setup_representative_glass_case({})
+    st, orig = _setup_representative_glass_case({"KINH-01": "KINH-DON-8"})
     try:
-        orch = BomOrchestrator("QI-0001")
-        orch.b0_version_pinning()
-        orch.b1_gather_inputs()
-        orch.b2_prefetch_master_data()
-        orch.b3_build_formulas()
-        orch.b4_calculate_bom_items()
+        orch = _run_rep_glass_engine()
         line = _line(orch, "kinh_tren")
-        assert line["item_code"] == "KINH_01", line
+        assert line["item_code"] == "ITEM-KINH-8", line
+        assert line["glass_master"] == "KINH-DON-8", line
         assert line["unit_price"] == 300000, line
         assert line["total_thick_mm"] == 8, line
+        assert line.get("is_representative_glass") == 1, line
+        assert not line.get("glass_needs_selection"), line
+        assert not line.get("glass_selection_invalid"), line
+        # Nẹp theo quy tắc đọc đúng thông số Glass Master thực tế (8ly).
+        nep = _line(orch, "nep")
+        assert nep["item_code"] == "NEP-8", nep
+        assert nep["unit_price"] == 50000, nep
+
         result = api.get_variable_set_for_bom("BOM-1", "QI-0001")
         group = _one_glass_group(result)
         assert group["is_representative_glass"] is True, group
-        assert group["link_doctype"] == "Item", group
-        assert group["default"] == "KINH_01", group
-        assert group["effective_code"] == "KINH_01", group
-        assert group["price"] == 300000, group
-        assert {o["value"] for o in group["glass_options"]} == {"KINH_01", "KINH_02"}, group
+        assert group["link_doctype"] == "AL Glass Master", group
+        assert group["representative_code"] == "KINH-01", group
+        assert group["default"] == "", group
+        assert group["effective_code"] == "KINH-DON-8", group
+        assert group["effective_is_glass_master"] is True, group
+        assert group["effective_name"] == "Kính đơn 8mm", group
+        assert group["price"] == 300000 and group["has_price"] is True, group
+        assert group["needs_selection"] is False, group
+        assert group["invalid_selection"] is False, group
+        option_values = {o["value"] for o in group["glass_options"]}
+        assert option_values == {"KINH-DON-8", "KINH-LOWE-24"}, group
+        assert "KINH-01" not in option_values, group
+
+        price = api.get_glass_master_price("QI-0001", "KINH-DON-8")
+        assert price["success"] is True and price["name"] == "Kính đơn 8mm", price
+        assert price["price"] == 300000, price
     finally:
         st.get_all = orig
 
-    # Đã chọn kính theo vị trí ⇒ engine + API dùng KINH_02, giá 250000.
-    st, orig = _setup_representative_glass_case({"__slug__kinh_tren": "KINH_02"})
+
+def test_representative_glass_multiple_reps_render_multiple_fields():
+    """BOM có 2 mã kính đại diện (KINH-01, KINH-02) ⇒ 2 nhóm kính độc lập,
+    mỗi nhóm một lựa chọn kính thực tế và giá riêng."""
+    import alumglass.api as api
+
+    saved = {"KINH-01": "KINH-DON-8", "KINH-02": "KINH-LOWE-24"}
+    st, orig = _setup_representative_glass_case(saved, extra_rep=True)
     try:
-        orch = BomOrchestrator("QI-0001")
-        orch.b0_version_pinning()
-        orch.b1_gather_inputs()
-        orch.b2_prefetch_master_data()
-        orch.b3_build_formulas()
-        orch.b4_calculate_bom_items()
-        line = _line(orch, "kinh_tren")
-        assert line["item_code"] == "KINH_02", line
-        assert line["unit_price"] == 250000, line
-        price = api.get_glass_master_price("QI-0001", "KINH_02")
-        assert price["success"] is True and price["name"] == "Kính đại diện 02", price
-        assert price["price"] == 250000, price
+        orch = _run_rep_glass_engine()
+        top = _line(orch, "kinh_tren")
+        bottom = _line(orch, "kinh_duoi")
+        assert top["item_code"] == "ITEM-KINH-8" and top["unit_price"] == 300000, top
+        assert bottom["item_code"] == "ITEM-KINH-24" and bottom["unit_price"] == 450000, bottom
+        assert bottom["total_thick_mm"] == 24, bottom
+
+        result = api.get_variable_set_for_bom("BOM-1", "QI-0001")
+        groups = result.get("glass_groups") or []
+        assert len(groups) == 2, groups
+        by_rep = {g["rep"]: g for g in groups}
+        assert set(by_rep) == {"KINH-01", "KINH-02"}, by_rep
+        assert by_rep["KINH-01"]["effective_code"] == "KINH-DON-8", by_rep["KINH-01"]
+        assert by_rep["KINH-01"]["price"] == 300000, by_rep["KINH-01"]
+        assert by_rep["KINH-02"]["effective_code"] == "KINH-LOWE-24", by_rep["KINH-02"]
+        assert by_rep["KINH-02"]["price"] == 450000, by_rep["KINH-02"]
+        assert by_rep["KINH-01"]["label"] != by_rep["KINH-02"]["label"], by_rep
     finally:
         st.get_all = orig
 
 
-def test_representative_glass_missing_price_and_spec_warns_readably():
-    """Kính đại diện thiếu giá + thiếu thông số Glass Master: không dừng BOM,
-    cảnh báo nêu TÊN đọc được + lối xử lý, ⛔ không phơi Item Price/composite/
-    dimension/mã KINH_01."""
+def test_representative_glass_not_chosen_reports_selection():
+    """Chưa chọn kính thực tế ⇒ KHÔNG lấy mã đại diện/Item.al_glass_master làm
+    kính mặc định, không tra giá 0 rồi báo lỗi kỹ thuật; nêu trạng thái rõ."""
+    import alumglass.api as api
+
     st, orig = _setup_representative_glass_case({})
     try:
-        st.get_all_rows["Item Price"] = [
-            r for r in st.get_all_rows["Item Price"]
-            if r.get("item_code") != "KINH_01"]
-        st.get_all_rows["AL Glass Master"] = []
-        for row in st.get_all_rows["Item"]:
-            row["al_glass_master"] = ""
-        orch = BomOrchestrator("QI-0001")
-        orch.b0_version_pinning()
-        orch.b1_gather_inputs()
-        orch.b2_prefetch_master_data()
-        orch.b3_build_formulas()
-        orch.b4_calculate_bom_items()
+        orch = _run_rep_glass_engine()
         line = _line(orch, "kinh_tren")
-        assert line["item_code"] == "KINH_01", line
+        assert line["item_code"] == "", line
+        assert line["glass_master"] == "", line
         assert line["unit_price"] == 0, line
         assert line.get("total_thick_mm", 0) == 0, line
-        assert "thieu_gia_item:KINH_01" in orch.bom_engine_errors, orch.bom_engine_errors
-        msg = str(orch.bom_engine_errors["thieu_gia_item:KINH_01"])
-        assert "Kính đại diện 01" in msg, msg
-        for bad in ("KINH_01", "Item Price", "composite key", "dimension"):
+        assert line.get("glass_needs_selection") == 1, line
+        assert not line.get("glass_selection_invalid"), line
+        errors = orch.bom_engine_errors or {}
+        assert "thieu_gia_item:KINH-01" not in errors, errors
+        assert "chua_chon_kinh:kinh_tren" in errors, errors
+        msg = str(errors["chua_chon_kinh:kinh_tren"])
+        assert "Chưa chọn kính thực tế" in msg, msg
+        assert "Kính trên" in msg, msg
+        assert "chọn" in msg.lower(), msg
+        for bad in ("KINH-01", "Item Price", "composite", "dimension"):
             assert bad not in msg, msg
-        assert "bảng giá" in msg, msg
-        assert "chọn" in msg or "nhập giá" in msg, msg
+
+        result = api.get_variable_set_for_bom("BOM-1", "QI-0001")
+        group = _one_glass_group(result)
+        assert group["needs_selection"] is True, group
+        assert group["invalid_selection"] is False, group
+        assert group["effective_code"] == "", group
+        assert group["has_price"] is False and group["price"] == 0, group
+        status = str(group.get("status_message") or "")
+        assert "Chưa chọn kính thực tế" in status, group
+        assert "KINH-01" not in status, group
+    finally:
+        st.get_all = orig
+
+
+def test_representative_glass_invalid_selection_warns_readably():
+    """Mã kính thực tế không có trong AL Glass Master ⇒ báo rõ tiếng Việt + lối
+    xử lý, ⛔ phơi mã kỹ thuật, ⛔ tra nhầm giá mã đại diện."""
+    import alumglass.api as api
+
+    st, orig = _setup_representative_glass_case({"KINH-01": "KHONG-TON-TAI"})
+    try:
+        orch = _run_rep_glass_engine()
+        line = _line(orch, "kinh_tren")
+        assert line["item_code"] == "", line
+        assert line["unit_price"] == 0, line
+        assert line.get("glass_selection_invalid") == 1, line
+        errors = orch.bom_engine_errors or {}
+        assert "kinh_khong_hop_le:kinh_tren" in errors, errors
+        msg = str(errors["kinh_khong_hop_le:kinh_tren"])
+        assert "không có trong danh mục kính chuẩn" in msg, msg
+        assert "Kính trên" in msg, msg
+        assert "chọn lại mã kính thực tế" in msg.lower(), msg
+        for bad in ("KHONG-TON-TAI", "KINH-01", "Item Price", "composite"):
+            assert bad not in msg, msg
+
+        result = api.get_variable_set_for_bom("BOM-1", "QI-0001")
+        group = _one_glass_group(result)
+        assert group["invalid_selection"] is True, group
+        assert group["needs_selection"] is False, group
+        assert group["effective_code"] == "KHONG-TON-TAI", group
+        assert group["has_price"] is False and group["price"] == 0, group
+        status = str(group.get("status_message") or "")
+        assert "không có trong danh mục kính chuẩn" in status, group
+        assert "KHONG-TON-TAI" not in status, group
+    finally:
+        st.get_all = orig
+
+
+def test_representative_glass_selected_code_keeps_dimension_pricing():
+    """Kính đại diện chọn mã thực tế vẫn áp pricing dimension theo category
+    kính như cũ: engine và API dialog ra cùng giá composite (320.000)."""
+    import alumglass.api as api
+
+    st, orig = _setup_representative_glass_case(
+        {"KINH-01": "KINH-DON-8"}, with_dimensions=True)
+    try:
+        orch = _run_rep_glass_engine()
+        line = _line(orch, "kinh_tren")
+        assert line["item_code"] == "ITEM-KINH-8", line
+        assert line["unit_price"] == 320000, line
+        base._STUB.has_permission = lambda *a, **k: True
+        price = api.get_glass_master_price("QI-0001", "KINH-DON-8")
+        assert price["success"] is True and price["price"] == 320000, price
+        assert price["approx"] is False, price
+        result = api.get_variable_set_for_bom("BOM-1", "QI-0001")
+        group = _one_glass_group(result)
+        assert group["price"] == 320000, group
+    finally:
+        st.get_all = orig
+
+
+def test_representative_glass_rule_uses_selected_glass_master():
+    """Đổi mã kính thực tế ⇒ quy tắc nẹp/keo đọc thông số Glass Master mới."""
+    st, orig = _setup_representative_glass_case({"KINH-01": "KINH-LOWE-24"})
+    try:
+        orch = _run_rep_glass_engine()
+        line = _line(orch, "kinh_tren")
+        assert line["glass_master"] == "KINH-LOWE-24", line
+        assert line["item_code"] == "ITEM-KINH-24", line
+        assert line["unit_price"] == 450000, line
+        assert line["total_thick_mm"] == 24, line
+        nep = _line(orch, "nep")
+        assert nep["item_code"] == "NEP-24", nep
+        assert nep["unit_price"] == 70000, nep
     finally:
         st.get_all = orig
 

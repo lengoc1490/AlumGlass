@@ -237,7 +237,7 @@
    "label": "Màu & thông tin thêm"
   },
   {
-   "description": "Màu đại diện mặc định (tuỳ chọn). Để trống = dòng luôn dùng một màu cố định và không hiện ô chọn màu trong hộp thoại. Chọn một màu đại diện (màu có tích “Màu đại diện” trong Chuẩn màu) = dòng tham gia nhóm “Màu sắc theo vị trí”, người dùng chọn màu thật theo từng công trình lúc lập báo giá.",
+   "description": "Màu mặc định của dòng (tuỳ chọn). Để trống = dòng luôn dùng một màu cố định và không hiện ô chọn màu trong hộp thoại. Chọn một màu trong Chuẩn màu (mọi màu đều chọn được, không lọc màu đại diện) = dòng tham gia nhóm “Màu sắc theo vị trí”, người dùng chọn màu thật theo từng công trình lúc lập báo giá.",
    "fieldname": "default_color",
    "fieldtype": "Link",
    "label": "Màu đại diện mặc định",
@@ -248,10 +248,11 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Ghi chú nơi cung cấp vật tư cho dòng này (hiển thị ở bảng xem trước).",
+   "description": "Nơi cấp vật tư: CT — Công trình; NM — Nhà máy.",
    "fieldname": "supplier_location",
-   "fieldtype": "Data",
-   "label": "Nơi cấp vật tư"
+   "fieldtype": "Select",
+   "label": "Nơi cấp vật tư",
+   "options": "\nCT\nNM"
   },
   {
    "description": "Ghi chú vị trí lắp đặt của dòng này (hiển thị ở bảng xem trước).",
@@ -276,7 +277,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-19 12:00:00.000000",
+ "modified": "2026-12-21 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "AL Bom Engine",
  "name": "AL Bom Item",

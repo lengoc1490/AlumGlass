@@ -4,7 +4,7 @@
  * (Owner 2026-12-19):
  *   · tích «Kính đại diện» ⇒ ô «Mã hàng» chỉ mời Item kính đại diện;
  *   · bỏ tích ⇒ trả bộ lọc rỗng (hành vi cũ, mã chính xác);
- *   · chọn slug dòng kính mới ⇒ mặc định KINH_01 + tích «Kính đại diện»;
+ *   · chọn slug dòng kính mới ⇒ mặc định KINH-01 + tích «Kính đại diện»;
  *     dòng đã lưu / dòng không phải kính giữ nguyên.
  *
  * Chạy:
@@ -90,7 +90,7 @@ function _queryFor(row) {
 check("tích Kính đại diện — item_code lọc query kính đại diện", () => {
     const row = {
         name: "row1", parentfield: "items", item_selection_mode: "Fixed",
-        is_representative_glass: 1, item_code: "KINH_01",
+        is_representative_glass: 1, item_code: "KINH-01",
     };
     const { call, result } = _queryFor(row);
     eq(call.parentfield, "items");
@@ -109,7 +109,7 @@ check("không tích — giữ bộ lọc rỗng (chọn mã chính xác)", () =>
     eq(result, {});
 });
 
-check("slug dòng kính mới ⇒ mặc định KINH_01 + tích", () => {
+check("slug dòng kính mới ⇒ mặc định KINH-01 + tích", () => {
     slugInfoResponses = {
         kinh_tren: { category: "KINH", line_name: "Kính trên", is_glass: 1 },
     };
@@ -120,11 +120,29 @@ check("slug dòng kính mới ⇒ mặc định KINH_01 + tích", () => {
     global.locals = { "AL Bom Item": { row1: row } };
     EVENTS["AL Bom Item"].slug({ doc: { items: [row] } },
         "AL Bom Item", "row1");
-    eq(row.item_code, "KINH_01");
+    eq(row.item_code, "KINH-01");
     eq(row.is_representative_glass, 1);
     eq(row.is_glass_category, 1);
     eq(row.category, "KINH");
     eq(row.line_name, "Kính trên");
+});
+
+check("slug dòng kính mới dùng mã đại diện động server trả", () => {
+    slugInfoResponses = {
+        kinh_tren: {
+            category: "KINH", line_name: "Kính trên", is_glass: 1,
+            glass_representative_default: "KINH-05",
+        },
+    };
+    const row = {
+        name: "new-4", parentfield: "items", slug: "kinh_tren",
+        item_selection_mode: "Fixed", item_code: "",
+    };
+    global.locals = { "AL Bom Item": { row1: row } };
+    EVENTS["AL Bom Item"].slug({ doc: { items: [row] } },
+        "AL Bom Item", "row1");
+    eq(row.item_code, "KINH-05");
+    eq(row.is_representative_glass, 1);
 });
 
 check("slug dòng kính đã lưu / đã có mã — không ghi đè", () => {
@@ -172,7 +190,7 @@ check("đổi slug sang dòng không kính ⇒ bỏ tích Kính đại diện đ
     };
     const row = {
         name: "row1", parentfield: "items", slug: "khung",
-        item_selection_mode: "Fixed", item_code: "KINH_01",
+        item_selection_mode: "Fixed", item_code: "KINH-01",
         category: "KINH", is_glass_category: 1,
         is_representative_glass: 1,
     };
@@ -181,10 +199,10 @@ check("đổi slug sang dòng không kính ⇒ bỏ tích Kính đại diện đ
         "AL Bom Item", "row1");
     eq(row.is_glass_category, 0);
     eq(row.is_representative_glass, 0);
-    eq(row.item_code, "KINH_01");
+    eq(row.item_code, "KINH-01");
 });
 
-check("tích Kính đại diện khi mã trống ⇒ điền KINH_01", () => {
+check("tích Kính đại diện khi mã trống ⇒ điền KINH-01", () => {
     const row = {
         name: "row1", parentfield: "items", item_selection_mode: "Fixed",
         is_representative_glass: 1, item_code: "",
@@ -192,7 +210,7 @@ check("tích Kính đại diện khi mã trống ⇒ điền KINH_01", () => {
     global.locals = { "AL Bom Item": { row1: row } };
     EVENTS["AL Bom Item"].is_representative_glass(
         { doc: { items: [row] } }, "AL Bom Item", "row1");
-    eq(row.item_code, "KINH_01");
+    eq(row.item_code, "KINH-01");
 });
 
 console.log("\n" + "=".repeat(60));

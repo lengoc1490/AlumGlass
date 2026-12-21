@@ -94,16 +94,25 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
   thước **Rộng / Cao / Dày** (kèm Dài cho nhôm); có SL, Tổng SL, ĐVT, Trọng
   lượng, KL, Màu sắc, Nơi cấp, Vị trí lắp đặt, Ghi chú, Đơn giá, Thành tiền.
   Sửa được SL, màu sắc, nơi cấp, vị trí lắp đặt, ghi chú; các cột tính từ BOM
-  (kích thước, KL, đơn giá, thành tiền) được khóa. KL nhôm = dài × tổng SL /
-  1000 × trọng lượng; KL kính = rộng × cao / 1.000.000 × tổng SL.
+  (kích thước, KL, đơn giá, thành tiền) được khóa. **Tổng Dài** chỉ dành cho
+  vật tư dạng dài (mm); kính/tấm 2D để «—». **KL** không kèm đơn vị: nhôm/VTP
+  dạng dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL /
+  1.000.000; phụ kiện/VTP đếm số lượng = Tổng SL. **Nơi cấp** hiển thị viết tắt
+  **CT** (Công trình) / **NM** (Nhà máy) lấy từ AL Bom Item; **Màu sắc** cho
+  chọn bất kỳ màu nào trong danh mục hoặc nhập tự do (giá trị ngoài danh mục
+  được lưu nguyên).
 - **Cấu trúc chi phí**: bảng gồm STT, Mã khoản mục, Khoản mục, Công thức, Giá
   trị / bộ.
 - **Phân tích chi phí**: hiển thị đủ cấu trúc chi phí theo mẫu tính giá (mã,
   nhãn, công thức, thanh tỷ lệ, ký hiệu từng chi phí) và chi tiết theo nhóm chi
   phí.
-- **Mở rộng / thu gọn**: đầu dialog Tham số BOM và dialog Kết quả tính giá có
-  một nút chuyển **Mở rộng tất cả** / **Thu gọn tất cả** cho mọi mục
-  collapsible.
+- **Mở rộng / thu gọn**: mọi khối/nhóm dùng chung một kiểu nút (icon ▾/▸,
+  nhãn **Thu gọn** / **Mở rộng**, `aria-expanded`, đặt cuối hàng tiêu đề bên
+  phải); bấm cả hàng tiêu đề hoặc nút đều chạy cùng một hành vi. Nút đầu trang
+  thu gọn/mở rộng tất cả khối, nhóm tham số, nhóm vật tư và phân tích chi phí.
+  Hộp thoại Tham số BOM / Kết quả tính giá dùng cùng quy ước lớp
+  `.al-pc-collapse-btn`, `.al-pc-collapse-icon`, `.al-pc-collapse-label`,
+  `.al-pc-collapsible-head`.
 - **Bản in & báo cáo**: bản in báo giá khách hàng tách cột **Rộng / Cao**, diễn
   giải đầy đủ như Tổng hợp báo giá, chữ căn trái còn số–tiền–ngày căn phải; bản
   in tổng hợp chi tiết vật tư gom theo mã vật tư toàn báo giá (không phân biệt
@@ -121,11 +130,12 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
   Mã KH và diễn giải người dùng tự nhập được giữ, cấu hình riêng của sản phẩm
   cũ được đặt lại theo sản phẩm mới. Nếu sản phẩm mới chưa gắn BOM, hệ thống
   báo rõ để chọn sản phẩm khác hoặc tạo BOM, không giữ BOM cũ.
-- **Thu gọn**: bấm cả hàng tiêu đề hoặc nút trạng thái để thu gọn/mở rộng các
-  khối Chọn BOM & cấu hình, Tham số sản phẩm, Biến hệ thống, Kính theo vị trí,
-  Màu sắc theo nhóm, Chi tiết vật tư & chi phí; từng nhóm tham số đầu vào;
-  từng nhóm vật tư; và hai nhóm Phân tích chi phí. **Chi tiết theo nhóm chi
-  phí** đặt trên **Cấu trúc chi phí đầy đủ**.
+- **Thu gọn**: bấm cả hàng tiêu đề hoặc nút (cùng icon/nhãn/vị trí/aria) để
+  thu gọn/mở rộng các khối Chọn BOM & cấu hình, Tham số sản phẩm, Biến hệ
+  thống, Kính theo vị trí, Màu sắc theo nhóm, Chi tiết vật tư & chi phí; từng
+  nhóm tham số đầu vào; từng nhóm vật tư; hai nhóm Phân tích chi phí; và hai
+  khối Khách hàng / Tổng hợp báo giá. **Chi tiết theo nhóm chi phí** đặt trên
+  **Cấu trúc chi phí đầy đủ**.
 - **Hãng phụ kiện**: chọn hãng từ danh mục thương hiệu; mặc định lấy theo bộ
   phụ kiện của BOM; danh sách bộ phụ kiện và lựa chọn phụ kiện được lọc theo
   hãng đang chọn. Hộp thoại Tham số BOM cũng có ô **Hãng phụ kiện** (Link
@@ -135,35 +145,76 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
     **Rộng**, độ dày ở **Dày**, để trống **Cao**; kính điền **Rộng** và
     **Cao**, không điền **Dày**; phụ kiện điền số lượng ở **SL** và
     **Tổng SL**.
-  - **Tổng Dài** nằm ngay sau **Tổng SL**: với nhôm/vật tư dạng dài bằng
-    Rộng × Tổng SL (mm); với kính/tấm 2D là diện tích (m²).
-  - **KL**: với nhôm/vật tư dạng dài là khối lượng (kg); với kính là diện tích
-    (m²). Cột **Tổng Dài** và **KL** không kèm đơn vị trong ô; đơn vị được ghi
-    ngay dưới tiêu đề cột và ở dòng chú thích. Giá trị 0 hoặc trống hiển thị
-    «—» (báo cáo và Excel dùng cùng quy ước này).
-  - **ĐVT** nằm sau cột **KL**. **Màu sắc** là ô chọn màu hiển thị tên màu đọc
-    được; **Nơi cấp** chọn Công ty / Nhà máy và giữ nguyên giá trị khác nếu có;
-    **Vị trí lắp đặt** lấy từ dòng BOM (trống nếu chưa khai); thêm cột **Góc
-    cắt** lấy từ dòng BOM. Sửa được số lượng, màu sắc, nơi cấp, vị trí lắp
-    đặt, góc cắt, ghi chú; các cột kích thước, KL, đơn giá, thành tiền tính từ
-    BOM nên khóa.
+  - **Tổng Dài** nằm ngay sau **Tổng SL**: chỉ là chiều dài (mm) của nhôm/vật
+    tư dạng dài = Rộng × Tổng SL; kính/tấm 2D để trống «—», ⛔ không có m².
+  - **KL** (không kèm đơn vị trong ô, cột ĐVT ở sau): nhôm/VTP dạng dài = Tổng
+    Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ
+    kiện/VTP đếm số lượng = Tổng SL. Giá trị 0 hoặc trống hiển thị «—» (báo
+    cáo và Excel dùng cùng quy ước này).
+  - **Màu sắc**: chọn bất kỳ màu nào trong AL Color Standard (⛔ lọc màu đại
+    diện) hoặc nhập màu tự do; nhập ngoài danh mục lưu nguyên chuỗi. **Nơi
+    cấp** hiển thị viết tắt **CT** / **NM** lấy từ AL Bom Item, giá trị lạ giữ
+    nguyên; **Vị trí lắp đặt** lấy từ dòng BOM (trống nếu chưa khai); thêm cột
+    **Góc cắt** lấy từ dòng BOM. Sửa được số lượng, màu sắc, nơi cấp, vị trí
+    lắp đặt, góc cắt, ghi chú; các cột kích thước, KL, đơn giá, thành tiền tính
+    từ BOM nên khóa.
 - **Danh mục thêm sản phẩm**: bộ lọc là ô chọn chuẩn (Hãng nhôm, Hãng phụ
   kiện, Loại sản phẩm, Hệ nhôm); mỗi sản phẩm tách từng dòng liên kết Mã SP,
   Tên SP, Hãng nhôm, Hệ nhôm, Hãng phụ kiện, Bộ phụ kiện, BOM, Phiên bản.
   Bấm trái mở cùng thẻ như liên kết bản ghi thông thường; bấm chuột phải hoặc
   Ctrl+bấm để mở thẻ mới. Phiên bản chưa đặt tên chỉ hiện «Phiên bản chưa đặt
   tên», không tạo liên kết.
-- **Kính đại diện**: trong danh mục vật tư có ô tích «Kính đại diện» cho các
-  mã Kính đại diện 01–10. Khi khai BOM, dòng kính tích «Kính đại diện» mặc
-  định dùng Kính đại diện 01 và người dùng có thể chọn kính đại diện khác cho
-  từng vị trí trên Pricing Center. Giá luôn tra theo đúng kính thực tế đã chọn
-  (nhôm vẫn tra theo mã nhôm đại diện; vật tư phụ và phụ kiện theo mã chính
-  xác), có áp dụng bảng giá theo kích thước như trước. Nếu kính đại diện chưa
-  có giá, hệ thống cảnh báo rõ tên kính và cách xử lý (chọn kính khác cho vị
-  trí hoặc nhập giá cho kính đó trong bảng giá) thay vì phơi mã kỹ thuật.
-  Hộp thoại Tham số BOM cũng chọn kính đại diện từ danh mục Item (có query
-  kính đại diện), hiển thị tên kính đọc được và coi mã KINH_xx là hợp lệ —
-  không cảnh báo «không phải kính trong danh mục».
+- **Kính đại diện & kính thực tế (2026-12-21)**:
+  - `Item` `KINH-01`…`KINH-10` chỉ là **mã kính đại diện** đánh dấu dòng kính
+    trên AL Bom Item, ⛔ chỉ định sẵn Glass Master; `AL Glass Master` chỉ có mã
+    chuẩn (`KINH-LOWE-24`, `KINH-DON-8`…), ⛔ không có mã đại diện và
+    `Item.al_glass_master` để trống.
+  - Pricing Center (và hộp thoại Quotation) đọc `glass_groups` từ BOM: **có bao
+    nhiêu mã kính đại diện trong BOM thì render bấy nhiêu trường**, mỗi mã một
+    trường chọn **mã kính thực tế** từ AL Glass Master chuẩn (query
+    `alumglass.api.pricing_center.glass_master_query`, tìm theo mã/tên kính).
+  - Lựa chọn lưu trong `glass_master_map[<mã đại diện>]` (đọc dự phòng khoá cũ
+    `__slug__<slug>`/`<slug>`); sau khi chọn, hệ thống tra AL Glass Master
+    theo đúng mã thực tế rồi dùng Glass Master đó cho thông số kích thước,
+    keo/nẹp/vật tư liên quan và tra Item Price theo đúng
+    `AL Glass Master.item_code` + pricing dimension như cũ.
+  - Chưa chọn kính thực tế ⇒ trường hiển thị trạng thái **«Chưa chọn kính thực
+    tế cho vị trí …»** kèm việc cần làm, ⛔ tra giá 0 rồi báo lỗi kỹ thuật, ⛔
+    lấy mã KINH-xx/`Item.al_glass_master` làm kính mặc định. Mã nhập không có
+    trong AL Glass Master ⇒ báo rõ tiếng Việt + lối xử lý, không phơi mã kỹ
+    thuật.
+- **Diễn giải sản phẩm dùng chung**: bộ sinh phía máy chủ
+  (`alumglass.api.pricing_reports`: `description_context_from_row`,
+  `compose_product_description`, `compose_row_description`, `enrich_rows_display`,
+  `_compose_full_description`) dựng dòng đầu = tên SP + mô tả, các dòng sau
+  dạng `- Nhãn: Giá trị` (Hệ profile, Nhôm, Nhôm màu, PKKK, Màu PK, Kính, Phụ
+  kiện) chỉ hiện khi có dữ liệu — nhãn/thứ tự giống mẫu thực tế:
+
+  ```text
+  VÁCH KÍNH CỐ ĐỊNH CÓ CHIA ĐỐ
+  - Nhôm: Nhôm Xingfa nhập khẩu
+  - Kính: Kính CLD 17.52mm trắng trong
+  - Phụ kiện: Draho đồng bộ
+  ```
+
+  ```text
+  Cửa đi mở quay 1 cánh, khóa đa điểm
+  - Hệ profile: Technal
+  - Nhôm màu: Sơn tĩnh điện màu trắng
+  - PKKK: Technal
+  - Màu PK: Trắng
+  - Kính: Kính hộp 24,76mm (…)
+  ```
+
+  Thẻ sản phẩm, Tổng hợp báo giá, payload Quotation, bản in, báo cáo và Excel
+  dùng cùng nguồn diễn giải này; client Pricing Center dựng cùng quy tắc từ
+  metadata máy chủ (bucket_meta, variable_keys, enum_labels, color_names,
+  glass_options).
+- **Tra giá kính theo mã thực tế**, **Nơi cấp CT/NM**: `supplier_locations`
+  trả `{value, label, description}` với label đúng viết tắt CT/NM từ Select
+  options AL Bom Item (mô tả CT = Công trình, NM = Nhà máy lấy từ field
+  description metadata); màu trả toàn bộ `AL Color Standard` (⛔ lọc đại diện)
+  và cho nhập tự do.
 - **Biến liên kết trên Pricing Center**: ô liên kết hiển thị tên người-đọc-được,
   có gợi ý và nút mở bản ghi chuẩn của hệ thống; biến chọn danh sách giữ nguyên.
 - **Hãng phụ kiện và thương hiệu** trong Chi tiết sản phẩm dùng ô chọn chuẩn,
@@ -205,7 +256,8 @@ dòng/tên sản phẩm cùng nút xử lý («Tính lại», «Chọn tham số
 sản phẩm»). Máy chủ cũng chỉ cộng dòng `priced` và không đổi tham số, nên tổng
 trên màn = tổng bản in; dòng bị loại được cảnh báo đỏ thay vì cộng giá cũ/0đ.
 Giá trị Select trong tham số (xuất xứ, bề mặt…) và màu hiển thị bằng nhãn tiếng
-Việt; ô chọn màu dùng tên màu đại diện, thiếu tên hiện «Màu chưa đặt tên».
+Việt; ô chọn màu dùng toàn bộ tên màu (kèm nhập tự do), thiếu tên hiện «Màu
+chưa đặt tên».
 Bản in dùng khổ A4 dọc (báo giá khách) / A4 ngang (5 báo cáo), tự co chữ và bỏ
 `min-width` khi in; modal in chờ ảnh tải xong trước khi mở hộp thoại in.
 
@@ -217,6 +269,25 @@ trang; 5 báo cáo + bản in cũng được gắn thành 6 **Print Format** c�
 
 **API danh mục/cấu hình mới:** `alumglass.api.pricing_center.get_bom_catalog`,
 `get_bom_config`, `get_quote_defaults`.
+
+**Metadata động cho trang Pricing Center:** trang không giữ bảng mã→nhãn hay
+bảng cờ nghiệp vụ cứng; máy chủ trả kèm metadata để trang chỉ hiển thị:
+- `get_quote_defaults`: `enum_labels` (mã Select → nhãn, dựng từ metadata DocType
+  và bảng dịch `translations/vi.csv`), `supplier_locations` (lựa chọn Nơi cấp
+  `{value, label, description}` từ Select options AL Bom Item, nhãn CT/NM),
+  `color_options` (toàn bộ màu, ⛔ lọc đại diện), `technical_param_keys` (khoá kỹ thuật/ẩn từ AL Variable Library),
+  `bucket_meta` (vai trò/cờ nhóm chi phí từ AL Cost Bucket + AL Material
+  Category), `cost_roles` (mã khoản mục → vai trò phân tích từ AL Cost Template
+  Item).
+- `get_variable_set_for_bom`, `get_variable_groups`, `get_bom_config`: mỗi biến
+  có cờ `is_system`, `is_input`, `is_technical`, `is_hidden`, `is_internal_link`,
+  `is_color_link`, `zone`; dòng mẫu tính giá có `line_label`, `cost_bucket_label`,
+  `summary_role`. `glass_groups` mỗi nhóm kính trả `rep`, `label`,
+  `representative_code`, `slugs`, `line_labels`, `link_doctype` (`AL Glass
+  Master`), `glass_options`, `saved`, `effective_code`, `effective_name`,
+  `needs_selection`, `invalid_selection`, `status_message`, `price_note`.
+Trang chỉ đọc các cờ/nhãn này; thiếu metadata thì hiển thị nhãn trung tính, không
+đoán theo tên biến hay mã.
 
 ## Giới hạn / khác mẫu mockup
 

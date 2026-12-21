@@ -5,6 +5,31 @@
 > **Tệp liên quan:** `alumglass/hooks.py`, `alumglass/setup/cache_bust.py`,
 > `alumglass/doctype/overrides/quotation.js`, `alumglass/public/js/quotation_dialog_core.js`
 >
+> **2026-12-21b (dấu build mới):** dialog Tham số BOM & dialog Kết quả tính
+> giá — chỉ cảnh báo thiếu dữ liệu đầu vào (biến bắt buộc chưa nhập, chưa chọn
+> kính thực tế, mã kính sai, thiếu lựa chọn phụ kiện) khi người dùng bấm nút
+> tính/áp dụng (cờ `_calc_attempted`, reset khi mở lại dialog hoặc đổi BOM).
+> Mở dialog, auto-preview nền và đang nhập giữ trạng thái trung tính, không
+> banner đỏ/vàng; lỗi hệ thống/API/cấu hình vẫn báo ngay. Bump
+> `quotation_dialog_core.js?v=1.0.12`, `build_beacon.js?v=0.0.20`; dấu
+> `__build__` / `alumglass_build_expected` = `2026-12-21b`
+> (quotation_dialog_core.js, quotation.js, build_beacon.js cùng nhau). Sau khi
+> kéo mã: `bench build --app alumglass` + hard reload (không đổi schema DB,
+> không cần migrate thêm cho thay đổi này).
+>
+> **2026-12-21a (dấu build mới):** dialog Tham số BOM & Pricing Center (dev3)
+> — kính đại diện: mỗi mã kính đại diện trong BOM là 1 ô chọn **mã kính thực
+> tế** (AL Glass Master) theo vị trí, lưu `glass_master_map`; dialog đọc
+> metadata server (`variable_keys`, `variable_roles`, `zone`, `link_doctype`)
+> thay vì bảng viết cứng; bỏ bộ lọc màu đại diện; nút thu gọn dùng chung quy
+> ước `.al-pc-collapse-btn` + icon ▾/▸ + nhãn “Thu gọn/Mở rộng”. Báo cáo/bản
+> in/Excel đồng bộ: Nơi cấp CT/NM, Tổng Dài chỉ mm (kính/2D không hiện), KL 3
+> công thức, diễn giải sản phẩm theo mẫu A/B. Bump
+> `quotation_dialog_core.js?v=1.0.11`, `build_beacon.js?v=0.0.19`; dấu
+> `__build__` / `alumglass_build_expected` = `2026-12-21a`. Sau khi kéo mã:
+> `bench build --app alumglass` + hard reload (bản in/Excel đổi thì chạy
+> `bench migrate` để upsert print format nếu cần).
+>
 > **2026-12-15a:** dialog Tham số BOM tách lõi dùng chung sang
 > `public/js/quotation_dialog_core.js` (nạp qua `app_include_js`, có `?v=`),
 > thêm trang Tính giá nhanh (`pricing-center`). Đổi `__build__` trong
@@ -72,7 +97,7 @@
 >
 > **2026-12-19b (dấu build mới):** dialog Tham số BOM — ô kính đại diện
 > chọn từ `Item` (kèm query kính đại diện, nhãn tên kính đọc được từ
-> `glass_options`, không cảnh báo oan KINH_xx) và thêm ô «Hãng phụ kiện» lọc
+> `glass_options`, không cảnh báo oan KINH-xx) và thêm ô «Hãng phụ kiện» lọc
 > danh sách bộ phụ kiện theo hãng. Bump `quotation_dialog_core.js?v=1.0.10`,
 > `build_beacon.js?v=0.0.18`; dấu `__build__` / `alumglass_build_expected` =
 > `2026-12-19b`.
@@ -433,7 +458,11 @@ node alumglass/tests/js/test_quotation_glass_pick.js
 node alumglass/tests/js/test_build_beacon.js
 
 # Nút Mở rộng/Thu gọn tất cả mục collapsible trong dialog Tham số BOM + BOMDialog
+# (kèm quy ước thu gọn dùng chung với Pricing Center)
 node alumglass/tests/js/test_collapse_all.js
+
+# Chống hardcode trong dialog Tham số BOM (metadata server + kính đại diện)
+node alumglass/tests/js/test_quotation_no_hardcode.js
 
 # Hook after_migrate: xoá đúng 2 key form meta, idempotent, không ném khi cache trống
 python3 standalone_tests/test_cache_bust.py

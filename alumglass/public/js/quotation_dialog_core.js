@@ -16,7 +16,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-19b";
+alumglass.__build__ = "2026-12-21b";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -151,6 +151,29 @@ alumglass.line_display_label = function (line) {
 //                    dòng vật tư hiện nút "Vì sao ra số này?" (bấm mở dialog
 //                    giải thích 6 bước); không có thì ẩn nút, không lỗi.
 // ═══════════════════════════════════════════════════════════════════════════
+// Khối CSS thu gọn dùng chung (renderer kết quả + dialog) — cùng lớp/token
+// với Pricing Center: `.al-pc-collapse-btn`, `.al-pc-panel-head`, `.is-collapsed`.
+alumglass.collapse_style_block = function () {
+    return `<style class="al-collapse-css">
+        .al-pc-collapse-btn { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; border: 1px solid #c9d4dc; border-radius: 6px; background: #fff; color: #12568f; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 8px; white-space: nowrap; cursor: pointer; }
+        .al-pc-collapse-btn:hover { background: #eef6fe; }
+        .al-pc-collapse-btn:focus-visible { outline: 2px solid #12568f; outline-offset: 2px; }
+        .al-pc-collapse-icon { font-size: 12px; line-height: 1; }
+        .al-pc-collapse-btn-all { padding: 4px 10px; font-size: 12px; }
+        .al-pc-collapsible-head { cursor: pointer; }
+        .al-pc-collapsible-head:focus-visible { outline: 2px solid #12568f; outline-offset: 2px; }
+        .al-pc-panel-head, .al-collapse-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; cursor: pointer; }
+        .al-bom-collapse > summary { list-style: none; }
+        .al-bom-collapse > summary::-webkit-details-marker { display: none; }
+        .al-bom-collapse.is-collapsed .al-pc-panel-body { display: none; }
+        .al-bom-collapse.is-collapsed > summary { border-bottom: 0; }
+        details.al-bom-collapse .al-collapse-title { font-weight: 600; color: #1e293b; padding: 6px 8px; background: #f1f5f9; border-radius: 4px; flex: 1 1 auto; }
+        .section-head.collapsible { cursor: pointer; }
+        .section-head.collapsible .al-pc-collapse-btn { margin-left: auto; }
+        .section-head.collapsible:focus-visible { outline: 2px solid #12568f; outline-offset: 2px; }
+    </style>`;
+};
+
 alumglass.render_bom_result_display = function (display, opts) {
     opts = opts || {};
     display = display || {};
@@ -178,14 +201,24 @@ alumglass.render_bom_result_display = function (display, opts) {
         if (opts.collapsible === false) {
             return `<div style="margin:8px 0;">${body}</div>`;
         }
-        return `<details class="al-bom-collapse" style="margin:6px 0;" open>
-            <summary style="cursor:pointer;font-weight:600;color:#1e293b;padding:6px 8px;
-                background:#f1f5f9;border-radius:4px;font-size:${fs};">${title}</summary>
-            <div style="padding:6px 4px;">${body}</div>
+        // Cùng quy ước thu gọn với trang Pricing Center: hàng tiêu đề bấm được
+        // cả hàng, nút `.al-pc-collapse-btn` (Thu gọn/Mở rộng), khối `.is-collapsed`.
+        return `<details class="al-bom-collapse al-pc-panel" style="margin:6px 0;" open>
+            <summary class="al-pc-panel-head al-pc-collapsible-head al-collapse-head" tabindex="0"
+                title="${alumglass.esc(__("Bấm để thu gọn hoặc mở rộng khối"))}"
+                aria-expanded="true">
+                <span class="al-collapse-title" style="font-size:${fs};">${title}</span>
+                <button type="button" class="al-pc-collapse-btn al-detail-toggle-btn"
+                    aria-expanded="true" title="${alumglass.esc(__("Thu gọn"))}" tabindex="-1"><span class="al-pc-collapse-icon" aria-hidden="true">▾</span><span class="al-pc-collapse-label">${alumglass.esc(__("Thu gọn"))}</span></button>
+            </summary>
+            <div class="al-pc-panel-body" style="padding:6px 4px;">${body}</div>
         </details>`;
     };
 
     let html = `<div class="al-bom-display" style="font-size:${fs};line-height:1.45;">`;
+    if (opts.collapsible !== false) {
+        html += alumglass.collapse_style_block();
+    }
     if (opts.title) {
         html += `<h3 style="margin-top:0;margin-bottom:8px;color:#0f172a;font-size:14px;">${alumglass.esc(opts.title)}</h3>`;
     }
@@ -526,8 +559,8 @@ alumglass.collapse_toggle_state = function (flags) {
         all_expanded: all_expanded,
         any_expanded: list.some(function (f) { return f; }),
         label: has_items
-            ? (all_expanded ? __("Thu gọn tất cả") : __("Mở rộng tất cả"))
-            : __("Mở rộng tất cả"),
+            ? (all_expanded ? __("Thu gọn") : __("Mở rộng"))
+            : __("Mở rộng"),
         expand_on_click: has_items ? !all_expanded : true,
     };
 };
@@ -569,7 +602,7 @@ alumglass.attach_collapse_all_toggle = function (dialog) {
     if (!$host || !$host.length) return null;
 
     const bar_html = `<div class="al-collapse-all-bar" style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin:0 0 8px;padding:2px 0;">
-        <button type="button" class="btn btn-xs btn-default al-toggle-collapse-all"></button>
+        <button type="button" class="al-pc-collapse-btn al-pc-collapse-btn-all al-toggle-collapse-all" aria-label="${alumglass.esc(__("Mở rộng"))}"><span class="al-pc-collapse-icon" aria-hidden="true">▸</span><span class="al-pc-collapse-label">${alumglass.esc(__("Mở rộng"))}</span></button>
     </div>`;
     try {
         $host.prepend(bar_html);
@@ -585,16 +618,97 @@ alumglass.attach_collapse_all_toggle = function (dialog) {
     let pending = null;
     let observer = null;
 
+    const ensure_section_toggle_buttons = function () {
+        try {
+            const $heads = $wrap.find(".section-head.collapsible");
+            if (!$heads || !$heads.length || typeof $heads.each !== "function") return;
+            $heads.each(function () {
+                const $head = $(this);
+                if ($head.attr("data-al-collapse-head") === "1") return;
+                $head.attr("data-al-collapse-head", "1");
+                $head.attr("title", __("Bấm để thu gọn hoặc mở rộng khối"));
+                $head.addClass && $head.addClass("al-pc-collapsible-head");
+                if (!$head.find(".al-pc-collapse-btn").length) {
+                    $head.append('<button type="button" class="al-pc-collapse-btn al-section-toggle-btn" aria-expanded="true" title="'
+                        + alumglass.esc(__("Thu gọn")) + '" tabindex="-1"><span class="al-pc-collapse-icon" aria-hidden="true">▾</span><span class="al-pc-collapse-label">'
+                        + alumglass.esc(__("Thu gọn")) + '</span></button>');
+                }
+            });
+        } catch (e) { /* DOM tối thiểu — bỏ qua */ }
+    };
+
+    const sync_toggle_labels = function (targets) {
+        try {
+            (targets.details || []).forEach(function (detail) {
+                if (!detail) return;
+                const open = !!detail.open;
+                if (detail.classList) detail.classList.toggle("is-collapsed", !open);
+                else detail.className = String(detail.className || "").replace(/\bis-collapsed\b/g, "").trim()
+                    + (open ? "" : " is-collapsed");
+                if (typeof detail.querySelectorAll === "function") {
+                    const btns = detail.querySelectorAll(".al-pc-collapse-btn");
+                    Array.prototype.forEach.call(btns || [], function (btn) {
+                        if (!btn) return;
+                        if (btn.classList) btn.classList.toggle("is-collapsed", !open);
+                        if (btn.setAttribute) {
+                            btn.setAttribute("aria-expanded", open ? "true" : "false");
+                            btn.setAttribute("title", open ? __("Thu gọn") : __("Mở rộng"));
+                        }
+                        if (typeof btn.querySelector === "function") {
+                            const icon = btn.querySelector(".al-pc-collapse-icon");
+                            if (icon) icon.textContent = open ? "▾" : "▸";
+                            const lbl = btn.querySelector(".al-pc-collapse-label");
+                            if (lbl) lbl.textContent = open ? __("Thu gọn") : __("Mở rộng");
+                        } else if (btn.textContent !== undefined) {
+                            btn.textContent = open ? __("Thu gọn") : __("Mở rộng");
+                        }
+                    });
+                    const summ = detail.querySelector ? detail.querySelector("summary") : null;
+                    if (summ && summ.setAttribute) summ.setAttribute("aria-expanded", open ? "true" : "false");
+                }
+            });
+        } catch (e) { /* chỉ là nhãn — ⛔ làm hỏng dialog */ }
+        try {
+            const $heads = $wrap.find(".section-head.collapsible");
+            if ($heads && $heads.length && typeof $heads.each === "function") {
+                $heads.each(function () {
+                    const $head = $(this);
+                    const $body = $head.next(".section-body");
+                    const collapsed = ($body && $body.length && typeof $body.hasClass === "function")
+                        ? $body.hasClass("hide")
+                        : ($head.closest(".form-section").hasClass("hide"));
+                    $head.attr("aria-expanded", collapsed ? "false" : "true");
+                    $head.find(".al-pc-collapse-btn").each(function () {
+                        const $btn = $(this);
+                        $btn.toggleClass && $btn.toggleClass("is-collapsed", !!collapsed);
+                        $btn.attr("aria-expanded", collapsed ? "false" : "true");
+                        $btn.attr("title", collapsed ? __("Mở rộng") : __("Thu gọn"));
+                        $btn.find(".al-pc-collapse-icon").text(collapsed ? "▸" : "▾");
+                        $btn.find(".al-pc-collapse-label").text(collapsed ? __("Mở rộng") : __("Thu gọn"));
+                    });
+                });
+            }
+        } catch (e) { /* DOM tối thiểu — bỏ qua */ }
+    };
+
     const update = function () {
         if (!dialog || !dialog.$wrapper) return null;
+        ensure_section_toggle_buttons();
         const flags = alumglass.collapsible_flags(dialog, dialog.$wrapper);
         const state = alumglass.collapse_toggle_state(flags);
+        sync_toggle_labels(alumglass.collapse_all_targets(dialog, dialog.$wrapper));
         try {
             if ($bar && $bar.length && typeof $bar.css === "function") {
                 $bar.css("display", state.has_items ? "flex" : "none");
             }
             if ($button && $button.length) {
-                if (typeof $button.text === "function") $button.text(state.label);
+                if (typeof $button.find === "function") {
+                    $button.find(".al-pc-collapse-icon").text(state.expand_on_click ? "▸" : "▾");
+                    $button.find(".al-pc-collapse-label").text(state.label);
+                } else if (typeof $button.text === "function") {
+                    $button.text(state.label);
+                }
+                if ($button.toggleClass) $button.toggleClass("is-collapsed", !state.expand_on_click);
                 if (typeof $button.attr === "function") {
                     $button.attr("aria-label", state.label);
                     $button.attr("title", state.label);
@@ -1613,6 +1727,125 @@ alumglass.quotation.split_accessory_missing_selection_errors = function (errors)
     return { errors: out, removed: true, missingText: missingText };
 };
 
+// ── Nhận diện lỗi/cảnh báo do THIẾU DỮ LIỆU NGƯỜI DÙNG CHƯA NHẬP ──────
+// Yêu cầu Owner 2026-12-21: dialog chỉ cảnh báo thiếu biến / chưa chọn kính /
+// mã kính sai / thiếu lựa chọn phụ kiện SAU KHI người dùng bấm nút tính
+// toán/áp dụng. Trước đó các cảnh báo này phải ẩn (trạng thái trung tính) để
+// không dội cảnh báo lúc mở dialog hay auto-preview nền.
+// ⛔ KHÔNG gộp lỗi cấu hình (phu_kien_nhom_khong_ton_tai, vượt khổ kính, lỗi
+// hệ thống/API…) vào đây — những lỗi đó vẫn báo ngay.
+alumglass.quotation.is_missing_data_error_key = function (key) {
+    const k = String(key === undefined || key === null ? "" : key);
+    return /^(chua_chon_kinh|kinh_khong_hop_le|phu_kien_thieu_lua_chon|bien_chua_co_o_buoc|bien_he_chua_co_nguon)(:|$)/.test(k);
+};
+
+alumglass.quotation.is_missing_data_error_text = function (text) {
+    const t = String(text === undefined || text === null ? "" : text).trim();
+    if (!t) return false;
+    if (alumglass.quotation.is_accessory_missing_selection_message(t)) return true;
+    return /^Chưa chọn kính thực tế cho vị trí/i.test(t)
+        || /mã kính.*(không|chưa) có trong danh mục kính chuẩn/i.test(t)
+        || /Không tìm thấy mã kính .* trong danh mục kính chuẩn/i.test(t)
+        || /^Chưa có giá trị cho biến /i.test(t)
+        || /^Công thức đang dùng tên /i.test(t)
+        || /^Thiếu giá trị cho biến /i.test(t)
+        || /chưa chọn kính thực tế/i.test(t);
+};
+
+alumglass.quotation.is_missing_data_error = function (key, raw) {
+    return alumglass.quotation.is_missing_data_error_key(key)
+        || alumglass.quotation.is_missing_data_error_text(raw);
+};
+
+// Tách các lỗi thiếu dữ liệu khỏi cục `errors` (giữ nguyên lỗi cấu hình/hệ
+// thống). Trả `{ errors, removed }` — `errors` là cục đã lọc (null/"" nếu hết).
+alumglass.quotation.split_missing_data_errors = function (errors) {
+    if (!errors) return { errors: errors, removed: false };
+    let removed = false;
+    const isMissing = (key, raw) => alumglass.quotation.is_missing_data_error(key, raw);
+    const filterGroup = (group) => {
+        if (!group) return group;
+        if (Array.isArray(group)) {
+            let changed = false;
+            const kept = group.filter((raw) => {
+                if (isMissing("", raw)) { removed = true; changed = true; return false; }
+                return true;
+            });
+            return changed ? kept : group;
+        }
+        if (typeof group !== "object") {
+            if (isMissing("", group)) { removed = true; return ""; }
+            return group;
+        }
+        let changed = false;
+        const kept = {};
+        Object.keys(group).forEach((key) => {
+            const raw = group[key];
+            if (isMissing(key, raw)) { removed = true; changed = true; return; }
+            kept[key] = raw;
+        });
+        return changed ? kept : group;
+    };
+    let out = errors;
+    if (Array.isArray(errors)) {
+        out = filterGroup(errors);
+    } else if (typeof errors === "string") {
+        if (isMissing("", errors)) { removed = true; out = ""; }
+    } else if (typeof errors === "object") {
+        let changed = false;
+        const built = {};
+        Object.keys(errors).forEach((key) => {
+            const val = errors[key];
+            if (key === "bom_items" || key === "cost_template") {
+                const kept = filterGroup(val);
+                if (kept !== val) changed = true;
+                built[key] = kept;
+            } else if (isMissing(key, val)) {
+                removed = true; changed = true;
+            } else {
+                built[key] = val;
+            }
+        });
+        out = changed ? built : errors;
+    }
+    if (!removed) return { errors: errors, removed: false };
+    return { errors: out, removed: true };
+};
+
+// Danh sách câu người-đọc-được của các lỗi thiếu dữ liệu trong `errors`.
+// Dùng cho guard áp dụng / thông báo cho người dùng biết cần nhập gì.
+alumglass.quotation.missing_data_errors = function (errors) {
+    const out = [];
+    if (!errors) return out;
+    const push = (key, raw, group) => {
+        if (!alumglass.quotation.is_missing_data_error(key, raw)) return;
+        out.push({
+            key: String(key === undefined || key === null ? "" : key),
+            message: alumglass.calc_error_message(key, raw, group),
+        });
+    };
+    const walkGroup = (group, groupName) => {
+        if (!group) return;
+        if (Array.isArray(group)) {
+            group.forEach((raw, i) => push("item_" + i, raw, groupName));
+            return;
+        }
+        if (typeof group === "object") {
+            Object.keys(group).forEach((key) => push(key, group[key], groupName));
+            return;
+        }
+        push("", group, groupName);
+    };
+    if (typeof errors === "object" && !Array.isArray(errors)
+        && (errors.bom_items !== undefined || errors.cost_template !== undefined)) {
+        walkGroup(errors.bom_items, "bom_items");
+        walkGroup(errors.cost_template, "cost_template");
+    } else {
+        walkGroup(errors, "");
+    }
+    return out;
+};
+
 // Cục kết quả có lỗi CẤU HÌNH bộ phụ kiện khác (không phải thiếu lựa chọn)?
 alumglass.quotation.result_has_accessory_config_error = function (result) {
     const errors = result && result.errors && result.errors.bom_items;
@@ -1852,14 +2085,14 @@ alumglass.quotation._row_preview_params = function (frm, row) {
 // Kính theo vị trí — mã NHÌN THẤY ĐƯỢC + giá ngay cạnh ô chọn (Pha 3)
 // ─────────────────────────────────────────────────────────────────────────
 // Bối cảnh: mỗi vị trí kính có 1 ô Link → AL Glass Master. Engine tra giá
-// theo `glass_master_map[rep]` (kính người dùng CHỌN cho báo giá này); chưa
+// theo `bản đồ kính theo vị trí[rep]` (kính người dùng CHỌN cho báo giá này); chưa
 // chọn thì tra theo mã CỐ ĐỊNH của BOM. Trước đây ô hiện TRỐNG khi rep là
 // khoá tổng hợp theo slug (dòng BOM không khai `default_glass_master`) — dù
 // engine vẫn đang tra giá theo một mã ⇒ người dùng không biết hệ thống dùng
 // mã nào, và không đổi được mã ngay trên dialog.
 //
 // Server (`get_variable_set_for_bom`) trả thêm cho mỗi `glass_groups[i]`:
-//   saved            mã đã lưu trong glass_master_map ("" nếu chưa chọn)
+//   saved            mã đã lưu trong bản đồ kính theo vị trí ("" nếu chưa chọn)
 //   effective_code   mã engine SẼ dùng cho báo giá này
 //   effective_source "saved" | "override" | "bom_default" | "item_code" | "none"
 //   effective_name   tên kính / tên vật tư
@@ -1889,19 +2122,59 @@ alumglass.glass_pick._first_non_empty = function () {
     return "";
 };
 
-// Kính đại diện: server trả `is_representative_glass` + `link_doctype: "Item"`
-// ⇒ mã KINH_xx khai trên BOM là Item kính THẬT (⛔ phải cảnh báo «không phải
-// kính trong danh mục»). Chỉ nhóm kính cũ (AL Glass Master) mới có mã giữ chỗ.
+// Kính đại diện: mã kính đại diện trên BOM chỉ là mã đại diện cho một vị trí kính;
+// người dùng CHỌN mã kính thực tế (mã chuẩn trong AL Glass Master) cho vị trí
+// đó. Cờ do server trả (`is_representative_glass`, `link_doctype`), client
+// chỉ đọc — ⛔ hardcode danh sách mã.
 alumglass.glass_pick.is_representative = function (group) {
     const g = group || {};
-    if (g.is_representative_glass === true) return true;
+    const flag = g.is_representative_glass;
+    if (flag === true || flag === 1 || flag === "1") return true;
     return String(g.link_doctype || "") === "Item";
 };
 
-// DocType của ô chọn kính: kính đại diện chọn từ Item, nhóm cũ chọn từ
-// AL Glass Master.
+// DocType đích của ô chọn kính thực tế: đọc `link_doctype` server trả; mọi
+// trường hợp khác (kể cả server cũ trả "Item" cho kính đại diện) đều chọn
+// mã kính chuẩn trong AL Glass Master.
 alumglass.glass_pick.link_doctype = function (group) {
-    return alumglass.glass_pick.is_representative(group) ? "Item" : "AL Glass Master";
+    const g = group || {};
+    const link = String(g.link_doctype || "").trim();
+    if (link && link !== "Item") return link;
+    return "AL Glass Master";
+};
+
+// Mã có phải mã ĐẠI DIỆN / giữ chỗ của chính vị trí không (không phải mã
+// kính thực tế người dùng chọn) — nhận từ metadata nhóm, ⛔ đoán theo chuỗi.
+alumglass.glass_pick.is_placeholder_code = function (group, code) {
+    const g = group || {};
+    const c = String(code === undefined || code === null ? "" : code).trim();
+    if (!c) return false;
+    const candidates = [g.rep, g.default, g.item_code, g.bom_item_code]
+        .map(function (v) { return String(v === undefined || v === null ? "" : v).trim(); })
+        .filter(Boolean);
+    if (!candidates.length) return false;
+    if (candidates.indexOf(c) < 0) return false;
+    // Nhóm KHÔNG phải kính đại diện thì mã mặc định trên BOM vẫn là kính thật.
+    return alumglass.glass_pick.is_representative(g);
+};
+
+// Mã kính THỰC TẾ engine đã tính cho nhóm (bỏ qua mã đại diện giữ chỗ).
+alumglass.glass_pick.applied_code = function (group) {
+    const g = group || {};
+    const saved = alumglass.glass_pick._first_non_empty(g.saved);
+    const eff = alumglass.glass_pick._first_non_empty(g.effective_code, g.default);
+    const pick = alumglass.glass_pick;
+    if (pick.is_representative(g)) {
+        if (saved && !pick.is_placeholder_code(g, saved)) return saved;
+        // Server có thể tính kính thực tế từ override/saved; chỉ bỏ khi mã
+        // đúng là mã đại diện giữ chỗ hoặc server báo không hợp lệ trong danh mục.
+        if (eff && !pick.is_placeholder_code(g, eff)
+            && g.effective_is_glass_master !== false) {
+            return eff;
+        }
+        return "";
+    }
+    return eff;
 };
 
 // Nhãn hiển thị cho 1 mã kính: ưu tiên tên đọc được từ `glass_options` server
@@ -1921,6 +2194,25 @@ alumglass.glass_pick.option_label = function (group, value) {
         return String(g.effective_name).trim();
     }
     return code;
+};
+
+// Nhãn đọc được cho 1 vị trí kính từ metadata nhóm (label server trả); thiếu
+// / trùng mã đại diện thì dùng nhãn trung tính theo thứ tự — ⛔ phơi mã thô.
+alumglass.glass_pick.group_label = function (group, index) {
+    const g = group || {};
+    const rep = String(g.rep || "").trim();
+    const dflt = String(g.default || "").trim();
+    const candidates = [g.label, g.line_label, g.line_name, g.position_label];
+    for (let i = 0; i < candidates.length; i += 1) {
+        const text = String(candidates[i] === undefined || candidates[i] === null
+            ? "" : candidates[i]).trim();
+        if (!text) continue;
+        if (rep && text === rep) continue;
+        if (dflt && text === dflt && text === rep) continue;
+        return text;
+    }
+    const n = Number(index);
+    return __("Vị trí kính {0}", [isFinite(n) && n >= 0 ? (n + 1) : 1]);
 };
 
 // Tham số gửi `get_variable_set_for_bom`.
@@ -1945,7 +2237,7 @@ alumglass.glass_pick.build_variable_set_args = function (bom_code, row_name, par
 };
 
 // Mã khởi tạo cho ô Link + nguồn của mã đó.
-// `savedFallback` = mã đã lưu do CLIENT biết (glass_master_map của báo giá
+// `savedFallback` = mã đã lưu do CLIENT biết (bản đồ kính của báo giá
 // đang mở, rồi tới biến global `glass_master` cũ) — dùng để chạy được cả khi
 // server chưa kịp trả `saved`.
 // Trả:
@@ -1953,7 +2245,7 @@ alumglass.glass_pick.build_variable_set_args = function (bom_code, row_name, par
 //   source          saved | pending | override | bom_default | item_code | none
 //   set_value       có được nhét vào control Link hay không
 //   is_glass_master mã có thật trong AL Glass Master hay không
-// `effective_is_glass_master === false` = mã giữ chỗ trên BOM (VD KINH-01)
+// `effective_is_glass_master === false` = mã giữ chỗ trên BOM
 // KHÔNG tồn tại trong danh mục → control phải để TRỐNG (nhét vào sẽ như dữ
 // liệu hỏng), nhưng vẫn HIỆN mã đó ở dòng trạng thái. Thiếu cờ (server cũ)
 // → giữ hành vi cũ, ⛔ không tự suy.
@@ -1963,16 +2255,60 @@ alumglass.glass_pick.build_variable_set_args = function (bom_code, row_name, par
 // được vẽ, phải lấy lại giá (xem `price_for_initial`).
 alumglass.glass_pick.initial = function (group, savedFallback) {
     const g = group || {};
-    const serverSaved = alumglass.glass_pick._first_non_empty(g.saved);
-    // Giá trị CLIENT biết (glass_master_map đang mở) thắng giá trị server
+    const pick = alumglass.glass_pick;
+    const serverSaved = pick._first_non_empty(g.saved);
+    // Giá trị CLIENT biết (map kính đang mở của dòng) thắng giá trị server
     // đọc được — hai bên lệch nhau nghĩa là thay đổi chưa xuống DB/preview.
-    const clientSaved = alumglass.glass_pick._first_non_empty(savedFallback);
+    const clientSaved = pick._first_non_empty(savedFallback);
     const saved = clientSaved || serverSaved;
+    if (pick.is_representative(g)) {
+        // Kính đại diện: ô chỉ chứa mã kính THỰC TẾ người dùng đã chọn.
+        // Chưa chọn (hoặc dữ liệu cũ lưu nhầm mã đại diện) ⇒ ô TRỐNG + trạng
+        // thái «Chưa chọn kính thực tế…», ⛔ nhét mã đại diện vào ô Link.
+        if (saved && !pick.is_placeholder_code(g, saved)) {
+            if (g.invalid_selection === true) {
+                return {
+                    code: saved,
+                    source: "invalid",
+                    set_value: true,
+                    is_glass_master: false,
+                    message: String(g.status_message || g.price_note || "").trim(),
+                };
+            }
+            const hasServerState = ("saved" in g) || ("effective_code" in g);
+            const serverEffective = pick._first_non_empty(g.effective_code, g.saved);
+            const serverEffectiveIsPlaceholder = pick.is_placeholder_code(g, serverEffective);
+            const pending = hasServerState
+                && (serverEffectiveIsPlaceholder || saved !== serverEffective);
+            return {
+                code: saved,
+                source: pending ? "pending" : "saved",
+                set_value: true,
+                is_glass_master: true,
+            };
+        }
+        // Server đã tính mã thực tế từ override/nguồn khác (không phải mã đại
+        // diện) ⇒ hiện đúng mã đó thay vì nói "chưa chọn".
+        const eff = pick._first_non_empty(g.effective_code);
+        if (eff && !pick.is_placeholder_code(g, eff)
+            && g.effective_is_glass_master !== false) {
+            return {
+                code: eff,
+                source: "saved",
+                set_value: true,
+                is_glass_master: true,
+            };
+        }
+        return {
+            code: "",
+            source: "unselected",
+            set_value: false,
+            is_glass_master: false,
+        };
+    }
     if (saved) {
         const hasServerState = ("saved" in g) || ("effective_code" in g);
-        // Server ĐANG tính theo mã nào? (mã đã chọn, hoặc mã engine resolve
-        // được — TD biến global `glass_master` cũ mà engine vẫn đọc.)
-        const serverEffective = alumglass.glass_pick._first_non_empty(
+        const serverEffective = pick._first_non_empty(
             g.effective_code, g.default, serverSaved);
         const pending = hasServerState && saved !== serverEffective;
         return {
@@ -1982,17 +2318,11 @@ alumglass.glass_pick.initial = function (group, savedFallback) {
             is_glass_master: true,
         };
     }
-    const code = alumglass.glass_pick._first_non_empty(g.effective_code, g.default);
+    const code = pick._first_non_empty(g.effective_code, g.default);
     if (!code) {
         return { code: "", source: g.effective_source || "none", set_value: false, is_glass_master: true };
     }
-    // Server cũ chưa trả `effective_source` → mã chỉ có thể đến từ `default`
-    // khai trên BOM (mã cố định / mã đại diện giữ chỗ).
-    // Kính đại diện dùng Item: dù `effective_is_glass_master === false` (mã
-    // KINH_xx nằm ở Item, ⛔ trong AL Glass Master) thì đó vẫn là kính HỢP LỆ
-    // ⇒ phải nhét vào ô Link và ⛔ cảnh báo.
-    const isMaster = alumglass.glass_pick.is_representative(g)
-        || g.effective_is_glass_master !== false;
+    const isMaster = g.effective_is_glass_master !== false;
     return {
         code: code,
         source: g.effective_source || "bom_default",
@@ -2016,14 +2346,28 @@ alumglass.glass_pick.code_label = function (code, name) {
 // Lời khuyên được GỘP vào câu trạng thái (không còn dòng hint riêng).
 alumglass.glass_pick.status = function (source, opts) {
     const o = opts || {};
-    const label = alumglass.glass_pick.code_label(o.code, o.name);
-    // Chỉ mã giữ chỗ của danh mục cũ (AL Glass Master) mới cảnh báo; kính đại
-    // diện là Item hợp lệ nên ⛔ dùng câu «không phải kính trong danh mục».
-    if (o.is_glass_master === false && o.code
-        && !alumglass.glass_pick.is_representative(o)) {
+    const pick = alumglass.glass_pick;
+    const label = pick.code_label(o.code, o.name);
+    if (source === "invalid") {
         return {
-            text: __("Mã đại diện trên BOM: ") + o.code + __(" (không phải kính trong danh mục)")
-                + " · " + __("Chọn kính thật cho vị trí này."),
+            text: o.message ? String(o.message)
+                : __("Mã kính chưa có trong danh mục kính chuẩn. Chọn lại mã kính khác cho vị trí này."),
+            tone: "warn",
+        };
+    }
+    if (source === "unselected"
+        || (source === "none" && o.is_representative_glass)) {
+        const at = String(o.label || o.position || "").trim();
+        return {
+            text: at
+                ? __("Chưa chọn kính thực tế cho vị trí «{0}». Chọn mã kính chuẩn trong danh mục kính để tra giá, keo, nẹp liên quan.", [at])
+                : __("Chưa chọn kính thực tế cho vị trí này — chọn mã kính chuẩn trong danh mục kính để tra giá, keo, nẹp liên quan."),
+            tone: "warn",
+        };
+    }
+    if (o.is_glass_master === false && o.code && !o.is_representative_glass) {
+        return {
+            text: __("Mã kính «{0}» chưa có trong danh mục kính chuẩn. Chọn lại mã kính khác cho vị trí này.", [o.code]),
             tone: "warn",
         };
     }
@@ -2034,15 +2378,12 @@ alumglass.glass_pick.status = function (source, opts) {
                 tone: "ok",
             };
         case "applied":
-            // Nêu TÊN kính như các trạng thái khác — người dùng đối chiếu được
-            // "mã đang hiện trên ô" với "giá đang hiện trên dòng".
             return {
                 text: label ? (__("Đã áp dụng: ") + label) : __("Đã áp dụng"),
                 tone: "ok",
             };
         case "override":
         case "pending":
-            // Hệ thống TỰ tính lại sau ~700ms — ⛔ không bắt người dùng bấm gì.
             return { text: __("Đang áp dụng kính mới — tự tính lại giá sau giây lát"), tone: "warn" };
         case "bom_default":
         case "item_code":
@@ -2056,6 +2397,17 @@ alumglass.glass_pick.status = function (source, opts) {
         default:
             return { text: __("Chưa có mã kính — chọn kính cho vị trí này"), tone: "muted" };
     }
+};
+
+// Trạng thái này có phải "thiếu dữ liệu người dùng chưa chọn/nhập" không
+// (chưa chọn kính thực tế / mã kính không có trong danh mục)? Dùng để ẩn
+// cảnh báo màu vàng của ô kính cho tới khi người dùng bấm tính/áp dụng.
+alumglass.glass_pick.is_missing_selection = function (source, opts) {
+    const o = opts || {};
+    if (source === "invalid" || source === "unselected") return true;
+    if (source === "none" && (!o.code || o.is_representative_glass)) return true;
+    if (o.is_glass_master === false && o.code && !o.is_representative_glass) return true;
+    return false;
 };
 
 // Phần thông tin giá của 1 phần tử glass_groups (để vẽ lại khi bỏ chọn mã).
@@ -2074,7 +2426,7 @@ alumglass.glass_pick.group_price = function (group) {
 // "phải gọi API lấy giá", ⛔ tuyệt đối không vẽ giá của mã cũ cạnh mã mới.
 alumglass.glass_pick.price_for_initial = function (initCode, group) {
     const g = group || {};
-    const serverCode = alumglass.glass_pick._first_non_empty(g.effective_code, g.default);
+    const serverCode = alumglass.glass_pick.applied_code(g);
     if (!initCode) return {};
     if (String(initCode) === serverCode) return alumglass.glass_pick.group_price(g);
     return null;
@@ -2084,11 +2436,17 @@ alumglass.glass_pick.price_for_initial = function (initCode, group) {
 // không thì mã mặc định khai trên BOM. Không có gì ⇒ "chưa có mã".
 alumglass.glass_pick.fallback_after_clear = function (group, placeholderCode) {
     const g = group || {};
-    const placeholder = alumglass.glass_pick._first_non_empty(placeholderCode);
+    const pick = alumglass.glass_pick;
+    if (pick.is_representative(g)) {
+        // Xoá trắng ô kính đại diện = người dùng chưa chọn kính thực tế cho vị
+        // trí ⇒ để TRỐNG + trạng thái «Chưa chọn kính thực tế…».
+        return { code: "", source: "unselected", is_glass_master: false };
+    }
+    const placeholder = pick._first_non_empty(placeholderCode);
     if (placeholder) {
         return { code: placeholder, source: g.effective_source || "bom_default", is_glass_master: false };
     }
-    const def = alumglass.glass_pick._first_non_empty(g.default);
+    const def = pick._first_non_empty(g.default);
     if (def) return { code: def, source: "bom_default", is_glass_master: true };
     return { code: "", source: "none", is_glass_master: true };
 };
@@ -2160,7 +2518,7 @@ alumglass.glass_pick.price_text = function (info) {
     const state = d.state || "";
     if (state === "loading") return __("Đang lấy giá...");
     if (state === "error") return __("Chưa lấy được giá, thử lại");
-    if (state === "invalid") return d.message ? String(d.message) : __("Mã kính này không dùng được, chọn mã khác");
+    if (state === "invalid") return d.message ? String(d.message) : __("Mã kính chưa có trong danh mục kính chuẩn. Chọn lại mã kính khác cho vị trí này.");
     if (state === "unsaved") {
         return d.standalone
             ? __("Giá sẽ hiện khi bấm «Preview tính giá».")
@@ -2199,13 +2557,18 @@ alumglass.glass_pick.normalize_price_response = function (resp, requestedCode) {
         return { ok: false, state: "error", code: code, has_price: false };
     }
     if (data.success === false) {
-        // Server kèm câu tiếng Việt đọc được (VD "Mã kính không tồn tại") →
-        // hiện nguyên văn. Stack trace / mã kỹ thuật → câu chung, ⛔ không phơi.
+        // Server kèm câu tiếng Việt đọc được + lối xử lý → hiện nguyên văn.
+        // Thiếu câu người-đọc-được thì tự dựng câu có lối xử lý (⛔ mã lỗi thô).
         const msg = alumglass.is_human_message(data.message)
             ? String(data.message).trim() : "";
-        return msg
-            ? { ok: false, state: "invalid", code: data.code || code, message: msg, has_price: false }
-            : { ok: false, state: "error", code: data.code || code, has_price: false };
+        const fallback = __("Không tìm thấy mã kính «{0}» trong danh mục kính chuẩn. Kiểm tra lại mã hoặc chọn lại mã kính thực tế cho vị trí này rồi thử lại.", [code || "—"]);
+        return {
+            ok: false,
+            state: "invalid",
+            code: data.code || code,
+            message: msg || fallback,
+            has_price: false,
+        };
     }
     // Không phải payload của API (VD object lỗi mạng / _server_messages của
     // frappe.call) → "Chưa lấy được giá, thử lại", ⛔ không đoán là "không có giá".
@@ -2288,61 +2651,86 @@ alumglass.glass_pick.make_price_requester = function (opts) {
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Phân loại biến vào 9 vùng của dialog tham số (hàm THUẦN — test Node được)
+// Khoá kỹ thuật trong `al_bom_vars` + phân loại vùng biến (đọc metadata server)
 // ═══════════════════════════════════════════════════════════════════════════
-// Ưu tiên metadata thật từ AL Variable Library (`group_label`, `usage`,
-// `is_input`, `is_system`) do `alumglass.api.pricing_center.get_variable_groups`
-// trả về. Khi chưa có metadata (mạng chậm / server chưa trả), rơi về suy đoán
-// theo nhãn/tên biến — KHÔNG hardcode danh sách tên biến cụ thể.
+// Máy chủ trả `variable_keys` trong `get_variable_set_for_bom` (map kính/màu,
+// khoá override cấu hình). Client chỉ đọc các khoá này — ⛔ tự viết tên biến
+// cứng trong JS.
+alumglass.quotation.variable_keys = function (meta) {
+    const keys = (meta && typeof meta === "object" && meta.variable_keys) || {};
+    const out = {};
+    [
+        "brand", "profile_system", "accessory_set", "accessory_brand",
+        "cost_template", "glass_override", "glass_map", "color_map",
+        "extra_vars", "bom_name", "bom_set",
+    ].forEach(function (name) {
+        out[name] = String(keys[name] === undefined || keys[name] === null
+            ? "" : keys[name]).trim();
+    });
+    return out;
+};
+
+alumglass.quotation.variable_key = function (meta, name) {
+    const keys = alumglass.quotation.variable_keys(meta);
+    return keys[String(name || "").trim()] || "";
+};
+
+// Bảng vai trò hiển thị server trả (`variable_roles`): Rộng/Cao/Vị trí lắp/
+// Độ dày/Màu. Client chỉ đọc — thiếu metadata trả rỗng trung tính.
+alumglass.quotation.variable_roles = function (meta) {
+    const src = (meta && typeof meta === "object" && meta.variable_roles) || {};
+    const roleName = function (name) {
+        const v = src[name];
+        if (v && typeof v === "object") return String(v.var_name || "").trim();
+        return String(v || "").trim();
+    };
+    const names = function (list) {
+        return (Array.isArray(list) ? list : [])
+            .map(function (x) { return String(x || "").trim(); })
+            .filter(Boolean);
+    };
+    return {
+        width: roleName("width"),
+        height: roleName("height"),
+        install_condition: roleName("install_condition"),
+        install_height: roleName("install_height"),
+        thickness: roleName("thickness"),
+        color: roleName("color"),
+        color_vars: names(src.color_vars),
+        size_vars: names(src.size_vars),
+    };
+};
+
+// Phân loại biến vào các vùng của dialog tham số — CHỈ đọc metadata server
+// (`zone`, `ui_role`, `is_system`, `is_color_link` do AL Variable Library
+// quyết định). Thiếu metadata ⇒ vùng trung tính "input", ⛔ đoán theo tên/nhãn.
 alumglass.quotation.classify_variable_zone = function (v, var_meta) {
     v = v || {};
-    const m = (var_meta && var_meta[v.var_name]) || v || {};
-    if (v.is_system || m.is_system) return "system";
-    const group = String(v.group_label || m.group_label || "").trim().toLowerCase();
-    if (group === "system") return "system";
-    if (group.indexOf("kích thước") >= 0) return "size";
-    if (group.indexOf("phụ kiện") >= 0) return "accessory";
-    if (group.indexOf("màu") >= 0) return "color";
-    const usage = String(v.usage || m.usage || "").trim().toLowerCase();
-    // Nhóm "Thông số nhập" của seed gộp cả kích thước lẫn tham số khác ⇒
-    // dùng tín hiệu số đo để tách, phần còn lại về biến đầu vào.
-    const name = String(v.var_name || "").toLowerCase();
-    const label = String(v.var_label || "").toLowerCase();
-    const text = (name.replace(/_/g, " ") + " " + label).trim();
-    const isMeasurement = /(^|\s)(w|h|width|height|rong|cao|dai|sau)(\s|$|_)|rộng|chiều cao|chiều rộng|transom|ô kính|o kinh|side ?lite|side ?light|cánh|so canh|panel|mm\b/.test(text)
-        && !/lắp đặt|installation|diện tích|dien tich|area|khối lượng|khoi luong|weight|giá|price|vat|thuế|tax|margin|lợi nhuận|profit|cost/.test(text);
-    if (group.indexOf("thông số nhập") >= 0 || group.indexOf("kích") >= 0) {
-        return isMeasurement ? "size" : "input";
+    const m = (var_meta && var_meta[v.var_name]) || {};
+    const src = Object.assign({}, m, v);
+    if (src.is_system || m.is_system) return "system";
+    const zone = String(src.zone || "").trim();
+    if (zone === "system" || zone === "color" || zone === "accessory" || zone === "size") {
+        return zone;
     }
-    if (group) {
-        // Nhóm khác (Cấu hình, Kỹ thuật, Thi công, Xuất xứ, Row Literals...)
-        // vẫn là biến đầu vào; nhóm phụ kiện có thể bị engine ghi bằng tiếng Anh.
-        if (/accessor|phu.?kien/.test(group)) return "accessory";
-        return "input";
-    }
-    if (usage === "người dùng nhập" && isMeasurement) return "size";
-    if (/(^|\s)(phukien|accessory|tay ?nam|handle|tay ?nắm|khóa|khoá|khoa|lock|bản lề|ban le|hinge|bánh xe|banh xe|wheel|vít|vit|screw|ốc|gioăng|gioang|seal|keo|silicone|đệm)/.test(text)) {
-        return "accessory";
-    }
-    if (isMeasurement) return "size";
+    if (src.is_color_link) return "color";
+    const role = String(src.ui_role || "").trim();
+    if (role === "width" || role === "height") return "size";
     return "input";
 };
 
 // Gom biến thành từng vùng; giữ đúng thứ tự gốc trong từng vùng.
-// `hidden`: biến đã có ô chọn riêng (glass_groups/color_groups/accessory_set)
-// — ⛔ hiện trùng nhưng vẫn nằm trong al_bom_vars nếu người dùng đã đặt.
+// `hidden`: biến đã có ô chọn riêng (cờ `is_hidden` server trả cho biến màu /
+// cấu hình nội bộ) — ⛔ hiện trùng nhưng vẫn giữ trong al_bom_vars nếu đã đặt.
 alumglass.quotation.group_variables_for_dialog = function (vars, bom_meta, var_meta) {
     const out = { size: [], accessory: [], color: [], input: [], system: [], hidden: [] };
-    const meta = bom_meta || {};
-    const hasGlassGroups = Array.isArray(meta.glass_groups) && meta.glass_groups.length > 0;
-    const hasColorGroups = Array.isArray(meta.color_groups) && meta.color_groups.length > 0;
     (vars || []).forEach((v) => {
         if (!v || !v.var_name) return;
-        if (v.var_name === "glass_master" && hasGlassGroups) { out.hidden.push(v); return; }
-        if (v.var_name === "aluminum_color" && hasColorGroups) { out.hidden.push(v); return; }
-        if (v.var_name === "accessory_set" || v.var_name === "_accessory_set"
-            || v.var_name === "accessory_brand" || v.var_name === "_accessory_brand") {
-            out.hidden.push(v); return;
+        const m = (var_meta && var_meta[v.var_name]) || {};
+        const merged = Object.assign({}, m, v);
+        if (!merged.is_system && merged.is_hidden) {
+            out.hidden.push(v);
+            return;
         }
         const zone = alumglass.quotation.classify_variable_zone(v, var_meta);
         (out[zone] || out.input).push(v);
@@ -2485,9 +2873,18 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         // Timer dựng panel preview lúc mở dialog (300ms) — huỷ khi dialog đóng
         // để ⛔ gắn listener realtime SAU khi listener đã bị dọn (rò + toast lạ).
         this._preview_panel_timer = null;
+        // Cờ "người dùng đã chủ động bấm tính toán/áp dụng" (yêu cầu Owner
+        // 2026-12-21). Trước khi cờ bật: KHÔNG hiện cảnh báo thiếu biến /
+        // chưa chọn kính / mã kính sai / thiếu lựa chọn phụ kiện; trạng thái
+        // giữ trung tính (không đỏ/vàng, không banner lỗi, không chặn).
+        // Bật khi bấm «Preview tính giá» (manual) hoặc «Áp dụng vào dòng».
+        this._calc_attempted = false;
     }
 
     show() {
+        // Mở lại dialog (instance mới hoặc gọi lại show()) ⇒ ngữ cảnh mới:
+        // tắt cờ cho tới khi người dùng bấm tính/áp dụng lần nữa.
+        this._calc_attempted = false;
         // NGUỒN SỰ THẬT = dòng THẬT trên báo giá. Dòng trên phiếu có thể được
         // mở dialog bằng một bản sao KHÁC: nút trong form con của dòng truyền
         // `frappe.get_doc("Quotation Item", cdn)` (bản trong `locals`), trong
@@ -2588,8 +2985,8 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
     // Vùng biến động là 1 HTML container → re-render khi đổi BOM mà KHÔNG
     // phải tạo lại dialog (fix lỗi render liên tục).
     // V6 Phase 1: thêm header ảnh + mã sản phẩm, các field cấu hình editable
-    // (override lưu vào al_bom_vars dạng _accessory_set/_profile_system/
-    // _cost_template — engine đọc ở Phase 4). AL Bom Set đã gộp vào AL BOM
+    // (override cấu hình lưu vào al_bom_vars theo khoá server khai trong
+    // variable_keys — engine đọc ở Phase 4). AL Bom Set đã gộp vào AL BOM
     // nên không còn ô "Bộ cấu hình" riêng.
     _build_dialog_fields() {
         // 9 vùng đúng thứ tự mockup `quotation-item-param-dialog` (và
@@ -2879,23 +3276,26 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 this._programmatic_param_set = false;
             }
         };
+        const keys = alumglass.quotation.variable_keys(m);
+        const existingValue = (keyName) => (keys[keyName] && existing[keys[keyName]])
+            ? existing[keys[keyName]] : "";
         if (!m || !m.bom_code) {
-            set("al_bom_name", existing._bom_name || "");
-            set("al_accessory_brand", existing._accessory_brand || "");
-            set("al_accessory_set", existing._accessory_set || "");
-            set("al_profile_system", existing._profile_system || "");
-            set("al_cost_template", existing._cost_template || "");
-            set("al_brand", existing._brand || "");
+            set("al_bom_name", existingValue("bom_name"));
+            set("al_accessory_brand", existingValue("accessory_brand"));
+            set("al_accessory_set", existingValue("accessory_set"));
+            set("al_profile_system", existingValue("profile_system"));
+            set("al_cost_template", existingValue("cost_template"));
+            set("al_brand", existingValue("brand"));
             this._render_product_header(null);
             return;
         }
         // Editable fields — giá trị Link = code (autoname field:code nên name==code)
-        set("al_bom_name", existing._bom_name || m.bom_name || "");
-        set("al_accessory_brand", existing._accessory_brand || m.accessory_brand || "");
-        set("al_accessory_set", existing._accessory_set || m.accessory_set_code || "");
-        set("al_profile_system", existing._profile_system || m.profile_system_code || "");
-        set("al_cost_template", existing._cost_template || m.cost_template_code || m.cost_template || "");
-        set("al_brand", existing._brand || m.brand || "");
+        set("al_bom_name", existingValue("bom_name") || m.bom_name || "");
+        set("al_accessory_brand", existingValue("accessory_brand") || m.accessory_brand || "");
+        set("al_accessory_set", existingValue("accessory_set") || m.accessory_set_code || "");
+        set("al_profile_system", existingValue("profile_system") || m.profile_system_code || "");
+        set("al_cost_template", existingValue("cost_template") || m.cost_template_code || m.cost_template || "");
+        set("al_brand", existingValue("brand") || m.brand || "");
         this._render_product_header(m);
     }
 
@@ -2909,6 +3309,24 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 @media (max-width: 768px) { .al-var-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
                 @media (max-width: 520px) { .al-var-grid { grid-template-columns: 1fr; } }
                 .al-zone-hint { padding: 8px 10px; color: #64748b; background: #f8fafc; border: 1px dashed #d1d5db; border-radius: 6px; font-size: 12px; }
+                /* Quy ước thu gọn dùng chung với Pricing Center (cùng lớp/token) */
+                .al-pc-collapse-btn { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; border: 1px solid #c9d4dc; border-radius: 6px; background: #fff; color: #12568f; font-size: 11px; font-weight: 600; line-height: 1.4; padding: 2px 8px; white-space: nowrap; cursor: pointer; }
+                .al-pc-collapse-btn:hover { background: #eef6fe; }
+                .al-pc-collapse-btn:focus-visible { outline: 2px solid #12568f; outline-offset: 2px; }
+                .al-pc-collapse-icon { font-size: 12px; line-height: 1; }
+                .al-pc-collapse-btn-all { padding: 4px 10px; font-size: 12px; }
+                .al-pc-collapsible-head { cursor: pointer; }
+                .al-pc-collapsible-head:focus-visible { outline: 2px solid #12568f; outline-offset: 2px; }
+                .al-pc-panel-head, .al-collapse-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; cursor: pointer; }
+                .al-bom-collapse > summary { list-style: none; }
+                .al-bom-collapse > summary::-webkit-details-marker { display: none; }
+                .al-bom-collapse.is-collapsed .al-pc-panel-body { display: none; }
+                .al-bom-collapse.is-collapsed > summary { border-bottom: 0; }
+                details.al-bom-collapse .al-collapse-title { font-weight: 600; color: #1e293b; padding: 6px 8px; background: #f1f5f9; border-radius: 4px; flex: 1 1 auto; }
+                .section-head.collapsible { cursor: pointer; }
+                .section-head.collapsible .al-pc-collapse-btn { margin-left: auto; }
+                .section-head.collapsible:focus-visible { outline: 2px solid #12568f; outline-offset: 2px; }
+                .al-collapse-all-bar .al-pc-collapse-btn { min-width: 96px; }
             </style>`);
         } catch (e) { /* chỉ là trang trí — ⛔ được làm hỏng dialog */ }
     }
@@ -3098,7 +3516,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
 
     // Lấy metadata nhóm biến (group_label/usage/is_system) từ AL Variable
     // Library qua API mới của pricing_center — KHÔNG bắt buộc sửa api/__init__.py.
-    // Gọi SAU khi đã vẽ (fallback heuristic), trả về rồi vẽ lại giữ nguyên giá
+    // Gọi SAU khi đã vẽ (metadata về muộn), trả về rồi vẽ lại giữ nguyên giá
     // trị người dùng đang nhập. Test Node stub _render_vars_container nên
     // không làm tăng số lượt frappe.call trong các ca đếm lượt gọi.
     _ensure_variable_meta(vars) {
@@ -3159,13 +3577,16 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         zoneNames.forEach((fn) => this._zone_container(fn).empty());
 
         const existing = this._parse_existing();
+        const varKeys = alumglass.quotation.variable_keys(this._bom_meta);
         if (preserve_live) {
             Object.keys(live.vars).forEach((k) => { existing[k] = live.vars[k]; });
-            if (Object.keys(live.glass).length) {
-                existing.glass_master_map = Object.assign({}, existing.glass_master_map || {}, live.glass);
+            if (Object.keys(live.glass).length && varKeys.glass_map) {
+                existing[varKeys.glass_map] = Object.assign(
+                    {}, existing[varKeys.glass_map] || {}, live.glass);
             }
-            if (Object.keys(live.color).length) {
-                existing.color_master_map = Object.assign({}, existing.color_master_map || {}, live.color);
+            if (Object.keys(live.color).length && varKeys.color_map) {
+                existing[varKeys.color_map] = Object.assign(
+                    {}, existing[varKeys.color_map] || {}, live.color);
             }
         }
 
@@ -3215,43 +3636,50 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         // (5) Kính theo vị trí (glass_groups) — N selector Link → AL Glass Master
         const $glassZone = this._zone_container("glass_vars_container");
         if (hasGlassGroups) {
-            const glassMap = existing.glass_master_map || {};
+            const glassMap = (varKeys.glass_map && existing[varKeys.glass_map]) || {};
             this._glass_pending_recalc = false;
             const appliedEntries = [];
             const $grid = $('<div class="al-var-grid"></div>');
             $glassZone.empty().append($grid);
-            glassGroups.forEach(g => {
+            glassGroups.forEach((g, glassIndex) => {
                 const rep = g.rep || "";
                 if (!rep) return;
-                const savedChoice = glassMap[rep] || g.saved || existing.glass_master || "";
+                const isRepGlass = alumglass.glass_pick.is_representative(g);
+                const globalGlass = (!isRepGlass && varKeys.glass_override)
+                    ? (existing[varKeys.glass_override] || "") : "";
+                const savedChoice = glassMap[rep] || g.saved || globalGlass || "";
                 const init = alumglass.glass_pick.initial(g, savedChoice);
                 if (init.source === "pending") this._glass_pending_recalc = true;
-                const isRepGlass = alumglass.glass_pick.is_representative(g);
+                const groupLabel = alumglass.glass_pick.group_label(g, glassIndex);
+                // Ô chọn mã kính THỰC TẾ (AL Glass Master) — bỏ hẳn query kính
+                // đại diện theo Item cũ: BOM chỉ cho biết vị trí, mã thật do
+                // người dùng chọn để engine tra keo/nẹp/giá.
                 const df = {
                     fieldname: "al_glass_" + String(rep).replace(/[^A-Za-z0-9_]/g, "_"),
                     fieldtype: "Link",
                     options: alumglass.glass_pick.link_doctype(g),
-                    label: __(g.label || rep),
+                    label: groupLabel,
                     default: init.set_value ? init.code : "",
                     get_display: (val) => alumglass.glass_pick.option_label(g, val),
                 };
-                if (isRepGlass) {
-                    df.get_query = () => ({
-                        query: "alumglass.al_bom_engine.doctype.al_bom_item.al_bom_item.glass_representative_item_query",
-                    });
-                }
                 const $cell = $('<div style="min-width:0;"></div>');
                 $grid.append($cell);
                 const ctrl = frappe.ui.form.make_control({ df, parent: $cell[0], only_input: false });
                 ctrl.make_input();
                 ctrl.refresh();
                 if (init.set_value && init.code !== "") ctrl.set_value(init.code);
-                const priceForInitial = alumglass.glass_pick.price_for_initial(init.code, g);
+                let priceForInitial = alumglass.glass_pick.price_for_initial(init.code, g);
+                if (init.source === "invalid") {
+                    priceForInitial = {
+                        state: "invalid",
+                        message: init.message || String(g.status_message || g.price_note || "").trim(),
+                    };
+                }
                 const initLabel = alumglass.glass_pick.option_label(g, init.code);
                 const initName = (initLabel && initLabel !== String(init.code || "").trim())
                     ? initLabel : "";
                 const entry = {
-                    rep, ctrl, group: g,
+                    rep, ctrl, group: g, label: groupLabel,
                     source: init.source,
                     display_code: init.code,
                     display_name: initName,
@@ -3259,16 +3687,17 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                     placeholder_code: init.is_glass_master === false ? init.code : "",
                     is_glass_master: init.is_glass_master,
                     is_representative_glass: isRepGlass,
+                    status_message: init.message || "",
                 };
                 this._glass_controls.push(entry);
                 appliedEntries.push({
                     rep,
-                    code: alumglass.glass_pick._first_non_empty(g.effective_code, g.default),
+                    code: alumglass.glass_pick.applied_code(g),
                 });
                 entry.$status = $('<div class="al-glass-status" style="margin-top:2px;font-size:11px;line-height:1.35;"></div>');
                 entry.$price = $('<div class="al-glass-price" style="margin-top:1px;font-size:11px;line-height:1.35;"></div>');
                 $cell.append(entry.$status).append(entry.$price);
-                if (priceForInitial === null) {
+                if (init.set_value && priceForInitial === null) {
                     this._fetch_glass_price(entry, init.code, init.source);
                 } else {
                     this._render_glass_state(entry, { source: init.source, price: priceForInitial });
@@ -3286,7 +3715,10 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         // Màu sắc theo vị trí (color_groups) + biến nhóm màu (nếu có)
         const $colorZone = this._zone_container("color_vars_container");
         if (hasColorGroups) {
-            const colorMap = existing.color_master_map || {};
+            const colorMap = (varKeys.color_map && existing[varKeys.color_map]) || {};
+            const colorVarNames = (this._current_vars || []).filter((v) => v
+                && (v.is_color_link || v.ui_role === "color" || v.zone === "color"))
+                .map((v) => v.var_name).filter(Boolean);
             const byCategory = {};
             const catOrder = [];
             colorGroups.forEach(g => {
@@ -3300,16 +3732,28 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                     margin:4px 0 4px;text-transform:uppercase;letter-spacing:.02em;">${alumglass.esc(catLabel)}</div>`);
                 const $subGrid = $('<div class="al-var-grid"></div>');
                 $colorZone.append($subGrid);
-                byCategory[catLabel].forEach(g => {
+                byCategory[catLabel].forEach((g, colorIndex) => {
                     const rep = g.rep || "";
                     if (!rep) return;
-                    const current = colorMap[rep] || existing.aluminum_color || g.default || "";
+                    let globalColor = "";
+                    for (let ci = 0; ci < colorVarNames.length; ci += 1) {
+                        const v = existing[colorVarNames[ci]];
+                        if (v !== undefined && v !== null && String(v).trim() !== "") {
+                            globalColor = String(v).trim();
+                            break;
+                        }
+                    }
+                    // Màu: KHÔNG lọc màu đại diện — cho chọn/nhập tự do mọi màu
+                    // trong danh mục (bỏ bộ lọc màu đại diện cũ).
+                    const current = colorMap[rep] || g.saved || g.effective_code
+                        || globalColor || g.default || "";
+                    const colorLabel = String(g.label || g.category_label
+                        || __("Màu {0}", [colorIndex + 1]));
                     const df = {
                         fieldname: "al_color_" + String(rep).replace(/[^A-Za-z0-9_]/g, "_"),
                         fieldtype: "Link",
                         options: "AL Color Standard",
-                        label: __(g.label || rep),
-                        get_query: () => ({ filters: { is_representative: 1 } }),
+                        label: colorLabel,
                         default: current,
                     };
                     const $cell = $('<div style="min-width:0;"></div>');
@@ -3399,8 +3843,10 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         if (!table_field) return;
 
         const existing = this._parse_existing();
-        const extra = existing.extra_vars && typeof existing.extra_vars === "object"
-            ? existing.extra_vars : {};
+        const keys = alumglass.quotation.variable_keys(this._bom_meta);
+        const extraKey = keys.extra_vars || "extra_vars";
+        const extra = existing[extraKey] && typeof existing[extraKey] === "object"
+            ? existing[extraKey] : {};
 
         const rows = Object.entries(extra).map(([key, val]) => ({
             var_name: key,
@@ -3445,6 +3891,9 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         // Đánh dấu người dùng ĐÃ đổi BOM: từ đây `_seed_version_from_row()`
         // ⛔ được chốt version theo dòng (dòng còn mang version BOM CŨ).
         this._bom_changed_in_session = true;
+        // Đổi BOM/sản phẩm ⇒ ngữ cảnh tham số mới: tắt cờ "đã bấm tính" để
+        // dialog sạch cảnh báo lại cho tới lượt bấm tính/áp dụng kế tiếp.
+        this._calc_attempted = false;
         // Kết quả đang nằm trên dòng là của BOM CŨ ⇒ đánh dấu CŨ (⛔ xoá
         // `al_bom_result`). Đặt TRƯỚC lượt nạp mạng: người dùng đóng cửa sổ
         // ngay sau khi đổi BOM vẫn ⛔ thấy số của BOM cũ ở lần mở sau.
@@ -3571,12 +4020,15 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         if (!$container.length) return;
         // Panel đã hiện ô xám "đang tính lại" (`.al-preview-pending` do
         // `_preview_stale_html` dựng) ⇒ trạng thái đã được nói đúng, đã kèm
-        // lối xử lý. Chèn thêm badge vàng ở đây thành HAI dòng ⏳ chồng nhau,
+        // lối xử lý. Chèn thêm badge ở đây thành HAI dòng ⏳ chồng nhau,
         // hai màu, hai câu khác nhau (UX1 2026-11-23).
         if ($container.find(".al-preview-pending").length) return;
         if ($container.find(".al-preview-stale-badge").length) return;
+        // Màu TRUNG TÍNH (xám/xanh nhạt) — đây chỉ là "đang tính lại", ⛔ phải
+        // cảnh báo vàng (yêu cầu Owner 2026-12-21: trước khi bấm tính giữ
+        // trạng thái không đỏ/vàng).
         $container.prepend(`<div class="al-preview-stale-badge" style="margin-bottom:6px;padding:5px 8px;
-            background:#fef9c3;border:1px solid #fde68a;border-radius:4px;font-size:11.5px;color:#854d0e;">
+            background:#f1f5f9;border:1px solid #cbd5e1;border-radius:4px;font-size:11.5px;color:#475569;">
             ⏳ ${__("Tham số vừa đổi — đang tự động tính lại giá...")}</div>`);
     }
 
@@ -3611,19 +4063,40 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         const source = state.source || entry.source || "none";
         entry.source = source;
         if (state.price !== undefined) entry.price_info = state.price;
+        const info = entry.price_info || {};
         // 1 dòng trạng thái (kèm TÊN kính + lời khuyên đã gộp trong câu).
-        const st = pick.status(source, {
+        const invalidMsg = (info.state === "invalid")
+            ? (info.message || pick.price_text(info)) : "";
+        const st = invalidMsg
+            ? pick.status("invalid", { message: invalidMsg })
+            : pick.status(source, {
+                code: entry.display_code || "",
+                name: entry.display_name || "",
+                label: entry.label || "",
+                is_glass_master: entry.is_glass_master !== false,
+                is_representative_glass: entry.is_representative_glass === true,
+            });
+        const warningsAllowed = this._calc_attempted === true;
+        const missingSelection = !!invalidMsg || pick.is_missing_selection(source, {
             code: entry.display_code || "",
-            name: entry.display_name || "",
             is_glass_master: entry.is_glass_master !== false,
             is_representative_glass: entry.is_representative_glass === true,
         });
         const toneColor = { ok: "#15803d", warn: "#a16207", muted: "#64748b" }[st.tone] || "#64748b";
         if (entry.$status && entry.$status.length) {
-            entry.$status.css("color", toneColor).text(st.text);
+            if (!warningsAllowed && missingSelection) {
+                // Chưa bấm tính/áp dụng ⇒ KHÔNG nhắc thiếu/chọn sai kính; để
+                // trạng thái trung tính (trống, ⛔ màu vàng/đỏ).
+                entry.$status.css("color", "#64748b").text("");
+            } else if (!warningsAllowed && st.tone === "warn") {
+                // Trạng thái "đang áp dụng" — chỉ là thông tin, dùng màu trung
+                // tính thay vì vàng cảnh báo.
+                entry.$status.css("color", "#64748b").text(st.text);
+            } else {
+                entry.$status.css("color", toneColor).text(st.text);
+            }
         }
         if (entry.$price && entry.$price.length) {
-            const info = entry.price_info || {};
             const approx = info.approx === true || info.price_approx === true;
             let color = "#334155";
             if (info.state === "error" || info.state === "invalid" || info.state === "unsaved") {
@@ -3635,7 +4108,11 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             } else if (info.has_price === false) {
                 color = "#b45309";
             }
-            entry.$price.text(pick.price_text(info)).css("color", color);
+            // Mã kính sai (state=invalid) là cảnh báo thiếu dữ liệu ⇒ ẩn cho
+            // tới khi bấm tính/áp dụng. Lỗi API/mạng (state=error) VẪN hiện.
+            const hideInvalid = !warningsAllowed && info.state === "invalid";
+            entry.$price.text(hideInvalid ? "" : pick.price_text(info))
+                .css("color", hideInvalid ? "#64748b" : color);
             // Lỗi → dòng giá BẤM ĐƯỢC để thử lại (chọn lại đúng mã cũ không
             // bắn `change`, nên không có chỗ nào khác để thử).
             entry.$price.off("click.al_glassretry");
@@ -3662,8 +4139,10 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         }
         requester.request(code, (info) => {
             // Người dùng đã đổi sang mã khác trong lúc chờ → bỏ kết quả cũ.
+            // So với ĐÚNG mã đã hỏi (server có thể trả mã chuẩn khác mã gõ
+            // vào khi người dùng nhập alias/bí danh của cùng 1 kính).
             const current = String(entry.display_code || "").trim();
-            if (current !== String(info.code || code)) return;
+            if (current !== String(code || "").trim()) return;
             if (info.ok && info.name) entry.display_name = info.name;
             this._render_glass_state(entry, { source: sourceWhenDone, price: info });
         });
@@ -3680,24 +4159,18 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
     _on_glass_code_change(entry) {
         if (!entry || !entry.ctrl) return;
         const code = String(entry.ctrl.get_value() || "").trim();
+        const pick = alumglass.glass_pick;
         if (!code) {
-            // Xoá trắng → hiện lại mã engine VẪN đang dùng (mã giữ chỗ, rồi
-            // tới mã mặc định của BOM) — "luôn thấy mã kính" của Owner.
-            const fb = alumglass.glass_pick.fallback_after_clear(
-                entry.group, entry.placeholder_code);
+            // Xoá trắng: kính đại diện ⇒ chưa chọn kính thực tế (để trống + nhắc
+            // chọn); nhóm cố định cũ giữ mã mặc định của BOM như trước.
+            const fb = pick.fallback_after_clear(entry.group, entry.placeholder_code);
             entry.display_code = fb.code;
-            // Tên kính chỉ dùng khi mã fallback ĐÚNG là mã engine đã mô tả tên
-            // (server trả `effective_name` cho `effective_code`).
             const g = entry.group || {};
-            const serverCode = alumglass.glass_pick._first_non_empty(g.effective_code, g.default);
+            const serverCode = pick.applied_code(g);
             entry.display_name = (fb.code && serverCode === fb.code) ? (g.effective_name || "") : "";
             entry.is_glass_master = fb.is_glass_master;
-            // Ô phải HIỆN LẠI mã đó (không chỉ dòng trạng thái) — nếu không
-            // người dùng thấy ô trống trong khi giá theo mã mặc định. Chỉ nhét
-            // mã THẬT của danh mục vào Link; `set_value` lập trình không bắn
-            // `change` nên không lặp lại handler này.
             if (fb.code && fb.is_glass_master) entry.ctrl.set_value(fb.code);
-            const price = alumglass.glass_pick.price_for_initial(fb.code, entry.group);
+            const price = pick.price_for_initial(fb.code, entry.group);
             if (price === null) {
                 this._fetch_glass_price(entry, fb.code, fb.source);
             } else {
@@ -3705,9 +4178,10 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             }
             return;
         }
-        // Mã chọn từ Link → luôn là kính thật trong danh mục.
+        // Mã người dùng nhập/chọn — kiểm & lấy giá qua server (mã không có
+        // trong danh mục kính sẽ trả câu tiếng Việt kèm lối xử lý).
         entry.display_code = code;
-        const pickedLabel = alumglass.glass_pick.option_label(entry.group, code);
+        const pickedLabel = pick.option_label(entry.group, code);
         entry.display_name = (pickedLabel && pickedLabel !== code) ? pickedLabel : "";
         entry.is_glass_master = true;
         this._fetch_glass_price(entry, code, "override");
@@ -3983,11 +4457,161 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
     _missing_accessory_names_text(missing) {
         const labels = (missing || []).map((v) => String(
             (v && (v.var_label || v.var_name)) || "").trim()).filter(Boolean);
-        if (!labels.length) return "";
-        const quoted = labels.map((label) => "«" + label + "»");
+        return this._quoted_names_text(labels);
+    }
+
+    _quoted_names_text(labels) {
+        const list = (labels || []).map((label) => String(label || "").trim()).filter(Boolean);
+        if (!list.length) return "";
+        const quoted = list.map((label) => "«" + label + "»");
         if (quoted.length === 1) return quoted[0];
         if (quoted.length === 2) return quoted[0] + " và " + quoted[1];
         return quoted.slice(0, -1).join(", ") + " và " + quoted[quoted.length - 1];
+    }
+
+    // Bật cờ "người dùng đã bấm tính toán/áp dụng" rồi vẽ lại trạng thái các ô
+    // kính để cảnh báo thiếu/chọn sai hiện ra (trước đó đã bị ẩn — yêu cầu
+    // Owner 2026-12-21). Idempotent.
+    _mark_calc_attempted() {
+        if (this._calc_attempted === true) return;
+        this._calc_attempted = true;
+        (this._glass_controls || []).forEach((entry) => {
+            if (!entry) return;
+            try {
+                this._render_glass_state(entry, { source: entry.source });
+            } catch (e) { /* trang trí — ⛔ làm hỏng thao tác */ }
+        });
+    }
+
+    // Các biến BẮT BUỘC (không phải phụ kiện — nhánh phụ kiện có guard riêng)
+    // đang để trống trên dialog. Chỉ xét biến có ô nhập thật (`_var_controls`)
+    // để ⛔ báo oan biến ẩn/không render.
+    _missing_required_variables() {
+        const vars = this._current_vars || [];
+        if (!vars.length) return [];
+        const varMeta = this._var_meta || {};
+        const ctrlByVar = {};
+        (this._var_controls || []).forEach(({ var_name, ctrl }) => {
+            if (var_name) ctrlByVar[var_name] = ctrl;
+        });
+        const missing = [];
+        const seen = {};
+        vars.forEach((v) => {
+            if (!v || !v.var_name || seen[v.var_name]) return;
+            seen[v.var_name] = true;
+            if (v.is_pricing_dimension) return;
+            const required = v.is_required === true || Number(v.is_required) === 1;
+            if (!required) return;
+            const zone = alumglass.quotation.classify_variable_zone(v, varMeta);
+            if (zone === "accessory" || zone === "system") return;
+            const ctrl = ctrlByVar[v.var_name];
+            if (!ctrl) return;
+            let val;
+            try { val = typeof ctrl.get_value === "function" ? ctrl.get_value() : undefined; }
+            catch (e) { val = undefined; }
+            if (val === undefined || val === null || String(val).trim() === "") {
+                missing.push(v);
+            }
+        });
+        return missing;
+    }
+
+    // Các ô kính đang thiếu kính thực tế hoặc mã kính không hợp lệ.
+    // Trả [{ entry, kind: "missing" | "invalid", label }].
+    _glass_input_issues() {
+        const pick = alumglass.glass_pick;
+        const out = [];
+        (this._glass_controls || []).forEach((entry, idx) => {
+            if (!entry) return;
+            const group = entry.group || {};
+            let code = "";
+            try {
+                code = String((entry.ctrl && typeof entry.ctrl.get_value === "function"
+                    && entry.ctrl.get_value()) || "").trim();
+            } catch (e) { code = ""; }
+            if (!code) code = String(entry.display_code || "").trim();
+            const isRep = entry.is_representative_glass === true
+                || pick.is_representative(group);
+            const info = entry.price_info || {};
+            const label = String(entry.label || "").trim()
+                || pick.group_label(group, idx);
+            if (isRep && !code) {
+                out.push({ entry, kind: "missing", label });
+                return;
+            }
+            const invalid = entry.source === "invalid"
+                || info.state === "invalid"
+                || (entry.is_glass_master === false && !!code && !isRep);
+            if (code && invalid) {
+                out.push({ entry, kind: "invalid", label });
+            }
+        });
+        return out;
+    }
+
+    // Mô tả các thông tin còn thiếu (biến bắt buộc + kính) dạng câu ngắn
+    // người-đọc-được, dùng chung cho cảnh báo khi bấm tính/áp dụng.
+    _missing_input_parts() {
+        const parts = [];
+        const vars = this._missing_required_variables();
+        if (vars.length) {
+            parts.push(__("nhập {0}", [this._missing_accessory_names_text(vars)]));
+        }
+        const glass = this._glass_input_issues();
+        const missingGlass = glass.filter((i) => i.kind === "missing")
+            .map((i) => i.label);
+        const invalidGlass = glass.filter((i) => i.kind === "invalid")
+            .map((i) => i.label);
+        if (missingGlass.length) {
+            parts.push(__("chọn kính thực tế cho vị trí {0}", [
+                this._quoted_names_text(missingGlass)]));
+        }
+        if (invalidGlass.length) {
+            parts.push(__("chọn lại mã kính hợp lệ cho vị trí {0}", [
+                this._quoted_names_text(invalidGlass)]));
+        }
+        return parts;
+    }
+
+    // Chặn «Áp dụng vào dòng» khi còn biến bắt buộc/kính chưa nhập (kèm tên
+    // ô cần nhập). Nhánh phụ kiện có guard riêng chạy trước để giữ nguyên câu.
+    _block_missing_inputs_apply() {
+        const parts = this._missing_input_parts();
+        if (!parts.length) return false;
+        frappe.show_alert({
+            message: __("Chưa áp dụng được — còn thiếu thông tin: {0}. Bổ sung rồi bấm lại.", [parts.join("; ")]),
+            indicator: "orange",
+        }, 8);
+        return true;
+    }
+
+    // Cảnh báo (không chặn) khi bấm «Preview tính giá» mà còn thiếu thông tin
+    // bắt buộc — người dùng thấy ngay cần nhập gì; vẫn gọi server như cũ để
+    // các cảnh báo engine (nếu có) hiện đầy đủ.
+    _warn_missing_inputs_for_preview() {
+        const parts = this._missing_input_parts();
+        if (!parts.length) return false;
+        frappe.show_alert({
+            message: __("Còn thiếu thông tin: {0}. Bổ sung để kết quả tính giá chính xác.", [parts.join("; ")]),
+            indicator: "orange",
+        }, 8);
+        return true;
+    }
+
+    // Cục kết quả tính giá có lỗi THIẾU DỮ LIỆU (ngoài nhóm phụ kiện đã có
+    // guard riêng) ⇒ chặn áp dụng và báo câu người-đọc-được.
+    _block_missing_data_result(result) {
+        if (!result || !result.errors) return false;
+        if (alumglass.quotation.result_has_accessory_config_error(result)) return false;
+        const list = alumglass.quotation.missing_data_errors(result.errors);
+        if (!list.length) return false;
+        const text = list.map((i) => i.message).filter(Boolean).join(" ");
+        if (!text) return false;
+        frappe.show_alert({
+            message: __("Chưa áp dụng được — còn thiếu thông tin: {0}", [text]),
+            indicator: "orange",
+        }, 8);
+        return true;
     }
 
     // Lời nhắc TRUNG TÍNH (xám nhạt, ⛔ đỏ, ⛔ icon ⛔) khi còn thiếu lựa
@@ -4050,14 +4674,45 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         return split.removed ? (split.missingText || "") : "";
     }
 
+    // Trạng thái Failed đã lưu trên dòng có phải chỉ vì THIẾU DỮ LIỆU NGƯỜI
+    // DÙNG CHƯA NHẬP (chưa chọn kính / mã kính sai / thiếu biến / thiếu lựa
+    // chọn phụ kiện) không? Trước khi bấm tính/áp dụng thì ẩn cảnh báo này.
+    // Lỗi cấu hình bộ phụ kiện / lỗi hệ thống trả false để vẫn hiện ngay.
+    _saved_failure_is_missing_data() {
+        const error = String((this.child_doc && this.child_doc.al_calc_error) || "");
+        const raw = this.child_doc && this.child_doc.al_bom_result;
+        let result = null;
+        if (raw) {
+            if (typeof raw === "object") {
+                result = raw;
+            } else {
+                try { result = JSON.parse(raw); } catch (e) { result = null; }
+            }
+        }
+        if (result && alumglass.quotation.result_has_accessory_config_error(result)) {
+            return false;
+        }
+        if (error && alumglass.quotation.is_missing_data_error_text(error)) return true;
+        if (!result || !result.errors) return false;
+        return alumglass.quotation.missing_data_errors(result.errors).length > 0;
+    }
+
     _on_primary_action() {
         if (this.standalone) return this._on_primary_action_standalone();
+        // Người dùng đã chủ động bấm «Áp dụng vào dòng» ⇒ bật cờ cho phép
+        // hiện đầy đủ cảnh báo thiếu biến / chưa chọn kính / mã kính sai.
+        this._mark_calc_attempted();
         const bom = this._bom_for_apply();
         if (bom !== null && !bom) {
             frappe.show_alert({
                 message: __("Chọn BOM cho dòng này trước khi áp dụng."),
                 indicator: "orange",
             }, 7);
+            return Promise.resolve();
+        }
+        // Còn biến bắt buộc / kính chưa nhập ⇒ chặn NGAY kèm tên cần nhập
+        // (không ghi dòng, không gọi preview, không đóng dialog).
+        if (this._block_missing_inputs_apply()) {
             return Promise.resolve();
         }
         // Còn thiếu lựa chọn phụ kiện bắt buộc ⇒ chặn NGAY (không ghi dòng,
@@ -4084,6 +4739,10 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         // dưới quyết định (sửa lựa chọn xong bấm Áp dụng phải tính lại được).
         if (!wasStale
                 && this._block_accessory_apply(this._accessory_selection_result_for_guard())) {
+            return Promise.resolve();
+        }
+        if (!wasStale
+                && this._block_missing_data_result(this._accessory_selection_result_for_guard())) {
             return Promise.resolve();
         }
         const saved = this._save({ notify: true }) || {};
@@ -4159,7 +4818,8 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 self._alert_recalc_failed();
                 return;
             }
-            if (self._block_accessory_apply(self._accessory_selection_result_for_guard())) {
+            if (self._block_accessory_apply(self._accessory_selection_result_for_guard())
+                || self._block_missing_data_result(self._accessory_selection_result_for_guard())) {
                 self._set_primary_busy(false);
                 return;
             }
@@ -4181,6 +4841,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
     _on_primary_action_standalone() {
         const self = this;
         const failure_message = __("Chưa tính được giá cho tham số hiện tại. Xem thông báo trong mục Kết quả Preview. Sửa tham số được chỉ ra rồi bấm «Áp dụng vào dòng đang tính» lại.");
+        this._mark_calc_attempted();
         const bomField = this._bom_for_apply();
         const bom = bomField === null
             ? String((this.child_doc && this.child_doc.al_bom) || "").trim()
@@ -4192,6 +4853,9 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             }, 7);
             return Promise.resolve();
         }
+        if (this._block_missing_inputs_apply()) {
+            return Promise.resolve();
+        }
         const missingAccessory = this._missing_accessory_selections();
         if (missingAccessory.length
                 && this._block_missing_accessory_apply(missingAccessory)) {
@@ -4200,6 +4864,10 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         const wasStale = this._is_result_stale();
         if (!wasStale
                 && this._block_accessory_apply(this._accessory_selection_result_for_guard())) {
+            return Promise.resolve();
+        }
+        if (!wasStale
+                && this._block_missing_data_result(this._accessory_selection_result_for_guard())) {
             return Promise.resolve();
         }
         const saved = this._save({ notify: true }) || {};
@@ -4227,6 +4895,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 return;
             }
             if (this._block_accessory_apply(result)) return;
+            if (this._block_missing_data_result(result)) return;
             const payload = this._build_apply_payload(saved, result);
             if (typeof this.options.onApply === "function") {
                 try { this.options.onApply(payload); } catch (e) { console.error(e); }
@@ -4255,22 +4924,32 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         const values = this._collect_row_values();
         const vars = this._collect_vars();
         const meta = this._bom_meta || {};
+        const keys = alumglass.quotation.variable_keys(meta);
         const totals = alumglass.quotation.extract_preview_totals(result);
         const sizes = [];
         const varMeta = this._var_meta || {};
+        const roles = alumglass.quotation.variable_roles(meta);
+        const roleSizeNames = {};
+        roles.size_vars.concat([roles.width, roles.height]).forEach((name) => {
+            if (name) roleSizeNames[name] = 1;
+        });
         const fieldByVar = {};
         this._var_controls.forEach(({ var_name, ctrl }) => { fieldByVar[var_name] = ctrl; });
         (this._current_vars || []).forEach((v) => {
-            if (alumglass.quotation.classify_variable_zone(v, varMeta) !== "size") return;
+            const isSizeZone = alumglass.quotation.classify_variable_zone(v, varMeta) === "size";
+            const isSizeRole = !!(v && v.var_name && roleSizeNames[v.var_name]);
+            if (!isSizeZone && !isSizeRole) return;
             const ctrl = fieldByVar[v.var_name];
             let val;
             try { val = ctrl ? ctrl.get_value() : vars[v.var_name]; } catch (e) { val = vars[v.var_name]; }
             if (val === undefined || val === null || String(val).trim() === "") return;
             sizes.push({
                 var_name: v.var_name,
+                ui_role: v.ui_role || "",
                 label: v.var_label || v.var_name,
                 value: val,
-                unit: /mm|rộng|cao|kích thước/i.test(String(v.var_label || v.var_name)) ? "mm" : "",
+                // Đơn vị đọc từ metadata server (ui_unit), ⛔ đoán theo nhãn/tên.
+                unit: String(v.ui_unit || v.unit || "").trim(),
             });
         });
         let paramsText = sizes.map(s => `${s.label}: ${s.value}${s.unit ? " " + s.unit : ""}`).join(" · ");
@@ -4279,13 +4958,32 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             (this._current_vars || []).forEach((v) => {
                 if (v && v.var_name) labelByVar[v.var_name] = v.var_label || "";
             });
-            const keys = Object.keys(vars).filter(k => k !== "extra_vars"
-                && !k.startsWith("_") && k !== "glass_master_map" && k !== "color_master_map"
-                && labelByVar[k]);
-            paramsText = keys.slice(0, 4).map(k => `${labelByVar[k]}: ${vars[k]}`).join(" · ");
+            const reserved = {};
+            Object.keys(keys).forEach((k) => { if (keys[k]) reserved[keys[k]] = 1; });
+            reserved[keys.extra_vars || "extra_vars"] = 1;
+            const keysWithLabel = Object.keys(vars).filter(k => !reserved[k]
+                && !k.startsWith("_") && labelByVar[k]);
+            paramsText = keysWithLabel.slice(0, 4)
+                .map(k => `${labelByVar[k]}: ${vars[k]}`).join(" · ");
         }
-        const glassMap = vars.glass_master_map || {};
-        const colorMap = vars.color_master_map || {};
+        const glassMap = (keys.glass_map && vars[keys.glass_map]) || {};
+        const colorMap = (keys.color_map && vars[keys.color_map]) || {};
+        const glassSummaryParts = [];
+        const seenGlass = {};
+        (meta.glass_groups || []).forEach((g) => {
+            if (!g) return;
+            const pick = alumglass.glass_pick;
+            const code = glassMap[g.rep] || pick.applied_code(g);
+            if (!code) return;
+            if (pick.is_representative(g) && pick.is_placeholder_code(g, code)) return;
+            if (seenGlass[code]) return;
+            seenGlass[code] = 1;
+            const label = pick.option_label(g, code);
+            const effectiveName = (String(g.effective_code || "") === String(code))
+                ? (g.effective_name || "") : "";
+            const name = effectiveName || ((label && label !== code) ? label : "");
+            glassSummaryParts.push(pick.code_label(code, name));
+        });
         return {
             item_code: values.item_code || meta.item_code || "",
             item_name: values.item_name || meta.item_name || meta.bom_name || values.al_bom || "",
@@ -4301,9 +4999,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             sizes,
             glass_count: Object.keys(glassMap).length,
             color_count: Object.keys(colorMap).length,
-            glass_summary: (this._bom_meta && this._bom_meta.glass_groups || [])
-                .map(g => glassMap[g.rep] || g.effective_code || g.default || "")
-                .filter(Boolean).map(c => alumglass.glass_pick.code_label(c, (this._bom_meta.glass_groups || []).find(g => (glassMap[g.rep] || g.effective_code || g.default) === c)?.effective_name)).join(", "),
+            glass_summary: glassSummaryParts.join(", "),
             accessory_brand: values.al_bom ? (this._dialog_field_value("al_accessory_brand") || meta.accessory_brand || "") : "",
             accessory_set: values.al_bom ? (this._dialog_field_value("al_accessory_set") || meta.accessory_set_code || meta.accessory_set_name || "") : "",
             profile_system: this._dialog_field_value("al_profile_system") || meta.profile_system_name || meta.profile_system_code || "",
@@ -4912,6 +5608,13 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         }
 
         if (status === "Failed") {
+            // Chưa bấm tính/áp dụng mà lỗi chỉ vì thiếu dữ liệu (chưa chọn
+            // kính, thiếu biến, thiếu lựa chọn phụ kiện…) ⇒ giữ trạng thái
+            // trung tính, KHÔNG dội khung đỏ/cảnh báo khi mở dialog.
+            if (!this._calc_attempted && this._saved_failure_is_missing_data()) {
+                $container.html(this._idle_preview_html());
+                return;
+            }
             // Lỗi đã lưu chỉ vì thiếu lựa chọn phụ kiện ⇒ mở dialog hiện lời
             // nhắc TRUNG TÍNH thay khung đỏ; trạng thái Failed/câu lỗi trên
             // dòng GIỮ NGUYÊN để guard áp dụng/lưu vẫn chặn nếu chưa chọn.
@@ -4924,9 +5627,14 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             return;
         }
 
-        $container.html(`<div style="padding:12px;text-align:center;color:#94a3b8;background:#f8fafc;border:1px dashed #d1d5db;border-radius:6px;">
+        $container.html(this._idle_preview_html());
+    }
+
+    // Trạng thái trung tính khi chưa có kết quả / chưa bấm tính.
+    _idle_preview_html() {
+        return `<div style="padding:12px;text-align:center;color:#94a3b8;background:#f8fafc;border:1px dashed #d1d5db;border-radius:6px;">
             <span style="font-size:13px;">${__("Nhấn nút «Preview tính giá» để xem kết quả")}</span>
-        </div>`);
+        </div>`;
     }
 
     // ── Realtime cho async BOM (lọc theo job_id) ───────────────────
@@ -4961,12 +5669,13 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 });
                 self._preview_unsaved = !accessoryIssue;
                 alumglass.quotation._refresh_totals(self.frm);
-                // Kết quả mới vừa về → force = true để cảnh báo (vượt khổ kính...)
-                // hiện ngay, không bị dedupe chặn.
+                // Kết quả mới vừa về → chỉ cho cảnh báo thiếu dữ liệu hiện ngay
+                // khi người dùng ĐÃ bấm tính/áp dụng (tránh dội cảnh báo từ
+                // auto-preview nền lúc mới mở dialog).
                 // Truyền chính kết quả vừa nhận: dòng mới (`new-…`) chưa có
                 // trong DB nên ⛔ được để client gọi API đọc DB.
                 self._render_display_model(
-                    $container, self.child_doc.name, true,
+                    $container, self.child_doc.name, self._calc_attempted === true,
                     data.result ? JSON.stringify(data.result) : null);
                 // Kính đã đổi giữa lúc job chạy ⇒ ⛔ không gắn "Đã áp dụng"
                 // (kết quả là của mã cũ) mà tính lại NGAY cho mã mới.
@@ -5060,11 +5769,19 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
     // DB. Vì vậy đường này ⛔ KHÔNG còn `_sync_row_to_db`/`frm.save()` — trước
     // đây mỗi lần gõ phím (auto-preview 700 ms) là một lượt save cả Quotation.
     _run_preview(manual) {
+        // Người dùng chủ động bấm «Preview tính giá» ⇒ bật cờ hiện cảnh báo
+        // thiếu dữ liệu và nhắc ngay các ô còn thiếu (vẫn gọi server như cũ
+        // để cảnh báo engine hiện đầy đủ).
+        if (manual === true) {
+            this._mark_calc_attempted();
+            this._warn_missing_inputs_for_preview();
+        }
         // Auto-preview (⛔ manual) khi còn thiếu lựa chọn phụ kiện bắt buộc ⇒
-        // HOÃN lượt tính: ⛔ gọi API, ⛔ ghi dòng, ⛔ popup/banner đỏ — chỉ
-        // hiện lời nhắc trung tính trong panel. Người dùng chọn đủ lựa chọn
-        // thì auto-preview chạy lại bình thường. Bấm «Preview tính giá»
-        // (manual=true) vẫn gọi server và hiện lỗi như cũ.
+        // HOÃN lượt tính: ⛔ gọi API, ⛔ ghi dòng, ⛔ popup/banner đỏ.
+        // Trước khi người dùng bấm tính/áp dụng: giữ panel trung tính (⛔ nhắc
+        // thiếu lựa chọn); sau khi đã bật cờ mới hiện lời nhắc trung tính như
+        // cũ. Người dùng chọn đủ lựa chọn thì auto-preview chạy bình thường.
+        // Bấm «Preview tính giá» (manual=true) vẫn gọi server và hiện lỗi.
         if (manual !== true) {
             const missingAccessory = this._missing_accessory_selections();
             if (missingAccessory.length) {
@@ -5073,8 +5790,10 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 this._preview_inflight = false;
                 const $idle = this._preview_container();
                 if ($idle.length) {
-                    $idle.html(this._missing_accessory_hint_html(
-                        this._missing_accessory_names_text(missingAccessory)));
+                    $idle.html(this._calc_attempted
+                        ? this._missing_accessory_hint_html(
+                            this._missing_accessory_names_text(missingAccessory))
+                        : this._idle_preview_html());
                 }
                 this._finish_preview_waiters();
                 this._clear_primary_busy_if_idle();
@@ -5097,7 +5816,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             }
         }
 
-        // Lưu tham số vào model TRÊN TRÌNH DUYỆT trước (vars, glass_master_map...)
+        // Lưu tham số vào model TRÊN TRÌNH DUYỆT trước (vars, bản đồ kính/màu...)
         const saved = this._save() || {};
 
         // Nếu chưa có BOM, báo lỗi. Đọc qua helper chịu lỗi: `get_value` của
@@ -5105,7 +5824,9 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         const bom = this._dialog_field_value("al_bom") || this.child_doc.al_bom;
         if (!bom) {
             if ($container.length) {
-                $container.html(this._preview_error_html(__("Chọn BOM trước khi bấm «Preview tính giá».")));
+                $container.html(this._calc_attempted
+                    ? this._preview_error_html(__("Chọn BOM trước khi bấm «Preview tính giá»."))
+                    : this._idle_preview_html());
             }
             this._finish_preview_waiters();
             return;
@@ -5215,7 +5936,9 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                         self._clear_primary_busy_if_idle();
                     }
                 } else {
-                    $container.html(self._preview_error_html(__("Không có kết quả. Kiểm tra lại tham số đầu vào.")));
+                    $container.html(self._calc_attempted
+                        ? self._preview_error_html(__("Không có kết quả. Kiểm tra lại tham số đầu vào."))
+                        : self._idle_preview_html());
                     self._finish_preview_waiters();
                     self._clear_primary_busy_if_idle();
                 }
@@ -5243,7 +5966,16 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
     // THIẾU LỰA CHỌN phụ kiện (thay bằng lời nhắc trung tính); mọi lỗi khác —
     // kể cả lỗi cấu hình bộ phụ kiện — vẫn hiện như cũ. Vừa tính xong / bấm
     // «Preview tính giá» (`force_notify=true`) ⇒ giữ cảnh báo như cũ.
+    // Trước khi người dùng bấm tính/áp dụng (`_calc_attempted` chưa bật) ⇒
+    // ẩn TOÀN BỘ lỗi thiếu dữ liệu (thiếu biến, chưa chọn kính, mã kính sai,
+    // thiếu lựa chọn phụ kiện) và ⛔ hiện lời nhắc; lỗi cấu hình/hệ thống vẫn
+    // giữ nguyên.
     _split_calc_errors_for_display(errors, force_notify) {
+        const allowMissing = force_notify === true || this._calc_attempted === true;
+        if (!allowMissing) {
+            const stripped = alumglass.quotation.split_missing_data_errors(errors);
+            return { errors: stripped.errors, hint: "" };
+        }
         if (force_notify) return { errors: errors, hint: "" };
         const split = alumglass.quotation.split_accessory_missing_selection_errors(errors);
         if (!split.removed) return { errors: errors, hint: "" };
@@ -5403,41 +6135,39 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             }
         });
 
-        // ── Glass per-line map (glass_groups) — Q1a ─────────────────
-        // Lưu `glass_master_map: {rep: actual}` vào al_bom_vars. Backward-compat:
-        // không có map → engine vẫn đọc `glass_master` global (nếu user đặt).
-        if (this._glass_controls && this._glass_controls.length) {
+        const keys = alumglass.quotation.variable_keys(this._bom_meta);
+
+        // ── Map kính theo vị trí (khoá do server khai trong variable_keys) ──
+        if (this._glass_controls && this._glass_controls.length && keys.glass_map) {
             const glassMap = {};
             let anySet = false;
             this._glass_controls.forEach(({ rep, ctrl }) => {
                 const v = ctrl.get_value();
                 if (v !== undefined && v !== null && String(v).trim() !== "") {
-                    glassMap[rep] = v;
+                    glassMap[rep] = String(v).trim();
                     anySet = true;
                 }
             });
-            if (anySet) vars.glass_master_map = glassMap;
+            if (anySet) vars[keys.glass_map] = glassMap;
         }
 
-        // ── Color per-line map (color_groups) — Q2 ───────────────────
-        // Lưu `color_master_map: {rep: actual}` vào al_bom_vars. Backward-
-        // compat: không có map → engine vẫn đọc `aluminum_color` global
-        // (nếu user đặt qua biến cũ).
-        if (this._color_controls && this._color_controls.length) {
+        // ── Map màu theo vị trí (khoá server khai trong variable_keys) ──────
+        if (this._color_controls && this._color_controls.length && keys.color_map) {
             const colorMap = {};
             let anyColorSet = false;
             this._color_controls.forEach(({ rep, ctrl }) => {
                 const v = ctrl.get_value();
                 if (v !== undefined && v !== null && String(v).trim() !== "") {
-                    colorMap[rep] = v;
+                    colorMap[rep] = String(v).trim();
                     anyColorSet = true;
                 }
             });
-            if (anyColorSet) vars.color_master_map = colorMap;
+            if (anyColorSet) vars[keys.color_map] = colorMap;
         }
 
         // ── Thu thập extra vars từ Table field chuẩn Frappe ────────
-        vars.extra_vars = {};
+        const extraKey = keys.extra_vars || "extra_vars";
+        vars[extraKey] = {};
         const extra_rows = (this.dialog && this.dialog.fields_dict?.["extra_vars"]?.df.data) || [];
         (extra_rows || []).forEach(row => {
             if (row.var_name && row.var_name.trim()) {
@@ -5449,7 +6179,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 } else if (var_type === "Check") {
                     val = val === "true" || val === "1" || val === true;
                 }
-                vars.extra_vars[row.var_name.trim()] = val;
+                vars[extraKey][row.var_name.trim()] = val;
             }
         });
 
@@ -5585,7 +6315,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
 
     // ── Override keys từ các field cấu hình editable (V6 Phase 1) ──
     // Chỉ ghi khi user đổi khác default (lấy từ _bom_meta) — engine Phase 4
-    // đọc `_accessory_set`/`_profile_system`/`_cost_template`.
+    // đọc khoá override theo metadata `variable_keys` server trả.
     _collect_overrides() {
         const out = {};
         const dlg = this.dialog;
@@ -5595,15 +6325,17 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         const valOf = fieldname => this._dialog_field_value(fieldname);
         const defOf = fieldname => (m && m[fieldname] != null) ? m[fieldname] : "";
 
+        const keys = alumglass.quotation.variable_keys(m);
         const overrides = [
-            ["_accessory_brand", "al_accessory_brand", "accessory_brand"],
-            ["_accessory_set", "al_accessory_set", "accessory_set_code"],
-            ["_profile_system", "al_profile_system", "profile_system_code"],
-            ["_cost_template", "al_cost_template", "cost_template_code"],
-            ["_bom_name", "al_bom_name", "bom_name"],
-            ["_brand", "al_brand", "brand"],
+            [keys.accessory_brand, "al_accessory_brand", "accessory_brand"],
+            [keys.accessory_set, "al_accessory_set", "accessory_set_code"],
+            [keys.profile_system, "al_profile_system", "profile_system_code"],
+            [keys.cost_template, "al_cost_template", "cost_template_code"],
+            [keys.bom_name, "al_bom_name", "bom_name"],
+            [keys.brand, "al_brand", "brand"],
         ];
         overrides.forEach(([key, fieldname, metaKey]) => {
+            if (!key) return;
             const v = valOf(fieldname);
             const def = defOf(metaKey);
             if (v !== undefined && v !== null && String(v).trim() !== "" && String(v) !== String(def || "")) {

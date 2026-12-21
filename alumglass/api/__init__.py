@@ -1617,8 +1617,13 @@ def _raw_glass_price_row(code, price_list):
 
 
 def _resolve_glass_price(quotation_item_name, glass_code, context=None,
-                         context_attempted=False, params=None):
+                         context_attempted=False, params=None,
+                         glass_spec=None, price_code=None):
     """Giá của 1 MÃ KÍNH theo báo giá hiện tại — KHỚP giá engine sẽ tính.
+
+    `glass_code` là mã AL Glass Master chuẩn (glass_code/name). Giá tra theo
+    `AL Glass Master.item_code` của kính đó (mã Item thật); dữ liệu/ bản ghi
+    chưa khai `item_code` thì lùi về chính mã kính (tương thích cũ).
 
     Trả dict: `price`, `price_list`, `has_price`, `approx`, `note`,
     `row_name` (tên dòng Item Price, chỉ dùng cho log/support).
@@ -1633,12 +1638,28 @@ def _resolve_glass_price(quotation_item_name, glass_code, context=None,
     nhân bản log lỗi).
     `params` (TUỲ CHỌN — phase 1.5): chỉ dùng khi caller KHÔNG truyền
     `context` — dựng ngữ cảnh từ trạng thái dialog thay vì đọc DB.
+    `glass_spec`/`price_code`: caller đã tra sẵn AL Glass Master (tránh N+1).
     """
     from alumglass.engine.bom_orchestrator import _default_price_list
+    from alumglass.al_bom_engine.glass_group_resolver import (
+        fetch_glass_masters, glass_master_price_code, lookup_glass_master,
+    )
 
     if not glass_code:
         return {"price": 0, "price_list": "", "has_price": False,
                 "approx": False, "note": "", "row_name": ""}
+
+    price_code = str(price_code or "").strip()
+    if not price_code:
+        if glass_spec is None:
+            try:
+                _gm_by_name, _gm_alias = fetch_glass_masters([glass_code])
+                glass_spec = lookup_glass_master(
+                    glass_code, _gm_by_name, _gm_alias)
+            except Exception:
+                glass_spec = None
+        price_code = (glass_master_price_code(glass_spec, glass_code)
+                      if glass_spec else glass_code)
 
     if context is not None:
         orch = context
@@ -1653,13 +1674,43 @@ def _resolve_glass_price(quotation_item_name, glass_code, context=None,
         # mã rồi `_dim_fieldnames_for_category()`. Mã kính thường KHÔNG phải
         # `item_code` của dòng BOM nào ⇒ category rỗng ⇒ engine áp TOÀN BỘ
         # mapping (nhánh `if not category` của `_dim_fieldnames_for_category`).
-        # Dùng đúng biểu thức này mới ra CÙNG giá với engine.
-        dim_fieldnames = orch._dim_fieldnames_for_category(
-            orch._category_by_code().get(glass_code, ""))
+        # Dòng kính đại diện chọn kính thực tế (Glass Master.item_code) ⇒
+        # dùng category của dòng BOM kính để dimension pricing khớp engine.
+        category = orch._category_by_code().get(price_code, "")
+        if not category:
+            try:
+                from alumglass.al_bom_engine.glass_group_resolver import (
+                    is_representative_glass, saved_glass_selection,
+                )
+                target_raw = str(glass_code or "").strip()
+                canonical = str((glass_spec or {}).get("name") or target_raw).strip()
+                glass_map = getattr(orch, "glass_master_map", {}) or {}
+                fallback_cat = ""
+                rep_codes = set()
+                for item in (getattr(orch, "bom_items", None) or []):
+                    if not is_representative_glass(item):
+                        continue
+                    rep_code = str(item.get("item_code") or "").strip()
+                    if rep_code:
+                        rep_codes.add(rep_code)
+                    cat = str(item.get("category") or "").strip()
+                    if not cat:
+                        continue
+                    fallback_cat = fallback_cat or cat
+                    saved = saved_glass_selection(item, glass_map)
+                    if saved and (saved == target_raw or saved == canonical):
+                        category = cat
+                        break
+                if (not category and fallback_cat
+                        and target_raw not in rep_codes):
+                    category = fallback_cat
+            except Exception:
+                category = ""
+        dim_fieldnames = orch._dim_fieldnames_for_category(category)
         missing_dims = [v for v in dim_fieldnames
                         if orch.inputs.get(v) in (None, "")]
         if not missing_dims:
-            price, price_list, row = orch.price_for_code(glass_code)
+            price, price_list, row = orch.price_for_code(price_code)
             # `has_price` = CÓ DÒNG GIÁ hợp lệ, ⛔ KHÔNG phải `price > 0`:
             # dòng Item Price = 0 đồng là giá THẬT (hàng tặng/kính giá 0) —
             # báo "chưa có giá" cho ca đó là nói sai và đẩy người dùng đi
@@ -1675,10 +1726,10 @@ def _resolve_glass_price(quotation_item_name, glass_code, context=None,
                 "row_name": (row or {}).get("name") or "",
             }
         # Thiếu giá trị dimension → chưa áp được composite ⇒ nói rõ là xấp xỉ.
-        price, row = orch.raw_price_row(glass_code, price_list)
+        price, row = orch.raw_price_row(price_code, price_list)
     else:
         price_list = _default_price_list()
-        price, row = _raw_glass_price_row(glass_code, price_list)
+        price, row = _raw_glass_price_row(price_code, price_list)
 
     # Cùng quy tắc: có DÒNG giá (kể cả rate = 0) ⇒ `has_price = true`.
     has_price = row is not None
@@ -1733,75 +1784,109 @@ def get_glass_master_price(quotation_item_name, glass_code, params=None):
             "AL BOM Version", params.get("al_bom_version"),
             " nên không xem được giá kính của phiên bản BOM này")
 
-    gm_rows = []
-    if glass_code:
-        gm_rows = frappe.get_all(
-            "AL Glass Master", filters={"name": glass_code},
-            fields=["name", "glass_name"])
-        if not gm_rows:
-            # Mã kính đại diện là Item (KINH_01…): AL Glass Master mẫu giữ
-            # item_code chính xác (KINH-LOWE-24) nên không luôn có record
-            # trùng mã. Tra Glass Master theo item_code, rồi tới Item có cờ
-            # «Kính đại diện» — vẫn tra giá theo ĐÚNG mã Item này.
-            try:
-                gm_rows = frappe.get_all(
-                    "AL Glass Master", filters={"item_code": glass_code},
-                    fields=["name", "glass_name"])
-            except Exception:
-                gm_rows = []
-            if gm_rows:
-                glass_name = gm_rows[0].get("glass_name") or ""
-                resolved = _resolve_glass_price(
-                    quotation_item_name, glass_code, params=params)
-                return {
-                    "success": True,
-                    "code": glass_code,
-                    "name": glass_name,
-                    "price": resolved["price"],
-                    "price_list": resolved["price_list"],
-                    "has_price": resolved["has_price"],
-                    "approx": resolved["approx"],
-                    "note": resolved["note"],
-                }
-            item_rows = []
-            try:
-                item_rows = frappe.get_all(
-                    "Item", filters={"name": glass_code},
-                    fields=["name", "item_name", "al_is_glass_representative"],
-                    limit_page_length=1) or []
-            except Exception:
-                item_rows = []
-            if not item_rows or not item_rows[0].get("al_is_glass_representative"):
-                # Câu người đọc, ⛔ không phơi tên API/field kỹ thuật.
-                return {"success": False, "message": "Không tìm thấy mã kính này."}
-            glass_name = item_rows[0].get("item_name") or glass_code
-            resolved = _resolve_glass_price(
-                quotation_item_name, glass_code, params=params)
-            return {
-                "success": True,
-                "code": glass_code,
-                "name": glass_name,
-                "price": resolved["price"],
-                "price_list": resolved["price_list"],
-                "has_price": resolved["has_price"],
-                "approx": resolved["approx"],
-                "note": resolved["note"],
-            }
-    if not gm_rows:
-        # Câu người đọc, ⛔ không phơi tên API/field kỹ thuật.
-        return {"success": False, "message": "Không tìm thấy mã kính này."}
+    from alumglass.al_bom_engine.glass_group_resolver import (
+        fetch_glass_masters, lookup_glass_master,
+    )
 
-    glass_name = gm_rows[0].get("glass_name") or ""
-    resolved = _resolve_glass_price(quotation_item_name, glass_code, params=params)
+    glass_spec = None
+    if glass_code:
+        try:
+            _gm_by_name, _gm_alias = fetch_glass_masters([glass_code])
+            glass_spec = lookup_glass_master(
+                glass_code, _gm_by_name, _gm_alias)
+        except Exception:
+            glass_spec = None
+    if not glass_spec:
+        # Câu người đọc + lối xử lý, ⛔ không phơi mã kỹ thuật/field nội bộ.
+        return {
+            "success": False,
+            "message": (
+                "Không tìm thấy mã kính này trong danh mục kính chuẩn. "
+                "Chọn lại mã kính thực tế cho vị trí này rồi thử lại."),
+        }
+
+    canonical_code = glass_spec.get("name") or glass_code
+    glass_name = glass_spec.get("glass_name") or ""
+    resolved = _resolve_glass_price(
+        quotation_item_name, canonical_code, params=params,
+        glass_spec=glass_spec)
     return {
         "success": True,
-        "code": glass_code,
+        "code": canonical_code,
         "name": glass_name,
         "price": resolved["price"],
         "price_list": resolved["price_list"],
         "has_price": resolved["has_price"],
         "approx": resolved["approx"],
         "note": resolved["note"],
+    }
+
+
+def _ui_config_link_doctypes():
+    """DocType đích của các ô Link cấu hình trên BOM/dòng BOM/bộ phụ kiện."""
+    out = set()
+    for doctype in ("AL BOM", "AL Bom Item", "AL Accessory Set"):
+        try:
+            meta = frappe.get_meta(doctype)
+            fields = meta.get("fields", []) if isinstance(meta, dict) else (getattr(meta, "fields", None) or [])
+            for df in fields:
+                if isinstance(df, dict):
+                    fieldtype = df.get("fieldtype")
+                    options = df.get("options")
+                else:
+                    fieldtype = getattr(df, "fieldtype", "")
+                    options = getattr(df, "options", "")
+                if fieldtype == "Link" and options:
+                    value = str(options).strip()
+                    if value:
+                        out.add(value)
+        except Exception:
+            pass
+    return out
+
+
+def _variable_ui_flags(
+    var_name, link_doctype="", is_system=0, is_input=None,
+    group_label="", config_links=None,
+):
+    """Cờ hiển thị của biến do máy chủ suy từ metadata — client chỉ đọc cờ."""
+    name = str(var_name or "").strip()
+    link = str(link_doctype or "").strip()
+    config_links = _ui_config_link_doctypes() if config_links is None else config_links
+    try:
+        system = bool(int(is_system or 0))
+    except Exception:
+        system = bool(is_system)
+    if is_input in (None, ""):
+        input_flag = None
+    else:
+        try:
+            input_flag = bool(int(is_input))
+        except Exception:
+            input_flag = bool(is_input)
+    color_link = link == "AL Color Standard"
+    internal_link = bool(link) and link in config_links
+    technical = system or input_flag is False or name.startswith("_") or name.endswith("_map")
+    hidden = technical or internal_link or color_link
+    group = str(group_label or "").lower()
+    if system:
+        zone = "system"
+    elif color_link or ("màu" in group):
+        zone = "color"
+    elif ("phụ kiện" in group) or ("accessor" in group):
+        zone = "accessory"
+    elif "kích thước" in group:
+        zone = "size"
+    else:
+        zone = ""
+    return {
+        "is_system": 1 if system else 0,
+        "is_input": 1 if input_flag else 0,
+        "is_technical": 1 if technical else 0,
+        "is_hidden": 1 if hidden else 0,
+        "is_internal_link": 1 if internal_link else 0,
+        "is_color_link": 1 if color_link else 0,
+        "zone": zone,
     }
 
 
@@ -1896,6 +1981,7 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
             accessory_set_name = ""
 
     variables = []
+    _config_links = _ui_config_link_doctypes()
 
     # ── 1. User variables từ Variable Set (resolve từ Library) ────
     vs_code = ""
@@ -1942,6 +2028,16 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
             # biết biến nào bắt buộc phải chọn trước khi tính giá.
             group_label = (getattr(lib, "group_label", "") if lib else "") or ""
             usage = (getattr(lib, "usage", "") if lib else "") or ""
+            lib_is_system = (getattr(lib, "is_system", 0) if lib else 0) or 0
+            lib_is_input = getattr(lib, "is_input", None) if lib else None
+            flags = _variable_ui_flags(
+                var_name,
+                link_doctype=link_doctype,
+                is_system=lib_is_system,
+                is_input=lib_is_input,
+                group_label=group_label,
+                config_links=_config_links,
+            )
 
             variables.append({
                 "var_name": var_name,
@@ -1954,7 +2050,7 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
                 "usage": usage,
                 "is_required": item.is_required or 0,
                 "sort_order": item.sort_order or 0,
-                "is_system": 0,
+                **flags,
             })
 
     # ── 2. System variables từ AL Variable Library (DATA-DRIVEN) ──
@@ -1964,6 +2060,14 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
                                       "default_value", "description",
                                       "link_doctype", "select_options",
                                       "group_label", "usage"]):
+        flags = _variable_ui_flags(
+            sv["var_name"],
+            link_doctype=sv.get("link_doctype") or "",
+            is_system=1,
+            is_input=0,
+            group_label=sv.get("group_label") or "",
+            config_links=_config_links,
+        )
         variables.append({
             "var_name": sv["var_name"],
             "var_label": sv.get("var_label") or sv["var_name"],
@@ -1975,7 +2079,7 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
             "usage": sv.get("usage") or "",
             "is_required": 0,
             "sort_order": 999,
-            "is_system": True,
+            **flags,
         })
 
     # ── 2b. V6 P5 (Phase 1c): overlay giá trị hệ profile vào default_value của
@@ -2016,49 +2120,60 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
     # hiểu công thức rep — PHẢI khớp 100% với bom_orchestrator.py).
     from alumglass.al_bom_engine.glass_group_resolver import (
         fetch_glass_category_codes,
-        glass_default_code,
+        fetch_glass_masters,
         glass_group_rep,
+        glass_master_price_code,
+        index_glass_masters,
         is_representative_glass,
+        lookup_glass_master,
+        saved_glass_selection,
+    )
+    from alumglass.engine.formula_messages import (
+        invalid_glass_selection_message,
+        unchosen_glass_message,
     )
 
     glass_groups = []
-    _seen_rep = set()
     slug_labels_kinh = _get_slug_labels()
     _bom_items_for_glass = list(bom_set.get("items", []) or [])
     _glass_cats = fetch_glass_category_codes(
-        {it.get("category", "") for it in _bom_items_for_glass if it.get("category")})
+        {it.get("category", "") for it in _bom_items_for_glass
+         if it.get("category")})
 
-    # Danh sách kính đại diện cho ô chọn (Link Item, lọc cùng điều kiện với
-    # endpoint `glass_representative_item_query` của AL Bom Item) — 1 query,
-    # ⛔ N+1; chỉ chạy khi BOM thật sự có dòng kính đại diện.
-    _representative_glass_options = []
-    if any(it.get("category") in _glass_cats and is_representative_glass(it)
-           for it in _bom_items_for_glass):
+    # Danh mục kính CHUẨN (AL Glass Master): 1 query cho cả ô chọn lẫn nhãn
+    # hiển thị. ⛔ Không còn đọc Item cờ «Kính đại diện» để làm danh sách chọn
+    # kính — kính đại diện chỉ là mã vị trí trên AL Bom Item.
+    _glass_master_rows = []
+    if any(it.get("category") in _glass_cats for it in _bom_items_for_glass):
         try:
-            _imeta_glass = frappe.get_meta("Item")
-            if not hasattr(_imeta_glass, "has_field") or _imeta_glass.has_field("al_is_glass_representative"):
-                _rows_rep = frappe.get_all(
-                    "Item",
-                    filters={"al_is_glass_representative": 1, "disabled": 0,
-                             "has_variants": 0},
-                    fields=["name", "item_name"],
-                    order_by="name",
-                    limit_page_length=200,
-                ) or []
-                _representative_glass_options = [
-                    {"value": r.get("name"), "label": r.get("item_name") or r.get("name") or ""}
-                    for r in _rows_rep if r.get("name")
-                ]
+            _glass_master_rows = frappe.get_all(
+                "AL Glass Master",
+                fields=["name", "glass_code", "glass_name",
+                        "total_thick_mm", "item_code"],
+                order_by="glass_name asc, name asc",
+            ) or []
         except Exception:
-            _representative_glass_options = []
+            try:
+                _glass_master_rows = frappe.get_all(
+                    "AL Glass Master",
+                    fields=["name", "glass_name"],
+                    order_by="name asc",
+                ) or []
+            except Exception:
+                _glass_master_rows = []
+    _gm_by_name, _gm_alias = index_glass_masters(_glass_master_rows)
+    _glass_options = [
+        {
+            "value": rec.get("name"),
+            "label": (rec.get("glass_name") or rec.get("glass_code")
+                      or rec.get("name") or ""),
+        }
+        for rec in _glass_master_rows if rec.get("name")
+    ]
 
     # ── 3b. Pha 3 + phase 1.5 — trạng thái THẬT của kính cho báo giá đang mở.
     # `saved`/`glass_master` đọc từ `al_bom_vars`; phần effective/giá dùng
     # CHUNG đường với engine (xem `_resolve_glass_price`).
-    # Thứ tự nguồn (phase 1.5):
-    #   1. `params` client gửi (trạng thái DIALOG — preview không ghi DB nữa)
-    #   2. dòng ĐÃ LƯU ⇒ đọc `al_bom_vars` trong DB (hành vi cũ)
-    #   3. ⛔ không có gì ⇒ hợp đồng cũ: field mới có mặt nhưng giá 0.
     _saved_glass_map = {}
     _glass_override_code = ""
     _glass_price_context = None
@@ -2103,53 +2218,105 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
         # "'QuotationItem' object is not callable".
         _glass_price_context, _qi_doc = _prepare_glass_price_context(row_name)
 
+    # Nhóm kính theo rep: với dòng «Kính đại diện» rep = CHÍNH mã đại diện
+    # trên AL Bom Item (KINH-xx) ⇒ BOM có bao nhiêu mã đại diện thì render
+    # bấy nhiêu trường. Dòng thường giữ rep cũ (default_glass_master hoặc slug).
+    _grouped = {}
+    _group_order = []
     for item in _bom_items_for_glass:
         if item.get("category") not in _glass_cats:
             continue
         rep, is_real_master = glass_group_rep(item)
-        if rep in _seen_rep:
+        if not rep:
             continue
-        _seen_rep.add(rep)
-        is_rep_glass = bool(is_representative_glass(item) and not is_real_master)
+        if rep not in _grouped:
+            _grouped[rep] = {
+                "items": [item],
+                "is_real_master": bool(is_real_master),
+                "is_rep_glass": bool(is_representative_glass(item)),
+            }
+            _group_order.append(rep)
+        else:
+            _grouped[rep]["items"].append(item)
+            _grouped[rep]["is_real_master"] = (
+                _grouped[rep]["is_real_master"] or bool(is_real_master))
+            _grouped[rep]["is_rep_glass"] = (
+                _grouped[rep]["is_rep_glass"]
+                or bool(is_representative_glass(item)))
 
-        if is_real_master:
-            label = rep
-            try:
-                gm = frappe.get_cached_doc("AL Glass Master", rep)
-                label = gm.glass_name or rep
-            except frappe.DoesNotExistError:
-                pass
+    _item_name_map = {}
+    _item_name_codes = set()
+    for rep in _group_order:
+        for item in _grouped[rep]["items"]:
+            code = str(item.get("item_code") or "").strip()
+            if code:
+                _item_name_codes.add(code)
+    if _item_name_codes:
+        for it in frappe.get_all(
+                "Item", filters={"name": ("in", sorted(_item_name_codes))},
+                fields=["name", "item_name"]):
+            if it.get("item_name"):
+                _item_name_map[it["name"]] = it["item_name"]
+
+    for rep in _group_order:
+        group_meta = _grouped[rep]
+        items = group_meta["items"]
+        first = items[0]
+        is_rep_glass = group_meta["is_rep_glass"]
+        is_real_master = group_meta["is_real_master"]
+
+        slugs = []
+        line_labels = []
+        for item in items:
+            slug = str(item.get("slug") or "").strip()
+            if slug and slug not in slugs:
+                slugs.append(slug)
+            label_item = (
+                slug_labels_kinh.get(slug)
+                or (item.get("line_name") or "").strip()
+                or _item_name_map.get(str(item.get("item_code") or "").strip(), "")
+                or slug)
+            if label_item and label_item not in line_labels:
+                line_labels.append(label_item)
+
+        if is_rep_glass:
+            rep_code = str(first.get("item_code") or rep).strip()
+            # Nhãn người đọc cho trường: ưu tiên TÊN VỊ TRÍ trên BOM
+            # (vd «Kính trên»), rồi tên Item đại diện, cuối cùng mới mã.
+            label = (", ".join(line_labels) if line_labels else "")
+            label = label or _item_name_map.get(rep_code) or rep
+            default_val = ""     # ⛔ không coi mã đại diện là kính mặc định
+        elif is_real_master:
+            label = ((_gm_by_name.get(rep) or {}).get("glass_name") or rep)
             default_val = rep
         else:
-            slug = item.get("slug") or ""
-            # Nhãn nhóm chọn kính, ưu tiên dữ liệu NGƯỜI ĐỌC: nhãn slug library
-            # → tên dòng BOM → tên vật tư. Slug chỉ là chốt cuối (kỹ thuật).
-            label = slug_labels_kinh.get(slug) or item.get("line_name") or ""
-            if not label and item.get("item_code"):
-                try:
-                    label = frappe.get_cached_value(
-                        "Item", item["item_code"], "item_name") or ""
-                except frappe.DoesNotExistError:
-                    label = ""
-            label = label or slug
-            if is_rep_glass:
-                default_val = str(item.get("item_code") or "").strip()
-            else:
-                default_val = ""  # không có mã mặc định — bắt buộc user tự chọn
+            label = ((line_labels[0] if line_labels else "")
+                     or _item_name_map.get(
+                         str(first.get("item_code") or "").strip(), "")
+                     or (slugs[0] if slugs else "")
+                     or rep)
+            default_val = ""
 
-        # ── Mã kính engine SẼ dùng cho báo giá này (ĐÚNG thứ tự ưu tiên của
-        # `BomOrchestrator._resolve_glass_override`): đã chọn ở dialog →
-        # override global cũ → mặc định khai trên dòng BOM → item_code dòng
-        # (với dòng «Kính đại diện» là mã kính đại diện mặc định KINH_01…).
-        saved_code = _saved_glass_map.get(rep) or ""
-        if saved_code:
-            effective_code, effective_source = saved_code, "saved"
+        saved = ""
+        for item in items:
+            saved = saved_glass_selection(item, _saved_glass_map)
+            if saved:
+                break
+
+        # Thứ tự nguồn khớp `BomOrchestrator`: saved → override → default
+        # (chỉ dòng thường) → item_code (chỉ dòng thường). Dòng đại diện chưa
+        # chọn gì ⇒ effective rỗng + trạng thái "Chưa chọn kính thực tế…".
+        if saved:
+            effective_code, effective_source = saved, "saved"
         elif _glass_override_code:
             effective_code, effective_source = _glass_override_code, "override"
         elif is_real_master:
             effective_code, effective_source = rep, "bom_default"
-        elif item.get("item_code"):
-            effective_code, effective_source = item["item_code"], "item_code"
+        elif is_rep_glass:
+            effective_code, effective_source = "", "none"
+        elif str(first.get("item_code") or "").strip():
+            effective_code = str(first.get("item_code")).strip()
+            effective_source = "item_code"
         else:
             effective_code, effective_source = "", "none"
 
@@ -2157,60 +2324,112 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
             "rep": rep,
             "label": label,
             "default": default_val,
-            "slug": item.get("slug") or "",
+            "slug": first.get("slug") or "",
+            "slugs": slugs,
+            "line_labels": line_labels,
+            "representative_code": rep if is_rep_glass else "",
             "is_real_master": is_real_master,
             "is_representative_glass": is_rep_glass,
-            "link_doctype": "Item" if is_rep_glass else "AL Glass Master",
-            "glass_options": list(_representative_glass_options) if is_rep_glass else [],
-            "saved": saved_code,
+            # Mọi nhóm chọn kính giờ trỏ AL Glass Master chuẩn (kể cả nhóm
+            # dòng «Kính đại diện» — kính thực tế người dùng nhập).
+            "link_doctype": "AL Glass Master",
+            "glass_options": list(_glass_options),
+            "saved": saved,
             "effective_code": effective_code,
             "effective_source": effective_source,
-            # Mã engine sẽ dùng có là AL Glass Master THẬT không — điền ở
-            # mục 3c (đã query sẵn bảng đó, ⛔ không thêm query). Cờ này để
-            # dialog KHÔNG nhét mã giữ chỗ (`item_code` dòng BOM, VD KINH-01)
-            # vào control Link → AL Glass Master (giá trị không có trong
-            # danh mục, người dùng hiểu là lỗi).
             "effective_is_glass_master": False,
             "effective_name": "",
             "price": 0,
             "price_list": "",
             "has_price": False,
             "price_approx": not bool(_glass_price_context),
+            "price_note": "",
+            "needs_selection": False,
+            "invalid_selection": False,
+            "status_message": "",
         })
 
-    # ── 3c. Bổ sung TÊN + GIÁ cho từng nhóm — batch, ⛔ không N+1 ─────
+    # ── 3c. Xác thực mã kính + TÊN + GIÁ cho từng nhóm (batch, ⛔ N+1) ──
     if glass_groups:
-        _codes = sorted({g["effective_code"] for g in glass_groups
-                         if g["effective_code"]})
-        _names = {}
-        _glass_master_codes = set()
-        if _codes:
-            for gm in frappe.get_all(
-                    "AL Glass Master", filters={"name": ("in", _codes)},
-                    fields=["name", "glass_name"]):
-                # Có record ⇒ mã THẬT là glass master (cờ cho dialog).
-                _glass_master_codes.add(gm["name"])
-                if gm.get("glass_name"):
-                    _names[gm["name"]] = gm["glass_name"]
-            _missing_names = [c for c in _codes if c not in _names]
-            if _missing_names:
-                for it in frappe.get_all(
-                        "Item", filters={"name": ("in", _missing_names)},
-                        fields=["name", "item_name"]):
-                    if it.get("item_name"):
-                        _names[it["name"]] = it["item_name"]
+        _needed_codes = sorted({
+            g["effective_code"] for g in glass_groups if g["effective_code"]})
+        _missing_gm = [
+            c for c in _needed_codes
+            if lookup_glass_master(c, _gm_by_name, _gm_alias) is None
+        ]
+        if _missing_gm:
+            # Danh mục vừa query có thể bị giới hạn/khoá quyền đọc — tra bù
+            # đúng các mã đang dùng để không báo oan "không có trong danh mục".
+            try:
+                _extra_by, _extra_alias = fetch_glass_masters(_missing_gm)
+                for key, spec in _extra_by.items():
+                    _gm_by_name.setdefault(key, spec)
+                for key, canonical in _extra_alias.items():
+                    _gm_alias.setdefault(key, canonical)
+            except Exception:
+                pass
+
+        _missing_item_codes = []
         for group in glass_groups:
             code = group["effective_code"]
-            group["effective_is_glass_master"] = bool(
-                code) and code in _glass_master_codes
-            group["effective_name"] = _names.get(code, "") if code else ""
+            if not code:
+                continue
+            if lookup_glass_master(code, _gm_by_name, _gm_alias) is None:
+                if code not in _item_name_map:
+                    _missing_item_codes.append(code)
+        if _missing_item_codes:
+            try:
+                for it in frappe.get_all(
+                        "Item",
+                        filters={"name": ("in", sorted(set(_missing_item_codes)))},
+                        fields=["name", "item_name"]):
+                    if it.get("item_name"):
+                        _item_name_map[it["name"]] = it["item_name"]
+            except Exception:
+                pass
+
+        for group in glass_groups:
+            code = group["effective_code"]
+            label = group["label"]
+            spec = (lookup_glass_master(code, _gm_by_name, _gm_alias)
+                    if code else None)
+            if not code:
+                if group["is_representative_glass"]:
+                    group["needs_selection"] = True
+                    group["status_message"] = unchosen_glass_message(label)
+            elif spec:
+                group["effective_is_glass_master"] = True
+                group["effective_name"] = spec.get("glass_name") or ""
+            else:
+                group["effective_name"] = _item_name_map.get(code, "") or ""
+                # Dòng đại diện bắt buộc phải trỏ AL Glass Master chuẩn; dòng
+                # thường được giữ đường cũ item_code (mã kính giữ chỗ) nếu
+                # không chọn Glass Master.
+                if (group["is_representative_glass"]
+                        or group["effective_source"] in (
+                            "saved", "override", "bom_default")):
+                    group["invalid_selection"] = True
+                    group["status_message"] = invalid_glass_selection_message(label)
+
+            if group["needs_selection"] or group["invalid_selection"]:
+                group["price"] = 0
+                group["price_list"] = ""
+                group["has_price"] = False
+                group["price_approx"] = False
+                group["price_note"] = group["status_message"]
+                continue
+
+            price_code = (glass_master_price_code(spec, code)
+                          if spec else code)
             price_info = _resolve_glass_price(
                 row_name or None, code, context=_glass_price_context,
-                context_attempted=bool(params) or bool(row_name))
+                context_attempted=bool(params) or bool(row_name),
+                glass_spec=spec, price_code=price_code)
             group["price"] = price_info["price"]
             group["price_list"] = price_info["price_list"]
             group["has_price"] = price_info["has_price"]
             group["price_approx"] = price_info["approx"]
+            group["price_note"] = price_info["note"]
 
     # ── 4. Q2 — color_groups: "Màu sắc theo vị trí", nhóm theo
     # material_category (Nhôm/Kính/Phụ kiện/Vật tư phụ...) để dialog vẽ
@@ -2272,6 +2491,27 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
         except frappe.DoesNotExistError:
             pass
 
+    # Vai trò hiển thị của biến (Rộng/Cao/Vị trí lắp/Độ dày/Màu) suy từ
+    # metadata AL Variable Library ở máy chủ — client chỉ đọc `ui_role`/
+    # `ui_unit` + bảng `variable_roles`, ⛔ tự đoán theo tên biến.
+    variable_roles = {}
+    variable_keys = {}
+    try:
+        from alumglass.api.pricing_center import (
+            VARIABLE_KEYS,
+            enrich_variables_with_roles,
+        )
+        variable_roles = enrich_variables_with_roles(variables)
+        variable_keys = dict(VARIABLE_KEYS)
+    except Exception as exc:
+        variable_roles = {}
+        variable_keys = {}
+        if hasattr(frappe, "log_error"):
+            frappe.log_error(
+                title="AlumGlass: không gắn được vai trò biến theo metadata",
+                message="AL BOM %s — %s" % (bom_code, exc),
+            )
+
     return {
         "bom_code": getattr(bom, "bom_code", bom_code),
         "bom_name": getattr(bom, "bom_name", ""),
@@ -2300,6 +2540,8 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
         "color_groups": color_groups,
         "variables": sorted(variables, key=lambda v: (
             v.get("is_system", False), v.get("sort_order", 0))),
+        "variable_roles": variable_roles,
+        "variable_keys": variable_keys,
     }
 
 

@@ -126,7 +126,7 @@ check("(2a) trạng thái lẫn (có mục mở, có mục đóng) ⇒ 'Mở r�
     eq(st.has_items, true);
     eq(st.all_expanded, false);
     eq(st.expand_on_click, true);
-    eq(st.label, "Mở rộng tất cả");
+    eq(st.label, "Mở rộng");
 });
 
 check("(2b) tất cả mở ⇒ 'Thu gọn tất cả', bấm sẽ thu gọn", () => {
@@ -134,14 +134,14 @@ check("(2b) tất cả mở ⇒ 'Thu gọn tất cả', bấm sẽ thu gọn", (
     const st = alumglass.collapse_toggle_state([true, true, true]);
     eq(st.all_expanded, true);
     eq(st.expand_on_click, false);
-    eq(st.label, "Thu gọn tất cả");
+    eq(st.label, "Thu gọn");
 });
 
 check("(2c) tất cả đóng ⇒ 'Mở rộng tất cả'", () => {
     const st = alumglass.collapse_toggle_state([false, false]);
     eq(st.all_expanded, false);
     eq(st.expand_on_click, true);
-    eq(st.label, "Mở rộng tất cả");
+    eq(st.label, "Mở rộng");
 });
 
 check("(2d) không có mục collapsible ⇒ ẩn/hết mục, không lỗi", () => {
@@ -165,7 +165,7 @@ check("(3a) bấm lần 1 (đang lẫn) ⇒ mở rộng tất cả, nhãn đổi
     eq(env.details.map((d) => d.open), [true, true]);
     st = alumglass.collapse_toggle_state(
         alumglass.collapsible_flags(env.dialog, env.root));
-    eq(st.label, "Thu gọn tất cả");
+    eq(st.label, "Thu gọn");
     eq(st.expand_on_click, false);
 });
 
@@ -182,24 +182,24 @@ check("(3b) bấm lần 2 (đang mở hết) ⇒ thu gọn tất cả, nhãn v�
     eq(env.details.map((d) => d.open), [false, false]);
     st = alumglass.collapse_toggle_state(
         alumglass.collapsible_flags(env.dialog, env.root));
-    eq(st.label, "Mở rộng tất cả");
+    eq(st.label, "Mở rộng");
 });
 
 check("(3c) người dùng mở lại 1 mục ⇒ nhãn cập nhật đúng khi đọc lại cờ", () => {
     const env = makeEnv();
     alumglass.apply_collapse_all(env.dialog, env.root, false);
     eq(alumglass.collapse_toggle_state(
-        alumglass.collapsible_flags(env.dialog, env.root)).label, "Mở rộng tất cả");
+        alumglass.collapsible_flags(env.dialog, env.root)).label, "Mở rộng");
     // Mở lẻ 1 details ⇒ vẫn chưa mở hết ⇒ nhãn vẫn "Mở rộng tất cả"
     env.details[0].open = true;
     eq(alumglass.collapse_toggle_state(
-        alumglass.collapsible_flags(env.dialog, env.root)).label, "Mở rộng tất cả");
+        alumglass.collapsible_flags(env.dialog, env.root)).label, "Mở rộng");
     // Mở hết ⇒ nhãn đổi
     env.details[1].open = true;
     env.secOpen.hidden = false;
     env.secClosed.hidden = false;
     eq(alumglass.collapse_toggle_state(
-        alumglass.collapsible_flags(env.dialog, env.root)).label, "Thu gọn tất cả");
+        alumglass.collapsible_flags(env.dialog, env.root)).label, "Thu gọn");
 });
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -212,7 +212,7 @@ check("(4a) ItemParamDialog và BOMDialog đều gọi nút chung", () => {
         "ItemParamDialog phải gắn nút collapsible");
     assert(quotation.indexOf("alumglass.attach_collapse_all_toggle(this.dialog)") >= 0,
         "BOMDialog phải gắn nút collapsible");
-    assert(core.indexOf("Mở rộng tất cả") >= 0 && core.indexOf("Thu gọn tất cả") >= 0,
+    assert(core.indexOf("Mở rộng") >= 0 && core.indexOf("Thu gọn") >= 0,
         "thiếu nhãn tiếng Việt");
     // Nút dùng chung không phụ thuộc chế độ standalone / có cảnh báo phụ kiện.
     assert(core.indexOf("al-toggle-collapse-all") >= 0);
@@ -227,6 +227,85 @@ check("(5) attach với dialog tối thiểu không ném lỗi", () => {
     const res = alumglass.attach_collapse_all_toggle(fake);
     assert(res === null || res === undefined, "không có DOM thật ⇒ trả rỗng");
     eq(alumglass.attach_collapse_all_toggle(null), null);
+});
+
+
+// ═════════════════════════════════════════════════════════════════════════
+// (6) Quy ước thu gọn ĐỒNG NHẤT với Pricing Center (Owner 2026-12-21)
+//     Cùng lớp CSS (.al-pc-panel/.al-pc-panel-head/.al-pc-collapse-btn/
+//     .is-collapsed), cùng icon/nhãn nút, cùng title/aria, bấm cả hàng.
+// ═════════════════════════════════════════════════════════════════════════
+const PC_CSS = path.join(
+    __dirname, "..", "..", "al_selling", "page", "pricing_center", "pricing_center.css");
+const PC_JS = path.join(
+    __dirname, "..", "..", "al_selling", "page", "pricing_center", "pricing_center.js");
+
+check("(6a) renderer kết quả dùng đúng markup thu gọn chung", () => {
+    const html = alumglass.render_bom_result_display({
+        summary: { line_count: 1 },
+        lines: [{ line_label: "Nhôm", total_qty: 1 }],
+        buckets: [],
+        cost_template: [],
+    }, { collapsible: true });
+    assert(html.indexOf('class="al-bom-collapse al-pc-panel"') >= 0, html.slice(0, 300));
+    assert(html.indexOf("al-pc-panel-head al-pc-collapsible-head al-collapse-head") >= 0);
+    assert(html.indexOf('tabindex="0"') >= 0, "hàng tiêu đề phải focus được (bàn phím)");
+    assert(html.indexOf('title="Bấm để thu gọn hoặc mở rộng khối"') >= 0);
+    assert(html.indexOf('aria-expanded="true"') >= 0);
+    assert(html.indexOf('class="al-pc-collapse-btn al-detail-toggle-btn"') >= 0);
+    assert(html.indexOf(">Thu gọn<") >= 0);
+    assert(html.indexOf('class="al-pc-panel-body"') >= 0);
+    assert(html.indexOf('class="al-collapse-css"') >= 0, "phải nhúng CSS thu gọn dùng chung");
+    assert(html.indexOf("details.al-bom-collapse") < 0 || html.indexOf("details") >= 0);
+    // So khớp quy ước Pricing Center: cùng title, cùng lớp nút, cùng token focus.
+    const pcjs = fs.readFileSync(PC_JS, "utf8");
+    const pccss = fs.readFileSync(PC_CSS, "utf8");
+    assert(pcjs.indexOf("Bấm để thu gọn hoặc mở rộng khối") >= 0,
+        "Pricing Center phải dùng cùng title hàng tiêu đề");
+    assert(pcjs.indexOf("al-pc-collapse-btn") >= 0);
+    assert(pccss.indexOf(".al-pc-collapse-btn") >= 0
+        && pccss.indexOf(".al-pc-panel-head") >= 0
+        && pccss.indexOf(".is-collapsed") >= 0,
+        "Pricing Center phải dùng cùng lớp CSS thu gọn");
+    assert(pcjs.indexOf("al-pc-collapse-icon") >= 0
+        && pcjs.indexOf("al-pc-collapse-label") >= 0
+        && pcjs.indexOf("al-pc-collapsible-head") >= 0,
+        "Pricing Center dùng cùng lớp icon/nhãn/header thu gọn");
+    assert(html.indexOf('class="al-pc-collapse-icon"') >= 0
+        && html.indexOf('class="al-pc-collapse-label"') >= 0
+        && html.indexOf('al-pc-collapsible-head') >= 0,
+        "dialog phải dùng cùng lớp icon/nhãn/header thu gọn");
+    assert(html.indexOf("▾") >= 0 && html.indexOf(">Thu gọn<") >= 0);
+});
+
+check("(6b) CSS thu gọn trong dialog khớp lớp + token focus của Pricing Center", () => {
+    const css = alumglass.collapse_style_block();
+    [".al-pc-collapse-btn", ".al-pc-collapse-icon",
+        ".al-pc-collapsible-head", ".al-pc-panel-head", ".al-collapse-head",
+        ".is-collapsed"].forEach((sel) => {
+        assert(css.indexOf(sel) >= 0, "thiếu lớp " + sel);
+    });
+    assert(css.indexOf("#12568f") >= 0 && css.indexOf("outline: 2px solid #12568f") >= 0,
+        "focus outline dùng cùng token màu Pricing Center");
+    assert(css.indexOf("display: inline-flex") >= 0 && css.indexOf("gap: 4px") >= 0
+        && css.indexOf("border-radius: 6px") >= 0 && css.indexOf("font-weight: 600") >= 0
+        && css.indexOf("white-space: nowrap") >= 0,
+        "nút thu gọn khớp đúng kiểu Pricing Center mới");
+    assert(css.indexOf("padding: 2px 8px") >= 0 && css.indexOf("font-size: 11px") >= 0,
+        "cùng cỡ chữ/đệm với Pricing Center");
+    assert(css.indexOf(".al-pc-collapse-btn-all") >= 0 && css.indexOf("font-size: 12px") >= 0);
+});
+
+check("(6c) thanh nút chung dùng .al-pc-collapse-btn + nhãn mở rộng/thu gọn", () => {
+    const core = fs.readFileSync(CORE_JS, "utf8");
+    assert(core.indexOf("al-pc-collapse-btn-all al-toggle-collapse-all") >= 0);
+    assert(core.indexOf('al-pc-collapse-btn al-section-toggle-btn') >= 0,
+        "nút trên Section Frappe phải cùng lớp nút chung");
+    assert(core.indexOf("al-pc-panel-head al-pc-collapsible-head al-collapse-head") >= 0);
+    assert(core.indexOf("is-collapsed") >= 0, "trạng thái gập dùng lớp .is-collapsed");
+    assert(core.indexOf('$wrap.on("click", ".al-toggle-collapse-all"') >= 0);
+    // Hành vi: bấm cả hàng tiêu đề (summary + .section-head.collapsible).
+    assert(core.indexOf('$wrap.on("click", ".section-head.collapsible, summary"') >= 0);
 });
 
 console.log("\n" + "=".repeat(60));

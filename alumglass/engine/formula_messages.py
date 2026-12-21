@@ -90,14 +90,29 @@ def humanize_errors(errors, label_lookup):
 
 
 def unchosen_glass_message(label):
-    """Câu cho dòng kính CHƯA CHỌN KÍNH (mã đang là mã giữ chỗ, không có giá).
+    """Câu cho vị trí kính CHƯA CHỌN KÍNH THỰC TẾ (mã đại diện chưa có giá).
 
     Khác "thiếu dòng giá": ở đây người dùng không cần sửa bảng giá — chỉ cần
-    chọn kính cho vị trí. Câu cũ ("kiểm tra bảng giá hoặc thêm dòng giá…")
-    đẩy người dùng đi sửa đúng chỗ không phải nguyên nhân.
+    chọn mã kính thực tế cho vị trí. Câu cũ ("kiểm tra bảng giá hoặc thêm
+    dòng giá…") đẩy người dùng đi sửa đúng chỗ không phải nguyên nhân.
     """
     return (
-        "Dòng kính “%s” chưa chọn kính cho vị trí này nên đang tạm tính 0. "
-        "Mở bảng tham số → phần kính theo vị trí, chọn kính rồi tính lại."
+        "Chưa chọn kính thực tế cho vị trí “%s” nên đang tạm tính 0. "
+        "Mở bảng tham số → phần kính theo vị trí, chọn kính thực tế rồi "
+        "bấm Tính lại."
+        % ((label or "").strip())
+    )
+
+
+def invalid_glass_selection_message(label):
+    """Câu khi mã kính đã chọn không có trong danh mục AL Glass Master chuẩn.
+
+    Không phơi mã người dùng gõ (có thể là mã cũ/gõ sai) — nêu vị trí và
+    lối xử lý: chọn lại mã kính thực tế trong danh mục rồi tính lại.
+    """
+    return (
+        "Mã kính đã chọn cho vị trí “%s” không có trong danh mục kính chuẩn "
+        "nên chưa tính được giá. Mở bảng tham số → phần kính theo vị trí, "
+        "chọn lại mã kính thực tế trong danh mục rồi bấm Tính lại."
         % ((label or "").strip())
     )

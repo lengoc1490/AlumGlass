@@ -817,7 +817,9 @@ class TestSeedIdempotent(unittest.TestCase):
         self.assertEqual(final_line["is_final_price"], 1)
 
         # AL Glass Master cũ được gán lại item_code; kính mới được tạo.
+        # Chỉ chứa mã kính chuẩn — ⛔ có mã đại diện KINH-xx (Owner 2026-12-21).
         glass = {row["glass_code"]: row for row in store["AL Glass Master"]}
+        self.assertEqual(set(glass), {"KINH-LOWE-24", "KINH-DON-8"})
         self.assertEqual(glass["KINH-LOWE-24"]["item_code"], "KINH-LOWE-24")
         self.assertEqual(glass["KINH-DON-8"]["item_code"], "KINH-DON-8")
         globals_ = {row["var_name"] for row in store["Formula Global Variable"]}

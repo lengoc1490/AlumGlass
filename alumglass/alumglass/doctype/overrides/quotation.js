@@ -29,7 +29,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-19b";
+alumglass.__build__ = "2026-12-21b";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 
@@ -60,9 +60,15 @@ alumglass.BOMDialog = class BOMDialog {
         // Kết quả đọc từ DB (mở cửa sổ ⛔ kèm tham số) ⇒ dòng đã mang số đó:
         // ⛔ ghi lại, ⛔ hiện câu "chưa ghi vào báo giá" (nói sai sự thật).
         this._result_from_db = false;
+        // Cờ "người dùng đã bấm tính toán/áp dụng" (yêu cầu Owner 2026-12-21).
+        // Bật khi bấm «Áp dụng vào dòng» — trước đó ẩn cảnh báo thiếu dữ liệu
+        // (thiếu biến, chưa chọn kính, mã kính sai, thiếu lựa chọn phụ kiện).
+        this._calc_attempted = false;
     }
 
     show() {
+        // Mở dialog mới ⇒ ngữ cảnh mới: tắt cờ cho tới khi bấm «Áp dụng».
+        this._calc_attempted = false;
         this.dialog = new frappe.ui.Dialog({
             title: __("Kết quả tính giá"),
             fields: [
@@ -153,6 +159,13 @@ alumglass.BOMDialog = class BOMDialog {
                     return;
                 }
                 if (r.al_calc_status === "Failed") {
+                    // Chưa bấm «Áp dụng vào dòng» mà lỗi chỉ vì thiếu dữ liệu
+                    // người dùng chưa nhập ⇒ giữ trạng thái trung tính, ⛔ dội
+                    // cảnh báo lúc mở dialog.
+                    if (!this._calc_attempted && this._saved_failure_is_missing_data(r)) {
+                        this._show_idle_pending();
+                        return;
+                    }
                     // Lỗi đã lưu chỉ vì thiếu lựa chọn phụ kiện ⇒ nhắc trung
                     // tính thay khung đỏ; vẫn giữ trạng thái Failed trên dòng.
                     if (this._saved_failure_is_missing_selection(r)) {
@@ -242,7 +255,14 @@ alumglass.BOMDialog = class BOMDialog {
     // Tách nhóm lỗi THIẾU LỰA CHỌN phụ kiện khỏi `errors` trước khi vẽ
     // banner/popup: chỉ hiện lời nhắc trung tính (xám nhạt), lỗi khác (cấu
     // hình bộ phụ kiện, vượt khổ kính, lỗi công thức…) giữ nguyên cảnh báo.
+    // Trước khi bấm «Áp dụng vào dòng» (`_calc_attempted` chưa bật): ẩn toàn
+    // bộ lỗi thiếu dữ liệu (thiếu biến, chưa chọn kính, mã kính sai, thiếu
+    // lựa chọn phụ kiện); lỗi cấu hình/hệ thống vẫn giữ nguyên.
     _split_calc_errors(errors) {
+        if (this._calc_attempted !== true) {
+            const stripped = alumglass.quotation.split_missing_data_errors(errors);
+            return { errors: stripped.errors, hint: "" };
+        }
         const split = alumglass.quotation
             .split_accessory_missing_selection_errors(errors);
         if (!split.removed) return { errors: errors, hint: "" };
@@ -256,6 +276,27 @@ alumglass.BOMDialog = class BOMDialog {
     _show_missing_accessory_hint(namesText) {
         this._set_html(
             alumglass.quotation.accessory_missing_hint_html(namesText || ""));
+    }
+
+    // Trạng thái trung tính khi chưa có kết quả / chưa bấm áp dụng.
+    _show_idle_pending() {
+        this._set_html(`<div style="padding:20px;text-align:center;color:#94a3b8;font-size:13px;">
+            ${__("Chưa có kết quả tính giá để hiển thị.")}
+        </div>`);
+    }
+
+    // Trạng thái Failed đã lưu trên dòng có phải chỉ vì THIẾU DỮ LIỆU người
+    // dùng chưa nhập không (chưa chọn kính, mã kính sai, thiếu biến, thiếu
+    // lựa chọn phụ kiện)? Lỗi cấu hình bộ phụ kiện trả false để vẫn báo ngay.
+    _saved_failure_is_missing_data(r) {
+        const error = String((r && r.al_calc_error) || "");
+        const result = this._parse_saved_result(r);
+        if (result && alumglass.quotation.result_has_accessory_config_error(result)) {
+            return false;
+        }
+        if (error && alumglass.quotation.is_missing_data_error_text(error)) return true;
+        if (!result || !result.errors) return false;
+        return alumglass.quotation.missing_data_errors(result.errors).length > 0;
     }
 
     _parse_saved_result(r) {
@@ -313,6 +354,13 @@ alumglass.BOMDialog = class BOMDialog {
     // render thẳng ra màn hình; trace chỉ nằm trong khối <details> ẩn.
     _render_error(error) {
         const info = alumglass.sanitize_calc_error(error);
+        // Chưa bấm «Áp dụng vào dòng» mà lỗi chỉ vì thiếu dữ liệu ⇒ trạng thái
+        // trung tính, ⛔ khung đỏ/cảnh báo khi mở dialog.
+        if (this._calc_attempted !== true
+                && alumglass.quotation.is_missing_data_error_text(info.message)) {
+            this._show_idle_pending();
+            return;
+        }
         // Câu lỗi chỉ vì thiếu lựa chọn phụ kiện ⇒ nhắc trung tính, ⛔ khung
         // đỏ (người dùng chưa chọn ở mục «Tham số phụ kiện», không phải hỏng).
         if (alumglass.quotation
@@ -462,11 +510,21 @@ alumglass.BOMDialog = class BOMDialog {
         // CHƯA có kết quả / thiếu đích ⇒ ⛔ làm gì (nút đã bị disable; đóng cửa
         // sổ im lặng ở đây từng khiến người dùng tưởng đã áp dụng xong).
         if (!result || !frm || !cdn) return;
+        // Người dùng đã chủ động bấm «Áp dụng vào dòng» ⇒ bật cờ cho phép
+        // hiện đầy đủ cảnh báo thiếu biến / chưa chọn kính / mã kính sai.
+        this._calc_attempted = true;
         // F3: kết quả còn lỗi lựa chọn phụ kiện ⇒ ⛔ áp dụng ghi giá thành công;
         // báo lý do và giữ cửa sổ mở để người dùng thấy lỗi.
         const blockMsg = alumglass.quotation._accessory_selection_block_message(result);
         if (blockMsg) {
             frappe.show_alert({ message: blockMsg, indicator: "orange" }, 7);
+            return;
+        }
+        // Còn lỗi THIẾU DỮ LIỆU khác (chưa chọn kính, mã kính sai, thiếu biến)
+        // ⇒ vẽ lại kết quả kèm banner cảnh báo đầy đủ và giữ cửa sổ mở.
+        if (result.errors
+                && alumglass.quotation.missing_data_errors(result.errors).length) {
+            this._render_raw(result);
             return;
         }
         const rows = (frm.doc && frm.doc.items) || [];

@@ -4,11 +4,19 @@ Nguồn duy nhất cho các nhóm dữ liệu (dùng chung giữa `sample_data_i
 khi nạp lại master data, `seed_demo_data` cho site mới và patch
 `v1_0.sync_sample_master_data_20261219` cho site đã có):
 
-  · 10 Item kính đại diện `KINH_01` … `KINH_10` (nhóm hàng `KINH`, tích
+  · 10 Item kính đại diện `KINH-01` … `KINH-10` (nhóm hàng `KINH`, tích
     `al_is_glass_representative`) — dùng cho ô «Kính đại diện» trên dòng BOM.
-    Kèm đủ dữ liệu để engine tính được thật: 1 `AL Glass Master` cùng mã
-    (độ dày + loại kính có trong `AL Glass Type`), gán `Item.al_glass_master`,
-    và 1 `Item Price` còn hiệu lực ở bảng giá `Standard Selling` (VND).
+    Theo Owner 2026-12-21, đây **chỉ là mã đại diện** theo vị trí, ⛔ không
+    phải mã kính thật: ⛔ tạo `AL Glass Master` cùng mã, ⛔ gán
+    `Item.al_glass_master`, ⛔ tạo `Item Price` mẫu cho `KINH-xx`. `AL Glass
+    Master` chỉ chứa mã kính chuẩn (`KINH-LOWE-24`, `KINH-DON-8`…); lúc tính
+    giá người dùng nhập mã kính thực tế rồi hệ thống tra `AL Glass Master`
+    theo mã thực tế đó.
+    Hàm `cleanup_glass_representative_artifacts` dọn các bản ghi mẫu cũ
+    (`AL Glass Master` + `Item Price` `KINH-xx`, gỡ `Item.al_glass_master`)
+    nếu site đã lỡ tạo từ bản trước. Hàm
+    `migrate_legacy_glass_representative_items` đổi mã Item mẫu cũ
+    `KINH_01`…`KINH_10` (bản trước dùng gạch dưới) sang `KINH-01`…`KINH-10`.
   · 18 Item sản phẩm hoàn chỉnh (nhóm hàng `SAN_PHAM`, không giữ tồn kho) —
     mã theo đúng danh sách Owner gửi 2026-12-19.
   · Trỏ `AL BOM.representative_item` của các BOM mẫu đang có về đúng mã sản
@@ -27,54 +35,34 @@ GLASS_REPRESENTATIVE_GROUP = "KINH"
 GLASS_REPRESENTATIVE_UOM = "m2"
 PRODUCT_ITEM_GROUP = "SAN_PHAM"
 PRODUCT_UOM = "Nos"
-GLASS_REPRESENTATIVE_DEFAULT = "KINH_01"
+GLASS_REPRESENTATIVE_DEFAULT = "KINH-01"
+#: Bảng giá mẫu từng dùng cho `Item Price` kính đại diện (bản 2026-12-19) —
+#: giữ để dọn đúng các bản ghi mẫu cũ, ⛔ tạo lại.
 GLASS_SAMPLE_PRICE_LIST = "Standard Selling"
-GLASS_SAMPLE_CURRENCY = "VND"
 
 #: (item_code, item_name) — Owner 2026-12-19: luôn đủ 2 chữ số.
+#: 2026-12-21 (Owner): mã dùng dấu gạch nối `KINH-01`…`KINH-10`.
 GLASS_REPRESENTATIVE_ITEMS = tuple(
+    ("KINH-%02d" % number, "Kính đại diện %02d" % number)
+    for number in range(1, 11)
+)
+
+#: Mã Item kính đại diện bản cũ (`KINH_01`…`KINH_10`, gạch dưới) — chỉ giữ
+#: để dọn/đổi tên dữ liệu mẫu cũ trên site đã chạy bản trước, ⛔ sinh mã mới.
+GLASS_REPRESENTATIVE_LEGACY_ITEMS = tuple(
     ("KINH_%02d" % number, "Kính đại diện %02d" % number)
     for number in range(1, 11)
 )
 
-#: Loại kính mẫu dùng cho 10 kính đại diện (mã có trong `AL Glass Type` của
-#: dữ liệu mẫu; nếu site còn thiếu thì tự tạo đúng tên chuẩn này).
+#: Loại kính mẫu chuẩn (mã có trong `AL Glass Type` của dữ liệu mẫu; nếu site
+#: còn thiếu thì tự tạo đúng tên chuẩn này).
+GLASS_TYPE_CODES = ("DON", "CUONG_LUC", "HOP", "LOWE", "LAM")
 GLASS_TYPE_LABELS = {
     "DON": "Kính dán",
     "CUONG_LUC": "Kính cường lực",
     "HOP": "Kính hộp",
     "LOWE": "Kính Low-E",
     "LAM": "Kính Lam",
-}
-
-#: 10 kính đại diện — bộ thông số kỹ thuật + giá mẫu để engine và Pricing
-#: Center có số thật ngay sau migrate (không rơi về spec 0 / cảnh báo thiếu
-#: giá). Giá theo m², đơn vị VND; KINH_01/KINH_02 giữ đúng mức DEV3 dùng ở
-#: ví dụ test (300.000 / 250.000) để dữ liệu mẫu và test khớp nhau.
-GLASS_REPRESENTATIVE_MASTERS = (
-    {"glass_code": "KINH_01", "glass_name": "Kính đại diện 01",
-     "total_thick_mm": 24.0, "glass_type": "LOWE", "price_list_rate": 300000.0},
-    {"glass_code": "KINH_02", "glass_name": "Kính đại diện 02",
-     "total_thick_mm": 8.0, "glass_type": "DON", "price_list_rate": 250000.0},
-    {"glass_code": "KINH_03", "glass_name": "Kính đại diện 03",
-     "total_thick_mm": 10.0, "glass_type": "CUONG_LUC", "price_list_rate": 350000.0},
-    {"glass_code": "KINH_04", "glass_name": "Kính đại diện 04",
-     "total_thick_mm": 12.0, "glass_type": "CUONG_LUC", "price_list_rate": 450000.0},
-    {"glass_code": "KINH_05", "glass_name": "Kính đại diện 05",
-     "total_thick_mm": 20.0, "glass_type": "HOP", "price_list_rate": 650000.0},
-    {"glass_code": "KINH_06", "glass_name": "Kính đại diện 06",
-     "total_thick_mm": 24.0, "glass_type": "HOP", "price_list_rate": 750000.0},
-    {"glass_code": "KINH_07", "glass_name": "Kính đại diện 07",
-     "total_thick_mm": 20.0, "glass_type": "LOWE", "price_list_rate": 550000.0},
-    {"glass_code": "KINH_08", "glass_name": "Kính đại diện 08",
-     "total_thick_mm": 10.0, "glass_type": "LAM", "price_list_rate": 400000.0},
-    {"glass_code": "KINH_09", "glass_name": "Kính đại diện 09",
-     "total_thick_mm": 10.0, "glass_type": "DON", "price_list_rate": 320000.0},
-    {"glass_code": "KINH_10", "glass_name": "Kính đại diện 10",
-     "total_thick_mm": 8.0, "glass_type": "CUONG_LUC", "price_list_rate": 280000.0},
-)
-GLASS_REPRESENTATIVE_MASTER_BY_CODE = {
-    spec["glass_code"]: spec for spec in GLASS_REPRESENTATIVE_MASTERS
 }
 
 #: (item_code, item_name) — giữ ĐÚNG chuỗi mã Owner ghi, kể cả dấu `+` và
@@ -230,10 +218,9 @@ def _ensure_items(entries, values_builder, stats, extra_builder=None):
 
 
 def ensure_glass_types():
-    """Đảm bảo các `AL Glass Type` mẫu của 10 kính đại diện đều có."""
+    """Đảm bảo các `AL Glass Type` mẫu đều có."""
     stats = {"created": [], "skipped": []}
-    for code in sorted({
-            spec["glass_type"] for spec in GLASS_REPRESENTATIVE_MASTERS}):
+    for code in sorted(GLASS_TYPE_CODES):
         if frappe.db.exists("AL Glass Type", code):
             stats["skipped"].append(code)
             continue
@@ -246,46 +233,182 @@ def ensure_glass_types():
     return stats
 
 
-def ensure_glass_representative_masters():
-    """Tạo/cập nhật `AL Glass Master` cho từng mã kính đại diện.
+def cleanup_glass_representative_artifacts():
+    """Dọn bản ghi mẫu cũ của kính đại diện (idempotent).
 
-    Gán `item_code` = `KINH_xx` để engine nạp đúng độ dày/loại kính khi dòng
-    BOM dùng kính đại diện; đồng thời Item `KINH_xx` trỏ ngược
-    `al_glass_master` về master cùng mã.
+    Bản 2026-12-19 tạo `AL Glass Master` và `Item Price` mẫu cho `KINH-01` …
+    `KINH-10` (và bản trước nữa dùng mã cũ `KINH_01` … `KINH_10`) và gán
+    `Item.al_glass_master`. Owner chốt 2026-12-21: `AL Glass Master` chỉ chứa
+    mã kính chuẩn, còn `KINH-xx` chỉ là Item kính đại diện nên:
+      · gỡ `Item.al_glass_master` của đúng 10 Item `KINH-xx` (kể cả mã cũ
+        `KINH_0x`) để trống;
+      · xoá đúng các `AL Glass Master` mang mã `KINH-xx` (kể cả mã cũ);
+      · xoá đúng `Item Price` mẫu (`Standard Selling`) của `KINH-xx`
+        (kể cả mã cũ).
+
+    ⛔ Không đụng `AL Glass Master`/`Item Price` mã khác (vd `KINH-LOWE-24`,
+    `KINH-DON-8`) hay bảng giá khác; bản ghi không tồn tại thì bỏ qua. Chạy
+    lại không còn gì để xoá → trả danh sách rỗng.
     """
-    stats = {"created": [], "updated": [], "skipped": []}
-    ensure_glass_types()
-    for spec in GLASS_REPRESENTATIVE_MASTERS:
-        code = spec["glass_code"]
-        payload = {
-            "glass_name": spec["glass_name"],
-            "total_thick_mm": float(spec["total_thick_mm"]),
-            "glass_type": spec["glass_type"],
-            "item_code": code,
-        }
-        if frappe.db.exists("AL Glass Master", code):
-            current = frappe.db.get_value(
-                "AL Glass Master", code, list(payload.keys()), as_dict=True) or {}
-            diff = {
-                fieldname: value for fieldname, value in payload.items()
-                if not _same(current.get(fieldname), value)
-            }
-            if diff:
-                frappe.db.set_value("AL Glass Master", code, diff,
-                                    update_modified=False)
-                stats["updated"].append(code)
-            else:
-                stats["skipped"].append(code)
+    codes = [code for code, _name in GLASS_REPRESENTATIVE_ITEMS]
+    codes += [code for code, _name in GLASS_REPRESENTATIVE_LEGACY_ITEMS]
+    stats = {"masters_deleted": [], "prices_deleted": [], "items_cleared": []}
+
+    # 1. Gỡ Link `Item.al_glass_master` trước khi xoá Glass Master để tránh
+    #    ràng buộc Link / link treo.
+    if codes and _item_has_field("al_glass_master"):
+        try:
+            item_rows = frappe.get_all(
+                "Item",
+                filters={"name": ["in", codes]},
+                fields=["name", "al_glass_master"],
+            ) or []
+        except Exception:
+            item_rows = []
+        for row in item_rows:
+            code = row.get("name")
+            if not code or not str(row.get("al_glass_master") or "").strip():
+                continue
+            frappe.db.set_value(
+                "Item", code, "al_glass_master", "", update_modified=False)
+            stats["items_cleared"].append(code)
+
+    # 2. Xoá đúng các `AL Glass Master` mã đại diện (10 mã mẫu).
+    try:
+        masters = frappe.get_all(
+            "AL Glass Master",
+            filters={"name": ["in", codes]},
+            fields=["name", "glass_code"],
+        ) or []
+    except Exception:
+        masters = []
+    for row in masters:
+        name = row.get("name")
+        if not name:
             continue
-        doc_values = {"doctype": "AL Glass Master", "glass_code": code}
-        doc_values.update(payload)
-        _insert(doc_values)
-        stats["created"].append(code)
+        try:
+            frappe.delete_doc(
+                "AL Glass Master", name, force=1, ignore_permissions=True)
+        except Exception:
+            continue
+        stats["masters_deleted"].append(name)
+
+    # 3. Xoá đúng `Item Price` mẫu (`Standard Selling`) của 10 mã đại diện.
+    try:
+        prices = frappe.get_all(
+            "Item Price",
+            filters={
+                "item_code": ["in", codes],
+                "price_list": GLASS_SAMPLE_PRICE_LIST,
+            },
+            fields=["name", "item_code"],
+        ) or []
+    except Exception:
+        prices = []
+    for row in prices:
+        name = row.get("name")
+        if not name:
+            continue
+        try:
+            frappe.delete_doc(
+                "Item Price", name, force=1, ignore_permissions=True)
+        except Exception:
+            continue
+        stats["prices_deleted"].append(name)
+    return stats
+
+
+def _is_legacy_glass_representative_sample(row, old_code, legacy_names):
+    """Item cũ có đúng dấu hiệu dữ liệu mẫu do module này tạo hay không.
+
+    Chỉ coi là dữ liệu mẫu khi đủ cả 4: đúng mã cũ `KINH_0x`, nhóm `KINH`,
+    `al_is_glass_representative = 1`, tên `Kính đại diện 0x`. Item người dùng
+    tự tạo/đổi tên giữ nguyên (trả `False`).
+    """
+    if not row or not old_code:
+        return False
+    return (
+        str(row.get("item_group") or "").strip() == GLASS_REPRESENTATIVE_GROUP
+        and int(row.get("al_is_glass_representative") or 0) == 1
+        and str(row.get("item_name") or "").strip() == legacy_names.get(old_code)
+    )
+
+
+def migrate_legacy_glass_representative_items():
+    """Đổi mã Item kính đại diện cũ `KINH_01`…`KINH_10` → `KINH-01`…`KINH-10`.
+
+    Idempotent; chỉ đụng Item đúng dấu hiệu dữ liệu mẫu (xem
+    `_is_legacy_glass_representative_sample`) — Item khác giữ nguyên và ghi
+    vào `legacy_skipped` để người phụ trách xem lại.
+
+    Đổi bằng `frappe.rename_doc` để giữ tham chiếu (vd `AL Bom Item.item_code`)
+    sang mã mới; nếu mã mới đã tồn tại thì gộp bản cũ vào bản mới
+    (`merge=True`). Không đổi được thì thử xoá Item mẫu cũ để
+    `ensure_glass_representative_items` tạo lại mã mới; không xoá được thì
+    giữ nguyên và ghi vào `legacy_skipped` (chạy lại sau).
+    """
+    stats = {"renamed": [], "merged": [], "deleted": [], "legacy_skipped": []}
+    legacy_names = dict(GLASS_REPRESENTATIVE_LEGACY_ITEMS)
+    new_by_old = {
+        old: new for (old, _n), (new, _nn) in zip(
+            GLASS_REPRESENTATIVE_LEGACY_ITEMS,
+            GLASS_REPRESENTATIVE_ITEMS)
+    }
+    legacy_codes = list(new_by_old.keys())
+    if not legacy_codes:
+        return stats
+    if not _item_has_field("al_is_glass_representative"):
+        # Chưa có cờ kính đại diện ⇒ chưa thể là Item mẫu do bản cũ tạo.
+        return stats
+    try:
+        rows = frappe.get_all(
+            "Item",
+            filters={"name": ["in", legacy_codes]},
+            fields=["name", "item_name", "item_group",
+                    "al_is_glass_representative"],
+        ) or []
+    except Exception:
+        return stats
+
+    rename_doc = getattr(frappe, "rename_doc", None)
+    for row in rows:
+        old_code = row.get("name")
+        new_code = new_by_old.get(old_code)
+        if not old_code or not new_code:
+            continue
+        if not _is_legacy_glass_representative_sample(
+                row, old_code, legacy_names):
+            stats["legacy_skipped"].append(old_code)
+            continue
+        target_exists = bool(frappe.db.exists("Item", new_code))
+        if callable(rename_doc):
+            try:
+                # Gộp bản cũ vào mã mới nếu mã mới đã có; Frappe tự cập nhật
+                # các Link/child table trỏ tới Item cũ.
+                rename_doc(
+                    "Item", old_code, new_code, force=1,
+                    merge=target_exists, ignore_permissions=True)
+                stats["merged" if target_exists else "renamed"].append(
+                    old_code)
+                continue
+            except Exception:
+                pass
+        try:
+            frappe.delete_doc(
+                "Item", old_code, force=1, ignore_permissions=True)
+        except Exception:
+            stats["legacy_skipped"].append(old_code)
+            continue
+        stats["deleted"].append(old_code)
     return stats
 
 
 def ensure_glass_representative_items():
-    """Tạo/cập nhật 10 Item kính đại diện `KINH_01` … `KINH_10`."""
+    """Tạo/cập nhật 10 Item kính đại diện `KINH-01` … `KINH-10`.
+
+    Chỉ là mã đại diện theo vị trí: `al_is_glass_representative = 1`,
+    `Item.al_glass_master` để trống (⛔ đính kèm Glass Master mặc định).
+    """
     stats = {"created": [], "updated": [], "skipped": []}
     _ensure_item_group(GLASS_REPRESENTATIVE_GROUP, 0)
     _ensure_uom(GLASS_REPRESENTATIVE_UOM)
@@ -300,64 +423,16 @@ def ensure_glass_representative_items():
             "is_stock_item": 1,
             "description": (
                 "Kính đại diện — mã nhóm kính dùng để chọn kính theo vị trí "
-                "khi lập báo giá (không phải mã kính chính xác)."),
+                "khi lập báo giá (không phải mã kính chính xác, không gắn "
+                "Glass Master)."),
         }
 
     _ensure_items(
         GLASS_REPRESENTATIVE_ITEMS, _values, stats,
         extra_builder=lambda code: {
             "al_is_glass_representative": 1,
-            "al_glass_master": code,
+            "al_glass_master": "",
         })
-    return stats
-
-
-def ensure_glass_representative_prices():
-    """Tạo/cập nhật `Item Price` mẫu cho 10 kính đại diện.
-
-    Dùng đúng bảng giá mẫu `Standard Selling` (VND) như các Item Price mẫu
-    khác; chạy lại chỉ cập nhật dòng lệch, ⛔ tạo trùng.
-    """
-    stats = {"created": [], "updated": [], "skipped": []}
-    for spec in GLASS_REPRESENTATIVE_MASTERS:
-        code = spec["glass_code"]
-        if not frappe.db.exists("Item", code):
-            stats["skipped"].append(code)
-            continue
-        values = {
-            "price_list_rate": float(spec["price_list_rate"]),
-            "currency": GLASS_SAMPLE_CURRENCY,
-            "buying": 0,
-            "selling": 1,
-        }
-        existing = frappe.get_all(
-            "Item Price",
-            filters={"item_code": code, "price_list": GLASS_SAMPLE_PRICE_LIST},
-            fields=["name", "price_list_rate", "currency", "buying", "selling"],
-            limit=1,
-        ) or []
-        if existing:
-            current = existing[0]
-            diff = {
-                fieldname: value for fieldname, value in values.items()
-                if not _same(current.get(fieldname), value)
-            }
-            if diff:
-                frappe.db.set_value(
-                    "Item Price", current.get("name"), diff,
-                    update_modified=False)
-                stats["updated"].append(code)
-            else:
-                stats["skipped"].append(code)
-            continue
-        doc_values = {
-            "doctype": "Item Price",
-            "item_code": code,
-            "price_list": GLASS_SAMPLE_PRICE_LIST,
-        }
-        doc_values.update(values)
-        _insert(doc_values)
-        stats["created"].append(code)
     return stats
 
 
@@ -386,19 +461,24 @@ def ensure_product_items():
 
 
 def ensure_all(commit=False):
-    """Nạp/cập nhật toàn bộ dữ liệu mẫu bổ sung (idempotent)."""
-    # Thứ tự: loại kính → Glass Master → Item (Link `al_glass_master`) →
-    # Item Price. Giữ đúng thứ tự để Link hợp lệ trên Frappe thật.
-    masters = ensure_glass_representative_masters()
+    """Nạp/cập nhật toàn bộ dữ liệu mẫu bổ sung (idempotent).
+
+    Thứ tự: dọn bản ghi mẫu cũ (gỡ link Item → xoá Glass Master/Item Price
+    `KINH-xx`, kể cả mã cũ `KINH_0x`) → đổi mã Item mẫu cũ `KINH_0x` sang
+    `KINH-0x` → loại kính → 10 Item kính đại diện (không Glass Master/Item
+    Price) → 18 Item sản phẩm.
+    """
+    cleanup = cleanup_glass_representative_artifacts()
+    legacy_migration = migrate_legacy_glass_representative_items()
+    ensure_glass_types()
     glass_items = ensure_glass_representative_items()
-    glass_prices = ensure_glass_representative_prices()
     stats = {
         "item_group_san_pham": _ensure_item_group(
             PRODUCT_ITEM_GROUP, 0,
             "Sản phẩm hoàn chỉnh — Item bán ra (mã sản phẩm) cho báo giá."),
-        "glass_representative_masters": masters,
+        "glass_representative_cleanup": cleanup,
+        "glass_legacy_migration": legacy_migration,
         "glass_representatives": glass_items,
-        "glass_representative_prices": glass_prices,
         "products": ensure_product_items(),
     }
     if commit:

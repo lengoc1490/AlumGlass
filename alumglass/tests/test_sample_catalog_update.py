@@ -1,24 +1,30 @@
-"""Test THUẦN cho dữ liệu mẫu bổ sung 2026-12-19.
+"""Test THUẦN cho dữ liệu mẫu bổ sung 2026-12-19 (cập nhật 2026-12-21).
 
 Không cần site/bench: `frappe` được thay bằng kho dữ liệu trong bộ nhớ.
 
 Phủ:
   1. Lược đồ: `AL Accessory Set.brand` (Hãng phụ kiện), `AL Bom Item.
      is_representative_glass` (Kính đại diện) chỉ hiện ở dòng kính qua cờ ẩn
-     `is_glass_category`, custom field `Item.al_is_glass_representative`.
+     `is_glass_category`, custom field `Item.al_is_glass_representative`,
+     `AL Bom Item.supplier_location` là Select `CT`/`NM` (Nơi cấp).
   2. Parser: mọi bộ phụ kiện mẫu có hãng đúng (Draho → DRAHO, Cmech → CMECH,
      Kinlong → KINLONG); 3 bộ báo giá Draho trong `mau_data.md` có DRAHO.
-  3. `sample_products`: đủ 10 kính đại diện `KINH_01`…`KINH_10` kèm 10
-     `AL Glass Master` (độ dày + loại kính) và 10 `Item Price` (VND,
-     `Standard Selling`) để engine có thông số/giá thật; 18 sản phẩm đúng
-     mã/tên Owner; `SAN_PHAM` là nhóm lá (is_group=0); nạp lần 2 không nhân
-     đôi.
+  3. `sample_products`: đủ 10 Item kính đại diện `KINH-01`…`KINH-10`
+     (`KINH`, `al_is_glass_representative = 1`) **không** kèm `AL Glass
+     Master`/`Item Price` cùng mã và `al_glass_master` để trống; dọn đúng
+     các bản ghi mẫu `KINH-xx` cũ (Glass Master + Item Price `Standard
+     Selling`, gồm mã cũ `KINH_01`…`KINH_10`) và giữ nguyên glass
+     master/Item Price chuẩn khác; đổi mã Item mẫu cũ `KINH_0x` (gạch dưới)
+     sang `KINH-0x` (gạch nối) qua rename/merge và bỏ qua Item không đúng
+     dấu hiệu mẫu; 18 sản phẩm đúng mã/tên Owner; `SAN_PHAM` là nhóm lá
+     (is_group=0); nạp lần 2 không nhân đôi.
   4. `sample_data_import.ensure_accessory_set_brands`: gán brand cho bộ phụ
      kiện mẫu còn trống, không ghi đè hãng người dùng đã đặt.
   5. `sample_products.sync_sample_bom_representative_items`: sửa
      `representative_item` các BOM mẫu + snapshot, không đụng BOM khác hay
      giá trị người dùng đã sửa; chạy lại idempotent.
-  6. Patch `v1_0.sync_sample_master_data_20261219` chạy trọn các bước trên.
+  6. Patch `v1_0.sync_sample_master_data_20261219` / `...20261221` chạy trọn
+     các bước trên (gồm chuẩn hoá Nơi cấp CT/NM).
 
 Chạy:
     python3 alumglass/tests/test_sample_catalog_update.py
@@ -37,6 +43,7 @@ if _APP_ROOT not in sys.path:
 
 _BOM_DIR = os.path.join(_APP_ROOT, "alumglass", "al_bom_engine", "doctype")
 _PATCH_NAME = "alumglass.patches.v1_0.sync_sample_master_data_20261219"
+_PATCH_20261221 = "alumglass.patches.v1_0.sync_sample_master_data_20261221"
 
 
 def _load_json(*parts):
@@ -184,6 +191,38 @@ def _build_frappe(store):
         raise frappe.ValidationError(message)
 
     frappe.throw = _throw
+
+    def _delete_doc(doctype, name=None, force=0, ignore_permissions=False,
+                    **kwargs):
+        rows = store.get(doctype) or []
+        store[doctype] = [row for row in rows if row.get("name") != name]
+        return True
+
+    frappe.delete_doc = _delete_doc
+
+    def _rename_doc(doctype, old, new, force=0, merge=False,
+                    ignore_permissions=False, **kwargs):
+        rows = store.setdefault(doctype, [])
+        old_row = next((r for r in rows if r.get("name") == old), None)
+        if not old_row:
+            raise Exception("không tìm thấy %s %s" % (doctype, old))
+        target_row = next((r for r in rows if r.get("name") == new), None)
+        if target_row:
+            if not merge:
+                raise Exception("mã %s đã tồn tại" % new)
+            rows.remove(old_row)
+        else:
+            old_row["name"] = new
+            if doctype == "Item":
+                old_row["item_code"] = new
+        if doctype == "Item":
+            # Mô phỏng Frappe cập nhật Link/child trỏ tới Item cũ.
+            for bom_item in store.get("AL Bom Item", []):
+                if bom_item.get("item_code") == old:
+                    bom_item["item_code"] = new
+        return new
+
+    frappe.rename_doc = _rename_doc
     frappe.whitelist = lambda *a, **k: (
         a[0] if a and callable(a[0]) else (lambda fn: fn))
     frappe.validate_and_sanitize_search_inputs = (
@@ -221,6 +260,7 @@ def _load_modules(store):
             "alumglass.setup.sample_products",
             "alumglass.setup.sample_data_import",
             _PATCH_NAME,
+            _PATCH_20261221,
             "alumglass.al_bom_engine.doctype.al_bom_item.al_bom_item",
             "alumglass.al_bom_engine.glass_group_resolver",
         ):
@@ -229,6 +269,12 @@ def _load_modules(store):
         "alumglass.setup.sample_products")
     sample_data_import = importlib.import_module(
         "alumglass.setup.sample_data_import")
+    # Nạp lại cả 2 module lá để thuộc tính trên package cha không giữ bản cũ
+    # (bản gắn `frappe` giả của test trước).
+    importlib.import_module(
+        "alumglass.al_bom_engine.glass_group_resolver")
+    importlib.import_module(
+        "alumglass.al_bom_engine.doctype.al_bom_item.al_bom_item")
     patch = importlib.import_module(_PATCH_NAME)
     return fake, sample_products, sample_data_import, patch, saved
 
@@ -338,6 +384,26 @@ class TestSchema(unittest.TestCase):
         self.assertEqual(field["insert_after"], "al_is_color_variable")
         self.assertTrue(field.get("description"))
 
+    def test_bom_item_supplier_location_select_ct_nm(self):
+        data = _load_json(_BOM_DIR, "al_bom_item", "al_bom_item.json")
+        fields = _fields_by_name(data)
+        field = fields["supplier_location"]
+        self.assertEqual(field["fieldtype"], "Select")
+        self.assertEqual(field["options"], "\nCT\nNM")
+        self.assertEqual(field["label"], "Nơi cấp vật tư")
+        self.assertFalse(field.get("reqd"))
+        desc = field.get("description") or ""
+        self.assertIn("CT", desc)
+        self.assertIn("Công trình", desc)
+        self.assertIn("NM", desc)
+        self.assertIn("Nhà máy", desc)
+
+    def test_bom_item_default_color_khong_con_loc_mau_dai_dien(self):
+        data = _load_json(_BOM_DIR, "al_bom_item", "al_bom_item.json")
+        fields = _fields_by_name(data)
+        desc = fields["default_color"].get("description") or ""
+        self.assertIn("không lọc màu đại diện", desc)
+
 
 # ═══════════════════════════════════════════════════════════════════
 # 2. Parser: hãng phụ kiện của bộ
@@ -395,21 +461,25 @@ class TestSampleProducts(unittest.TestCase):
         try:
             self.assertEqual(
                 sp.GLASS_REPRESENTATIVE_ITEMS,
+                tuple(("KINH-%02d" % n, "Kính đại diện %02d" % n)
+                      for n in range(1, 11)))
+            # Mã cũ gạch dưới chỉ còn dùng để đổi tên/dọn dữ liệu mẫu cũ.
+            self.assertEqual(
+                sp.GLASS_REPRESENTATIVE_LEGACY_ITEMS,
                 tuple(("KINH_%02d" % n, "Kính đại diện %02d" % n)
                       for n in range(1, 11)))
             self.assertEqual(sp.PRODUCT_ITEMS, tuple(OWNER_PRODUCTS))
             self.assertEqual(len(sp.PRODUCT_ITEMS), 18)
-            self.assertEqual(len(sp.GLASS_REPRESENTATIVE_MASTERS), 10)
-            self.assertEqual(
-                [spec["glass_code"]
-                 for spec in sp.GLASS_REPRESENTATIVE_MASTERS],
-                ["KINH_%02d" % n for n in range(1, 11)])
+            # Bản 2026-12-21: không còn danh sách Glass Master/giá mẫu cho
+            # kính đại diện KINH-xx.
+            self.assertFalse(hasattr(sp, "GLASS_REPRESENTATIVE_MASTERS"))
+            self.assertFalse(hasattr(sp, "ensure_glass_representative_masters"))
+            self.assertFalse(hasattr(sp, "ensure_glass_representative_prices"))
+            self.assertEqual(set(sp.GLASS_TYPE_CODES),
+                             {"DON", "CUONG_LUC", "HOP", "LOWE", "LAM"})
             glass_type_codes = {row["type_code"]
                                 for row in store["AL Glass Type"]}
-            for spec in sp.GLASS_REPRESENTATIVE_MASTERS:
-                self.assertGreater(spec["total_thick_mm"], 0)
-                self.assertIn(spec["glass_type"], glass_type_codes)
-                self.assertGreater(spec["price_list_rate"], 0)
+            self.assertTrue(set(sp.GLASS_TYPE_CODES) <= glass_type_codes)
             san_pham = next(
                 row for row in sdi.BASE_ITEM_GROUPS
                 if row[0] == "SAN_PHAM")
@@ -424,11 +494,15 @@ class TestSampleProducts(unittest.TestCase):
         try:
             first = sp.ensure_all()
             self.assertEqual(
-                len(first["glass_representative_masters"]["created"]), 10)
+                first["glass_representative_cleanup"],
+                {"masters_deleted": [], "prices_deleted": [],
+                 "items_cleared": []})
+            self.assertEqual(
+                first["glass_legacy_migration"],
+                {"renamed": [], "merged": [], "deleted": [],
+                 "legacy_skipped": []})
             self.assertEqual(
                 len(first["glass_representatives"]["created"]), 10)
-            self.assertEqual(
-                len(first["glass_representative_prices"]["created"]), 10)
             self.assertEqual(len(first["products"]["created"]), 18)
             # SAN_PHAM từ is_group=1 ⇒ sửa về 0.
             san_pham = next(row for row in store["Item Group"]
@@ -436,12 +510,9 @@ class TestSampleProducts(unittest.TestCase):
             self.assertEqual(san_pham["is_group"], 0)
             items = {row["item_code"]: row for row in store["Item"]}
             self.assertEqual(len(items), 28)
-            masters = {row["glass_code"]: row
-                       for row in store["AL Glass Master"]}
-            self.assertEqual(len(masters), 10)
-            prices = {row["item_code"]: row
-                      for row in store["Item Price"]}
-            self.assertEqual(len(prices), 10)
+            # ⛔ Không tạo AL Glass Master / Item Price cho kính đại diện.
+            self.assertEqual(store["AL Glass Master"], [])
+            self.assertEqual(store["Item Price"], [])
             for code, name in sp.GLASS_REPRESENTATIVE_ITEMS:
                 row = items[code]
                 self.assertEqual(row["item_name"], name)
@@ -449,19 +520,7 @@ class TestSampleProducts(unittest.TestCase):
                 self.assertEqual(row["stock_uom"], "m2")
                 self.assertEqual(row["is_stock_item"], 1)
                 self.assertEqual(row["al_is_glass_representative"], 1)
-                self.assertEqual(row["al_glass_master"], code)
-                master = masters[code]
-                self.assertEqual(master["glass_name"], name)
-                self.assertEqual(master["item_code"], code)
-                self.assertGreater(master["total_thick_mm"], 0)
-                self.assertTrue(master["glass_type"])
-                price = prices[code]
-                self.assertEqual(price["price_list"], "Standard Selling")
-                self.assertEqual(price["currency"], "VND")
-                self.assertGreater(price["price_list_rate"], 0)
-            # Giữ đúng mức giá ví dụ DEV3 dùng cho KINH_01 / KINH_02.
-            self.assertEqual(prices["KINH_01"]["price_list_rate"], 300000.0)
-            self.assertEqual(prices["KINH_02"]["price_list_rate"], 250000.0)
+                self.assertEqual(row.get("al_glass_master") or "", "")
             for code, name in sp.PRODUCT_ITEMS:
                 row = items[code]
                 self.assertEqual(row["item_name"], name)
@@ -472,27 +531,23 @@ class TestSampleProducts(unittest.TestCase):
 
             second = sp.ensure_all()
             self.assertEqual(
-                second["glass_representative_masters"]["created"], [])
+                second["glass_representative_cleanup"],
+                {"masters_deleted": [], "prices_deleted": [],
+                 "items_cleared": []})
             self.assertEqual(second["glass_representatives"]["created"], [])
-            self.assertEqual(
-                second["glass_representative_prices"]["created"], [])
-            self.assertEqual(second["products"]["created"], [])
-            self.assertEqual(
-                len(second["glass_representative_masters"]["skipped"]), 10)
             self.assertEqual(len(second["glass_representatives"]["skipped"]),
                              10)
-            self.assertEqual(
-                len(second["glass_representative_prices"]["skipped"]), 10)
+            self.assertEqual(second["products"]["created"], [])
             self.assertEqual(len(second["products"]["skipped"]), 18)
             self.assertEqual(len(store["Item"]), 28)
-            self.assertEqual(len(store["AL Glass Master"]), 10)
-            self.assertEqual(len(store["Item Price"]), 10)
+            self.assertEqual(store["AL Glass Master"], [])
+            self.assertEqual(store["Item Price"], [])
             self.assertEqual(store.get("_commits", 0), 0)
             self.assertIs(fake.db.store, store)
         finally:
             _restore(saved)
 
-    def test_ensure_all_cap_nhat_item_lech(self):
+    def test_ensure_all_cap_nhat_item_lech_va_don_mau_cu(self):
         store = _base_store()
         store["Item"].append({
             "name": "CDMQ-2C", "item_code": "CDMQ-2C",
@@ -501,15 +556,41 @@ class TestSampleProducts(unittest.TestCase):
             "is_stock_item": 0, "description": "Sản phẩm hoàn chỉnh (mã sản "
             "phẩm) dùng cho báo giá — không giữ tồn kho.",
         })
-        # Dữ liệu kính cũ lệch: Glass Master thiếu thông số, Item Price = 0.
+        # Item mẫu bản cũ còn gắn Glass Master cùng mã (mã cũ gạch dưới).
+        store["Item"].append({
+            "name": "KINH_01", "item_code": "KINH_01",
+            "item_name": "Kính đại diện 01", "item_group": "KINH",
+            "stock_uom": "m2", "weight_per_unit": 0, "is_stock_item": 1,
+            "description": "Kính đại diện",
+            "al_is_glass_representative": 1,
+            "al_glass_master": "KINH_01",
+        })
+        # Bản ghi mẫu cũ cần dọn: Glass Master + Item Price KINH_01.
         store["AL Glass Master"].append({
             "name": "KINH_01", "glass_code": "KINH_01",
-            "glass_name": "Tên cũ", "total_thick_mm": 0,
-            "glass_type": "DON", "item_code": "",
+            "glass_name": "Tên cũ", "total_thick_mm": 24.0,
+            "glass_type": "LOWE", "item_code": "KINH_01",
         })
         store["Item Price"].append({
             "name": "IP-OLD", "item_code": "KINH_01",
-            "price_list": "Standard Selling", "price_list_rate": 0,
+            "price_list": "Standard Selling", "price_list_rate": 300000.0,
+            "currency": "VND", "buying": 0, "selling": 1,
+        })
+        # Bảng giá khác của KINH_01 + glass master/Item Price chuẩn KHÁC ⇒
+        # ⛔ bị đụng.
+        store["Item Price"].append({
+            "name": "IP-BUY", "item_code": "KINH_01",
+            "price_list": "Standard Buying", "price_list_rate": 200000.0,
+            "currency": "VND", "buying": 1, "selling": 0,
+        })
+        store["AL Glass Master"].append({
+            "name": "KINH-LOWE-24", "glass_code": "KINH-LOWE-24",
+            "glass_name": "Kính Low-E 24mm", "total_thick_mm": 24.0,
+            "glass_type": "LOWE", "item_code": "KINH-LOWE-24",
+        })
+        store["Item Price"].append({
+            "name": "IP-LOWE", "item_code": "KINH-LOWE-24",
+            "price_list": "Standard Selling", "price_list_rate": 1150000.0,
             "currency": "VND", "buying": 0, "selling": 1,
         })
         _fake, sp, _sdi, _patch, saved = _load_modules(store)
@@ -520,21 +601,45 @@ class TestSampleProducts(unittest.TestCase):
                        if r["item_code"] == "CDMQ-2C")
             self.assertEqual(row["item_name"], "Cửa đi mở quay 2 cánh")
             self.assertEqual(len(store["Item"]), 28)
-            self.assertIn("KINH_01",
-                          stats["glass_representative_masters"]["updated"])
-            master = next(r for r in store["AL Glass Master"]
-                          if r["glass_code"] == "KINH_01")
-            self.assertEqual(master["total_thick_mm"], 24.0)
-            self.assertEqual(master["glass_type"], "LOWE")
-            self.assertEqual(master["item_code"], "KINH_01")
-            self.assertIn(
-                "KINH_01",
-                stats["glass_representative_prices"]["updated"])
-            prices = [r for r in store["Item Price"]
-                      if r["item_code"] == "KINH_01"]
-            self.assertEqual(len(prices), 1)
-            self.assertEqual(prices[0]["price_list_rate"], 300000.0)
-            self.assertEqual(len(store["Item Price"]), 10)
+
+            cleanup = stats["glass_representative_cleanup"]
+            self.assertEqual(cleanup["masters_deleted"], ["KINH_01"])
+            self.assertEqual(cleanup["prices_deleted"], ["IP-OLD"])
+            self.assertEqual(cleanup["items_cleared"], ["KINH_01"])
+            self.assertEqual(
+                {r["glass_code"] for r in store["AL Glass Master"]},
+                {"KINH-LOWE-24"})
+            prices = {r["name"]: r for r in store["Item Price"]}
+            self.assertEqual(set(prices), {"IP-BUY", "IP-LOWE"})
+            self.assertEqual(prices["IP-BUY"]["price_list_rate"], 200000.0)
+            self.assertEqual(prices["IP-LOWE"]["price_list_rate"], 1150000.0)
+
+            # Item mẫu cũ `KINH_01` được đổi tên sang `KINH-01`, giữ nguyên
+            # một bản và không còn mã gạch dưới.
+            migration = stats["glass_legacy_migration"]
+            self.assertEqual(migration["renamed"], ["KINH_01"])
+            self.assertEqual(migration["merged"], [])
+            items = {r["item_code"]: r for r in store["Item"]}
+            self.assertNotIn("KINH_01", items)
+            self.assertEqual(items["KINH-01"]["al_is_glass_representative"], 1)
+            self.assertEqual(items["KINH-01"].get("al_glass_master") or "", "")
+
+            # Chạy lại không còn gì để dọn/xoá.
+            second = sp.ensure_all()
+            self.assertEqual(
+                second["glass_representative_cleanup"],
+                {"masters_deleted": [], "prices_deleted": [],
+                 "items_cleared": []})
+            self.assertEqual(
+                second["glass_legacy_migration"],
+                {"renamed": [], "merged": [], "deleted": [],
+                 "legacy_skipped": []})
+            self.assertEqual(
+                {r["glass_code"] for r in store["AL Glass Master"]},
+                {"KINH-LOWE-24"})
+            self.assertEqual(
+                {r["name"] for r in store["Item Price"]},
+                {"IP-BUY", "IP-LOWE"})
         finally:
             _restore(saved)
 
@@ -651,7 +756,40 @@ class TestSampleBomSync(unittest.TestCase):
         ]
         store["AL Bom Item"] = [
             {"name": "BI-1", "slug": "kinh_tren", "category": "KINH",
-             "is_glass_category": 0},
+             "is_glass_category": 0, "supplier_location": "Công trình"},
+            {"name": "BI-2", "slug": "kinh_tren", "category": "KINH",
+             "is_glass_category": 0, "supplier_location": "nm"},
+            {"name": "BI-3", "slug": "kinh_tren", "category": "KINH",
+             "is_glass_category": 0, "supplier_location": ""},
+            {"name": "BI-4", "slug": "kinh_tren", "category": "KINH",
+             "is_glass_category": 0, "supplier_location": "Kho A"},
+        ]
+        # Item kính đại diện cũ (mã gạch dưới) còn trên site.
+        store["Item"].append({
+            "name": "KINH_01", "item_code": "KINH_01",
+            "item_name": "Kính đại diện 01", "item_group": "KINH",
+            "stock_uom": "m2", "weight_per_unit": 0, "is_stock_item": 1,
+            "description": "Kính đại diện",
+            "al_is_glass_representative": 1,
+            "al_glass_master": "",
+        })
+        # Bản ghi mẫu cũ từ 2026-12-19 còn trên site (mã ĐẠI DIỆN mới cũng
+        # cần được dọn nếu đã lỡ tạo Glass Master/Item Price).
+        store["AL Glass Master"] = [
+            {"name": "KINH-01", "glass_code": "KINH-01",
+             "glass_name": "Kính đại diện 01", "total_thick_mm": 24.0,
+             "glass_type": "LOWE", "item_code": "KINH-01"},
+            {"name": "KINH-LOWE-24", "glass_code": "KINH-LOWE-24",
+             "glass_name": "Kính Low-E 24mm", "total_thick_mm": 24.0,
+             "glass_type": "LOWE", "item_code": "KINH-LOWE-24"},
+        ]
+        store["Item Price"] = [
+            {"name": "IP-OLD", "item_code": "KINH-01",
+             "price_list": "Standard Selling", "price_list_rate": 300000.0,
+             "currency": "VND", "buying": 0, "selling": 1},
+            {"name": "IP-LOWE", "item_code": "KINH-LOWE-24",
+             "price_list": "Standard Selling", "price_list_rate": 1150000.0,
+             "currency": "VND", "buying": 0, "selling": 1},
         ]
         _fake, _sp, _sdi, patch, saved = _load_modules(store)
         try:
@@ -660,20 +798,26 @@ class TestSampleBomSync(unittest.TestCase):
                 next(r for r in store["Item Group"]
                      if r["name"] == "SAN_PHAM")["is_group"], 0)
             items = {row["item_code"]: row for row in store["Item"]}
-            self.assertEqual(items["KINH_01"]["al_is_glass_representative"], 1)
-            self.assertEqual(items["KINH_01"]["al_glass_master"], "KINH_01")
+            self.assertNotIn("KINH_01", items)
+            self.assertEqual(items["KINH-01"]["al_is_glass_representative"], 1)
+            self.assertEqual(items["KINH-01"].get("al_glass_master") or "", "")
             self.assertEqual(items["CDMQ-2C + FIX"]["item_group"], "SAN_PHAM")
             masters = {row["glass_code"]: row
                        for row in store["AL Glass Master"]}
-            self.assertEqual(len(masters), 10)
-            self.assertEqual(masters["KINH_01"]["glass_type"], "LOWE")
-            self.assertEqual(masters["KINH_01"]["item_code"], "KINH_01")
-            prices = {row["item_code"]: row
-                      for row in store["Item Price"]}
-            self.assertEqual(len(prices), 10)
-            self.assertEqual(prices["KINH_01"]["price_list_rate"], 300000.0)
+            self.assertEqual(set(masters), {"KINH-LOWE-24"})
+            self.assertEqual(masters["KINH-LOWE-24"]["item_code"],
+                             "KINH-LOWE-24")
+            prices = {row["name"]: row for row in store["Item Price"]}
+            self.assertEqual(set(prices), {"IP-LOWE"})
             self.assertEqual(
                 store["AL Bom Item"][0]["is_glass_category"], 1)
+            locations = {row["name"]: row["supplier_location"]
+                         for row in store["AL Bom Item"]}
+            self.assertEqual(locations["BI-1"], "CT")
+            self.assertEqual(locations["BI-2"], "NM")
+            self.assertEqual(locations["BI-3"], "")
+            self.assertEqual(locations["BI-4"], "Kho A",
+                             "giá trị lạ giữ nguyên, không đoán bừa")
             boms = {row["bom_code"]: row for row in store["AL BOM"]}
             self.assertEqual(boms["BOM-CDMQ-2C"]["representative_item"],
                              "CDMQ-2C + FIX")
@@ -682,6 +826,91 @@ class TestSampleBomSync(unittest.TestCase):
                      if r["set_code"] == "ACC-CDMQ-2C-DRAHO")["brand"],
                 "DRAHO")
             self.assertGreaterEqual(store.get("_commits", 0), 1)
+        finally:
+            _restore(saved)
+
+    def test_patch_20261221_don_mau_cu_va_chuan_hoa_noi_cap(self):
+        store = _base_store()
+        store["Item"] = [
+            {"name": "KINH-01", "item_code": "KINH-01",
+             "item_name": "Kính đại diện 01", "item_group": "KINH",
+             "stock_uom": "m2", "weight_per_unit": 0, "is_stock_item": 1,
+             "al_is_glass_representative": 1,
+             "al_glass_master": "KINH-01"},
+            # Item mẫu cũ dùng mã gạch dưới ⇒ đổi tên sang KINH-02, giữ tham
+            # chiếu từ AL Bom Item.
+            {"name": "KINH_02", "item_code": "KINH_02",
+             "item_name": "Kính đại diện 02", "item_group": "KINH",
+             "stock_uom": "m2", "weight_per_unit": 0, "is_stock_item": 1,
+             "al_is_glass_representative": 1,
+             "al_glass_master": ""},
+            # Item người dùng thật đặt tên khác, không đúng dấu hiệu mẫu ⇒
+            # giữ nguyên, không đổi tên/xoá.
+            {"name": "KINH_03", "item_code": "KINH_03",
+             "item_name": "Kính thật của khách", "item_group": "KINH",
+             "stock_uom": "m2", "weight_per_unit": 0, "is_stock_item": 1,
+             "al_is_glass_representative": 1,
+             "al_glass_master": ""},
+        ]
+        store["AL Glass Master"] = [
+            {"name": "KINH-01", "glass_code": "KINH-01",
+             "glass_name": "Kính đại diện 01", "total_thick_mm": 24.0,
+             "glass_type": "LOWE", "item_code": "KINH-01"},
+            {"name": "KINH-LOWE-24", "glass_code": "KINH-LOWE-24",
+             "glass_name": "Kính Low-E 24mm", "total_thick_mm": 24.0,
+             "glass_type": "LOWE", "item_code": "KINH-LOWE-24"},
+        ]
+        store["Item Price"] = [
+            {"name": "IP-OLD", "item_code": "KINH-01",
+             "price_list": "Standard Selling", "price_list_rate": 300000.0},
+            {"name": "IP-LOWE", "item_code": "KINH-LOWE-24",
+             "price_list": "Standard Selling", "price_list_rate": 1150000.0},
+        ]
+        store["AL Bom Item"] = [
+            {"name": "BI-1", "supplier_location": "Nhà máy",
+             "item_code": "KINH_02"},
+            {"name": "BI-2", "supplier_location": " CT "},
+            {"name": "BI-3", "supplier_location": ""},
+            {"name": "BI-4", "supplier_location": "Kho A"},
+        ]
+        _fake, sp, _sdi, _patch, saved = _load_modules(store)
+        try:
+            patch21 = importlib.import_module(_PATCH_20261221)
+            patch21.execute()
+            self.assertEqual(
+                {r["glass_code"] for r in store["AL Glass Master"]},
+                {"KINH-LOWE-24"})
+            self.assertEqual(
+                {r["name"] for r in store["Item Price"]}, {"IP-LOWE"})
+            items = {r["item_code"]: r for r in store["Item"]}
+            self.assertNotIn("KINH_02", items)
+            self.assertNotIn("KINH_01", items)
+            self.assertEqual(items["KINH-01"].get("al_glass_master") or "", "")
+            for code, _name in sp.GLASS_REPRESENTATIVE_ITEMS:
+                self.assertIn(code, items)
+            # Item cũ không đúng dấu hiệu mẫu vẫn còn nguyên.
+            self.assertEqual(items["KINH_03"]["item_name"],
+                             "Kính thật của khách")
+            # Tham chiếu AL Bom Item trỏ sang mã mới.
+            self.assertEqual(store["AL Bom Item"][0]["item_code"], "KINH-02")
+            locs = {r["name"]: r["supplier_location"]
+                    for r in store["AL Bom Item"]}
+            self.assertEqual(locs, {"BI-1": "NM", "BI-2": "CT",
+                                    "BI-3": "", "BI-4": "Kho A"})
+            first_count = len(store["Item"])
+            # Chạy lại idempotent, không xoá/ghi thêm.
+            patch21.execute()
+            self.assertEqual(
+                {r["glass_code"] for r in store["AL Glass Master"]},
+                {"KINH-LOWE-24"})
+            self.assertEqual(
+                {r["name"] for r in store["Item Price"]}, {"IP-LOWE"})
+            self.assertEqual(len(store["Item"]), first_count)
+            self.assertEqual(store["AL Bom Item"][0]["item_code"], "KINH-02")
+            locs = {r["name"]: r["supplier_location"]
+                    for r in store["AL Bom Item"]}
+            self.assertEqual(locs, {"BI-1": "NM", "BI-2": "CT",
+                                    "BI-3": "", "BI-4": "Kho A"})
         finally:
             _restore(saved)
 

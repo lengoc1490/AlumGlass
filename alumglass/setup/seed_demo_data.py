@@ -343,7 +343,8 @@ def _items():
         if not _ex("Item",c): _ins(frappe.get_doc({"doctype":"Item","item_code":c,"item_name":n,"item_group":ig,"brand":b or None,"stock_uom":u,"weight_per_unit":0,"is_stock_item":1}))
 
 def _sample_products():
-    """10 kính đại diện KINH_01..10 + 18 Item sản phẩm mẫu (idempotent)."""
+    """10 kính đại diện KINH-01..10 (chỉ Item, không Glass Master/Item Price)
+    + 18 Item sản phẩm mẫu; dọn bản ghi mẫu cũ nếu còn (idempotent)."""
     ensure_sample_products()
 
 

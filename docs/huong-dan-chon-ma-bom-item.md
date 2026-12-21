@@ -47,13 +47,24 @@ dữ liệu từ dòng, khối hướng dẫn quy tắc, Công thức rộng, C�
 nút Chọn công thức, Phương pháp tính số lượng, Biến phụ, Mã hàng đại diện tra giá, Mã kính mặc
 định, Màu đại diện mặc định, Nơi cấp vật tư, Vị trí lắp đặt, Góc cắt, Ghi chú.
 
-**Kính đại diện** (từ 2026-12-19): ô này **chỉ hiện trên dòng thuộc nhóm vật tư kính** (nhóm có
-tích **Là nhóm kính?** trong AL Material Category); dòng nhôm/phụ kiện không hiện và nếu cố tích
-qua dữ liệu/API thì khi lưu hệ thống chặn kèm câu nói rõ dòng cần bỏ tích. Dòng kính mới mặc định
-tích ô này và điền `KINH_01`; khi tích, ô **Mã hàng** chỉ cho chọn các Item kính đại diện
-(`KINH_01`…`KINH_10`, Item có tích `Kính đại diện`). Bỏ tích để nhập mã kính chính xác như trước.
-Mỗi mã `KINH_xx` trong dữ liệu mẫu đã có sẵn `AL Glass Master` (độ dày/loại kính) và `Item Price`
-ở bảng giá `Standard Selling` để tính giá được ngay.
+**Kính đại diện** (từ 2026-12-19; cập nhật 2026-12-21): ô này **chỉ hiện trên dòng thuộc nhóm
+vật tư kính** (nhóm có tích **Là nhóm kính?** trong AL Material Category); dòng nhôm/phụ kiện không
+hiện và nếu cố tích qua dữ liệu/API thì khi lưu hệ thống chặn kèm câu nói rõ dòng cần bỏ tích.
+Dòng kính mới mặc định tích ô này và điền `KINH-01`; khi tích, ô **Mã hàng** chỉ cho chọn các Item
+kính đại diện (`KINH-01`…`KINH-10`, Item có tích `Kính đại diện`). Bỏ tích để nhập mã kính chính
+xác như trước. Site đã chạy bản trước dùng mã cũ `KINH_01`…`KINH_10` (gạch dưới) được patch đổi
+tên sang `KINH-01`…`KINH-10` (gạch nối) và giữ tham chiếu dòng BOM đã có.
+
+Các mã `KINH-xx` **chỉ là mã đại diện** theo vị trí: ⛔ có `AL Glass Master` cùng mã, ⛔ gắn
+`Item.al_glass_master`, ⛔ có `Item Price` mẫu. `AL Glass Master` chỉ chứa mã kính chuẩn/thực tế
+(`KINH-LOWE-24`, `KINH-DON-8`…). Lúc lập báo giá, người dùng nhập mã kính thực tế theo từng vị
+trí; hệ thống tra `AL Glass Master` theo chính mã thực tế đó để lấy độ dày/loại kính và tra các mã
+vật tư liên quan (keo, nẹp…).
+
+**Nơi cấp vật tư** (từ 2026-12-21): chọn `CT` (**Công trình**) hoặc `NM` (**Nhà máy**); để trống
+nếu không dùng. **Màu đại diện mặc định** (`default_color`): danh sách hiện **mọi** màu trong
+`AL Color Standard` (không còn lọc theo cờ **Màu đại diện**); muốn dùng mã màu chưa có thì tạo bản
+ghi `AL Color Standard` rồi chọn.
 
 Lưu ý: **Phương pháp tính số lượng** và **Biến phụ** vẫn được giữ vì bước tính số lượng của hệ
 thống đọc chúng.

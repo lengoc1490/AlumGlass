@@ -11,8 +11,10 @@ VỊ TRÍ: file MỚI cạnh `api/__init__.py` — không sửa file dùng chung
 agent khác giữ. Mọi hàm đều kiểm quyền và trả lỗi tiếng Việt có lối xử lý.
 """
 
+import csv
 import html as html_lib
 import json
+import os
 import re
 import unicodedata
 from io import BytesIO
@@ -109,24 +111,476 @@ def _safe_image_field(value):
     return ""
 
 
-_PARAM_ENUM_LABELS = {
-    "IMPORT": _("Nhập khẩu"),
-    "DOMESTIC": _("Trong nước"),
-    "POWDER_COATED": _("Sơn tĩnh điện"),
-    "ANODIZED": _("Anodized"),
-    "WOOD_GRAIN": _("Vân gỗ"),
-}
-_PARAM_TECH_KEYS = {
+#: DocType có các ô Select chứa mã nghiệp vụ hiển thị trên trang Pricing
+#: Center. Chỉ dùng để đọc metadata; nhãn lấy từ bảng dịch của app.
+_SELECT_METADATA_DOCTYPES = (
+    "AL Bom Item", "Quotation", "AL Variable Library", "AL Accessory Item",
+    "AL BOM", "AL Cost Bucket", "AL Material Category", "AL Cost Template Item",
+)
+#: Khoá do engine sinh ra (map theo vị trí / tham số nội bộ) — không phải
+#: tham số người dùng, không đưa vào mô tả in khách.
+_INTERNAL_PARAM_KEYS = frozenset({
     "glass_master", "glass_master_map", "color_master_map", "aluminum_color",
     "accessory_set", "extra_vars", "brand", "profile_system", "cost_template",
+    "_accessory_set", "_accessory_brand", "_brand", "_profile_system",
+    "_cost_template", "_bom_name", "_bom_set",
+})
+#: Khoá kỹ thuật trong `al_bom_vars` mà engine và giao diện cùng đọc/ghi
+#: (override cấu hình, map kính/màu theo vị trí). Máy chủ là nguồn duy nhất
+#: khai các khoá này; ⛔ client tự viết chuỗi tên biến cứng.
+VARIABLE_KEYS = {
+    "brand": "_brand",
+    "profile_system": "_profile_system",
+    "accessory_set": "_accessory_set",
+    "accessory_brand": "_accessory_brand",
+    "cost_template": "_cost_template",
+    "glass_override": "glass_master",
+    "glass_map": "glass_master_map",
+    "color_map": "color_master_map",
+    "extra_vars": "extra_vars",
+    "bom_name": "_bom_name",
+    "bom_set": "_bom_set",
 }
+#: Kiểu biến dùng được làm kích thước/kích thước lắp đặt.
+_NUMERIC_VAR_TYPES = frozenset({"Float", "Int", "Currency", "Percent"})
+_TRANSLATION_CACHE = None
 
 
-def _sanitize_params_text(text):
-    """Mô tả thông số gửi khách: bỏ biến kỹ thuật, đổi mã Select sang nhãn Việt."""
+def _safe_get_all(doctype, **kwargs):
+    try:
+        return frappe.get_all(doctype, **kwargs) or []
+    except Exception:
+        return []
+
+
+def _meta_fields(doctype):
+    """Danh sách (fieldname, fieldtype, options) chịu được stub/thiếu meta."""
+    try:
+        meta = frappe.get_meta(doctype)
+    except Exception:
+        return []
+    fields = meta.get("fields", []) if isinstance(meta, dict) else (getattr(meta, "fields", None) or [])
+    out = []
+    for df in fields:
+        if isinstance(df, dict):
+            out.append((df.get("fieldname"), df.get("fieldtype"), df.get("options")))
+        else:
+            out.append((
+                getattr(df, "fieldname", None),
+                getattr(df, "fieldtype", None),
+                getattr(df, "options", None),
+            ))
+    return out
+
+
+def _translation_catalog():
+    """Đọc bảng dịch vi.csv của app (dữ liệu cấu hình, ⛔ bảng cứng trong mã)."""
+    global _TRANSLATION_CACHE
+    if _TRANSLATION_CACHE is not None:
+        return _TRANSLATION_CACHE
+    out = {}
+    try:
+        app_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        path = os.path.join(app_root, "translations", "vi.csv")
+        with open(path, encoding="utf-8-sig", newline="") as fh:
+            for row in csv.reader(fh):
+                if len(row) < 2:
+                    continue
+                source = str(row[0] or "").strip()
+                target = str(row[1] or "").strip()
+                if source and target:
+                    out[source] = target
+    except Exception:
+        out = {}
+    _TRANSLATION_CACHE = out
+    return out
+
+
+def _looks_like_code(text):
+    value = str(text or "").strip()
+    if not value:
+        return False
+    if re.search(r"[^\x00-\x7f]", value) or " " in value:
+        return False
+    if not re.search(r"[A-Za-z]", value):
+        return False
+    return bool(
+        value == value.upper() or "_" in value or "-" in value or re.search(r"\d", value)
+    )
+
+
+def _collect_select_option_codes():
+    """Gom mã lựa chọn từ metadata Select + dữ liệu Thư viện biến."""
+    codes = []
+    seen = set()
+
+    def add(value):
+        text = str(value or "").strip()
+        if text and text not in seen:
+            seen.add(text)
+            codes.append(text)
+
+    for doctype in _SELECT_METADATA_DOCTYPES:
+        for _fieldname, fieldtype, options in _meta_fields(doctype):
+            if fieldtype != "Select" or not options:
+                continue
+            for line in str(options).splitlines():
+                add(line)
+
+    for doctype in ("AL Variable Library", "AL Variable Set Item"):
+        for row in _safe_get_all(
+            doctype, fields=["select_options"], limit_page_length=5000
+        ):
+            if not isinstance(row, dict):
+                continue
+            for line in str(row.get("select_options") or "").splitlines():
+                add(line)
+    return codes
+
+
+def enum_label_catalog():
+    """Map mã lựa chọn → nhãn tiếng Việt, dựng động từ metadata + vi.csv."""
+    trans = _translation_catalog()
+    out = {}
+
+    def put(code, label):
+        key = str(code or "").strip().upper()
+        value = str(label or "").strip()
+        if key and value and key not in out:
+            out[key] = value
+
+    for code in _collect_select_option_codes():
+        label = trans.get(code) or trans.get(code.upper())
+        if not label:
+            try:
+                translated = _(code)
+            except Exception:
+                translated = ""
+            if translated and translated != code:
+                label = translated
+        if label:
+            put(code, label)
+        elif not _looks_like_code(code):
+            put(code, code)
+    # Bảng dịch cũng là nguồn mã→nhãn (vd CT/NM của Nơi cấp).
+    for code, label in trans.items():
+        if _looks_like_code(code):
+            put(code, label)
+    return out
+
+
+def _meta_field_description(doctype, fieldname):
+    """Mô tả (description) của 1 trường trên DocType — chịu được stub/thiếu."""
+    try:
+        meta = frappe.get_meta(doctype)
+        fields = meta.get("fields", []) if isinstance(meta, dict) else (
+            getattr(meta, "fields", None) or [])
+        for df in fields:
+            name = (df.get("fieldname") if isinstance(df, dict)
+                    else getattr(df, "fieldname", ""))
+            if name != fieldname:
+                continue
+            return str((df.get("description") if isinstance(df, dict)
+                        else getattr(df, "description", "")) or "").strip()
+    except Exception:
+        return ""
+    return ""
+
+
+def supplier_location_options():
+    """Lựa chọn «Nơi cấp» đọc động từ Select options của AL Bom Item (ưu tiên)
+    rồi AL Accessory Item. Giá trị viết tắt CT/NM hiển thị ĐÚNG CT/NM (nhãn =
+    chính giá trị); mô tả người đọc (CT = Công trình, NM = Nhà máy) lấy từ
+    field description metadata nếu có — ⛔ bảng map cứng trong JS.
+    """
+    values = []
+    descriptions = {}
+    for doctype in ("AL Bom Item", "AL Accessory Item"):
+        desc = _meta_field_description(doctype, "supplier_location")
+        for fieldname, fieldtype, options in _meta_fields(doctype):
+            if fieldname != "supplier_location" or fieldtype != "Select" or not options:
+                continue
+            for line in str(options).splitlines():
+                val = line.strip()
+                if not val:
+                    continue
+                if val not in values:
+                    values.append(val)
+                if desc and val not in descriptions:
+                    descriptions[val] = desc
+    out = []
+    for val in values:
+        # Nhãn hiển thị đúng viết tắt trong Select (CT/NM); giá trị lạ giữ nguyên.
+        out.append({
+            "value": val,
+            "label": val,
+            "description": descriptions.get(val, ""),
+        })
+    return out
+
+
+def _config_link_doctypes():
+    """DocType đích của các ô Link cấu hình trên BOM/dòng BOM/bộ phụ kiện."""
+    out = set()
+    for doctype in ("AL BOM", "AL Bom Item", "AL Accessory Set"):
+        for _fieldname, fieldtype, options in _meta_fields(doctype):
+            if fieldtype == "Link" and options:
+                value = str(options).strip()
+                if value:
+                    out.add(value)
+    return out
+
+
+def _unit_from_variable_label(label):
+    """Lấy đơn vị trong ngoặc ở cuối nhãn biến, vd «Chiều rộng (mm)» → «mm»."""
+    text = str(label or "").strip()
+    match = re.search(r"\(([^)]{1,16})\)\s*$", text)
+    if not match:
+        return ""
+    unit = match.group(1).strip()
+    if re.fullmatch(r"[A-Za-z0-9²³/.\-]+", unit):
+        return unit
+    return ""
+
+
+def variable_ui_role(
+    var_name="", var_label="", var_type="", link_doctype="",
+    is_system=0, is_input=None,
+):
+    """Vai trò hiển thị của 1 biến, suy từ metadata AL Variable Library.
+
+    Nguồn dữ liệu: `var_name`, `var_label`, `var_type`, `link_doctype`,
+    `group_label`/`usage`/`is_system` của DocType `AL Variable Library`
+    (truyền qua `AL Variable Set Item`). Máy chủ quyết định một lần ở đây,
+    client chỉ đọc `ui_role`/`ui_unit` — ⛔ đoán lại theo tên trên JS.
+    Thiếu metadata hoặc không khớp vai trò nào ⇒ trả chuỗi rỗng (trung tính).
+    """
+    name = str(var_name or "").strip()
+    label = str(var_label or "").strip()
+    link = str(link_doctype or "").strip()
+    if link == "AL Color Standard":
+        return "color"
+    folded_name = _fold_text(name.replace("_", " "))
+    folded_label = _fold_text(label)
+    folded = (folded_name + " " + folded_label).strip()
+    if not folded:
+        return ""
+    # Chiều cao/vị trí lắp đặt: nhận trước để ⛔ bị nhầm thành Cao chung.
+    if ("cao" in folded and "lap" in folded) or (
+        "height" in folded and "install" in folded
+    ):
+        return "install_height"
+    if "vi tri lap" in folded or (
+        "install" in folded and ("condition" in folded or "position" in folded)
+    ):
+        return "install_condition"
+    vtype = str(var_type or "").strip()
+    if vtype and vtype not in _NUMERIC_VAR_TYPES:
+        return ""
+    # Độ dày (nhôm/kính) — biến số, nhãn/trường có «độ dày».
+    if "do day" in folded or "thickness" in folded:
+        return "thickness"
+    # Kích thước phụ (ô kính trên/dưới, vách kính, side lite, transom) ⛔
+    # nhận làm Rộng/Cao chính.
+    secondary = any(
+        key in folded for key in (
+            "transom", "side lite", "sidellite", "o kinh", "vach kinh",
+        )
+    )
+    if not secondary:
+        if (
+            re.search(r"(^|\s)w(\s|$)", folded_name)
+            or "chieu rong" in folded
+            or (re.search(r"(^|\s)rong(\s|$)", folded) and "cao" not in folded)
+            or re.search(r"(^|\s)width(\s|$)", folded_name)
+        ):
+            return "width"
+        if (
+            re.search(r"(^|\s)h(\s|$)", folded_name)
+            or "chieu cao" in folded
+            or (re.search(r"(^|\s)cao(\s|$)", folded) and "rong" not in folded)
+            or re.search(r"(^|\s)height(\s|$)", folded_name)
+        ):
+            return "height"
+    return ""
+
+
+def variable_role_meta(
+    var_name="", var_label="", var_type="", link_doctype="",
+    is_system=0, is_input=None,
+):
+    """Các trường vai trò hiển thị trả kèm mỗi biến cho client đọc."""
+    label = str(var_label or "").strip() or str(var_name or "").strip()
+    return {
+        "ui_role": variable_ui_role(
+            var_name=var_name, var_label=var_label, var_type=var_type,
+            link_doctype=link_doctype, is_system=is_system, is_input=is_input,
+        ),
+        "ui_label": label,
+        "ui_unit": _unit_from_variable_label(var_label),
+    }
+
+
+def enrich_variables_with_roles(variables):
+    """Gắn `ui_role`/`ui_label`/`ui_unit` cho danh sách biến; trả bảng vai trò.
+
+    Bảng vai trò (dùng client thay cho đoán theo tên biến):
+      `width`, `height`, `install_condition`, `install_height`, `thickness`,
+      `color` (mỗi vai trò là `{var_name, label, unit}`; không có thì chuỗi
+      rỗng), kèm `color_vars` (mọi biến màu) và `size_vars` (Rộng + Cao).
+    """
+    roles = {
+        "width": None,
+        "height": None,
+        "install_condition": None,
+        "install_height": None,
+        "thickness": None,
+        "color": None,
+        "color_vars": [],
+        "size_vars": [],
+    }
+    for var in variables or []:
+        if not isinstance(var, dict):
+            continue
+        name = str(var.get("var_name") or "").strip()
+        label = str(var.get("var_label") or "").strip()
+        info = variable_role_meta(
+            var_name=name,
+            var_label=label,
+            var_type=var.get("var_type") or "",
+            link_doctype=var.get("link_doctype") or "",
+        )
+        var.update(info)
+        role = info.get("ui_role") or ""
+        if not role or not name:
+            continue
+        entry = {
+            "var_name": name,
+            "label": label or name,
+            "unit": info.get("ui_unit") or "",
+        }
+        if role == "color":
+            if name not in roles["color_vars"]:
+                roles["color_vars"].append(name)
+            if roles.get("color") is None:
+                roles["color"] = entry
+        elif role in roles and roles.get(role) is None:
+            roles[role] = entry
+        if role in ("width", "height") and name not in roles["size_vars"]:
+            roles["size_vars"].append(name)
+    # UI không có `None` trong JSON; trả chuỗi rỗng cho vai trò không có.
+    for key in ("width", "height", "install_condition", "install_height",
+                "thickness", "color"):
+        if roles.get(key) is None:
+            roles[key] = {"var_name": "", "label": "", "unit": ""}
+    return roles
+
+
+def variable_ui_flags(
+    var_name, link_doctype="", is_system=0, is_input=None,
+    group_label="", config_links=None, var_label="", var_type="",
+):
+    """Cờ hiển thị của biến do máy chủ quyết định từ metadata — JS chỉ đọc."""
+    name = str(var_name or "").strip()
+    link = str(link_doctype or "").strip()
+    config_links = _config_link_doctypes() if config_links is None else config_links
+    try:
+        system = bool(int(is_system or 0))
+    except Exception:
+        system = bool(is_system)
+    if is_input in (None, ""):
+        input_flag = None
+    else:
+        try:
+            input_flag = bool(int(is_input))
+        except Exception:
+            input_flag = bool(is_input)
+    color_link = link == "AL Color Standard"
+    internal_link = bool(link) and link in config_links
+    technical = system or input_flag is False or name.startswith("_") or name.endswith("_map")
+    hidden = technical or internal_link or color_link
+    group = str(group_label or "").lower()
+    if system:
+        zone = "system"
+    elif color_link or ("màu" in group):
+        zone = "color"
+    elif ("phụ kiện" in group) or ("accessor" in group):
+        zone = "accessory"
+    elif "kích thước" in group:
+        zone = "size"
+    else:
+        zone = ""
+    role_info = variable_role_meta(
+        var_name=name, var_label=var_label, var_type=var_type,
+        link_doctype=link, is_system=is_system, is_input=is_input,
+    )
+    return {
+        "is_system": 1 if system else 0,
+        "is_input": 1 if input_flag else 0,
+        "is_technical": 1 if technical else 0,
+        "is_hidden": 1 if hidden else 0,
+        "is_internal_link": 1 if internal_link else 0,
+        "is_color_link": 1 if color_link else 0,
+        "zone": zone,
+        **role_info,
+    }
+
+
+def technical_param_keys():
+    """Khoá tham số kỹ thuật/ẩn để lọc khỏi mô tả in khách."""
+    keys = set(_INTERNAL_PARAM_KEYS)
+    config_links = _config_link_doctypes()
+    rows = _safe_get_all(
+        "AL Variable Library",
+        fields=["name", "var_name", "link_doctype", "is_system", "is_input", "group_label"],
+        limit_page_length=5000,
+    )
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or row.get("var_name") or "").strip()
+        if not name:
+            continue
+        flags = variable_ui_flags(
+            name,
+            link_doctype=row.get("link_doctype") or "",
+            is_system=row.get("is_system") or 0,
+            is_input=row.get("is_input"),
+            group_label=row.get("group_label") or "",
+            config_links=config_links,
+        )
+        if flags.get("is_technical") or flags.get("is_hidden") or flags.get("is_internal_link"):
+            keys.add(name)
+    return sorted(keys)
+
+
+def _is_technical_param_key(key, variables=None, hidden_keys=None):
+    clean = str(key or "").strip()
+    if not clean:
+        return False
+    lname = clean.lower()
+    if lname in set(str(k or "").lower() for k in (hidden_keys or [])):
+        return True
+    for var in variables or []:
+        if not isinstance(var, dict):
+            continue
+        if str(var.get("var_name") or "").strip().lower() != lname:
+            continue
+        return bool(
+            var.get("is_system") or var.get("is_technical")
+            or var.get("is_hidden") or var.get("is_internal_link")
+        )
+    return False
+
+
+def _sanitize_params_text(text, variables=None):
+    """Mô tả thông số gửi khách: bỏ biến kỹ thuật, đổi mã Select sang nhãn động."""
     raw = str(text or "").strip()
     if not raw:
         return ""
+    labels = enum_label_catalog()
+    hidden = technical_param_keys()
+    var_list = variables if isinstance(variables, list) else []
     parts = []
     for part in re.split(r"\s*[·\n]\s*", raw):
         piece = part.strip()
@@ -135,15 +589,28 @@ def _sanitize_params_text(text):
         if ":" in piece:
             key, value = piece.split(":", 1)
             clean_key = key.strip().lower().replace(" ", "_")
-            if clean_key.startswith("_") or clean_key in _PARAM_TECH_KEYS or clean_key.endswith("_map"):
+            if _is_technical_param_key(clean_key, var_list, hidden):
                 continue
             val = value.strip()
-            for code, label in _PARAM_ENUM_LABELS.items():
-                val = re.sub(r"(?<![A-Za-z0-9_])" + re.escape(code) + r"(?![A-Za-z0-9_])", label, val)
-            piece = key.strip() + ": " + val
+            for code, label in labels.items():
+                val = re.sub(
+                    r"(?<![A-Za-z0-9_])" + re.escape(code) + r"(?![A-Za-z0-9_])",
+                    label, val, flags=re.IGNORECASE,
+                )
+            if _looks_like_code(val):
+                val = _("Giá trị chưa đặt tên")
+            shown_key = key.strip()
+            if _looks_like_code(shown_key):
+                shown_key = _("Thông số chưa đặt tên")
+            piece = shown_key + ": " + val
         else:
-            for code, label in _PARAM_ENUM_LABELS.items():
-                piece = re.sub(r"(?<![A-Za-z0-9_])" + re.escape(code) + r"(?![A-Za-z0-9_])", label, piece)
+            for code, label in labels.items():
+                piece = re.sub(
+                    r"(?<![A-Za-z0-9_])" + re.escape(code) + r"(?![A-Za-z0-9_])",
+                    label, piece, flags=re.IGNORECASE,
+                )
+            if _looks_like_code(piece):
+                piece = _("Giá trị chưa đặt tên")
         parts.append(piece)
     return " · ".join(parts)
 
@@ -451,8 +918,68 @@ def _default_validity_days():
         return 30, "ERPNext"
 
 
+def _summary_role_from_text(text, is_final=False, is_pre_vat=False):
+    """Vai trò phân tích chi phí suy từ nhãn/mô tả metadata (không theo mã)."""
+    if is_final:
+        return "sell"
+    if is_pre_vat:
+        return "sell_pre_vat"
+    folded = _fold_text(text)
+    if not folded:
+        return ""
+    if "loi nhuan" in folded or "profit" in folded:
+        return "profit"
+    if "gia thanh" in folded or "tong chi phi" in folded or "total cost" in folded:
+        return "cost"
+    if any(k in folded for k in ("vat lieu", "material", "nhom", "alumin", "kinh", "phu kien", "vat tu")):
+        return "material"
+    if any(k in folded for k in ("nhan cong", "tien cong", "labor")):
+        return "labor"
+    if any(k in folded for k in ("overhead", "chi phi chung", "chi phi khac")):
+        return "overhead"
+    if "gia ban" in folded:
+        if any(k in folded for k in ("co vat", "da vat", "sau vat", "sell final")):
+            return "sell"
+        return "sell_pre_vat"
+    if any(k in folded for k in ("thue", "vat", "tax")):
+        return "vat"
+    if "machine" in folded or re.search(r"(^|\s)may(\s|$)", folded):
+        return "machine"
+    if re.search(r"(^|\s)sell(\s|$)", folded):
+        return "sell_pre_vat"
+    return ""
+
+
+def _material_bucket_flags():
+    """Cờ nhôm/kính của từng bucket lấy từ AL Material Category (metadata)."""
+    out = {}
+    rows = _safe_get_all(
+        "AL Material Category",
+        fields=["name", "category_name", "default_cost_bucket",
+                "requires_glass_master", "has_weight"],
+        limit_page_length=1000,
+    )
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        bucket = str(row.get("default_cost_bucket") or "").strip()
+        if not bucket:
+            continue
+        info = out.setdefault(bucket, {"is_aluminum": False, "is_glass": False})
+        if row.get("requires_glass_master"):
+            info["is_glass"] = True
+        elif row.get("has_weight"):
+            info["is_aluminum"] = True
+        name = _fold_text("%s %s" % (row.get("category_name") or "", row.get("name") or ""))
+        if "kinh" in name or "glass" in name:
+            info["is_glass"] = True
+        if "nhom" in name or "alumin" in name:
+            info["is_aluminum"] = True
+    return out
+
+
 def _bucket_meta():
-    """Metadata đầy đủ của AL Cost Bucket để phân tích nhóm chi phí động."""
+    """Metadata đầy đủ + vai trò/cờ của AL Cost Bucket cho phân tích động."""
     meta = frappe.get_meta("AL Cost Bucket")
     wanted = [
         "bucket_code", "bucket_name", "bucket_role", "parent_bucket",
@@ -468,22 +995,92 @@ def _bucket_meta():
         ) or []
     except Exception:
         return []
-    out = []
+    raw = []
+    doc_to_code = {}
     for row in rows:
+        if not isinstance(row, dict):
+            continue
         code = str(row.get("bucket_code") or row.get("name") or "").strip()
         if not code:
             continue
-        out.append({
+        docname = str(row.get("name") or code).strip()
+        doc_to_code[docname] = code
+        doc_to_code[code] = code
+        raw.append({
             "code": code,
-            "name": row.get("name") or code,
-            "label": row.get("bucket_name") or row.get("name") or code,
+            "name": docname,
+            "label": row.get("bucket_name") or docname or code,
             "role": row.get("bucket_role") or "",
             "parent_bucket": row.get("parent_bucket") or "",
             "report_group": row.get("report_group") or "",
             "source_type": row.get("source_type") or "",
             "sort_order": cint(row.get("sort_order") or 0) if meta.has_field("sort_order") else 0,
         })
+    mat_flags = _material_bucket_flags()
+    by_code = {item["code"]: item for item in raw}
+    # Vai trò gốc theo nhãn/tên/nhóm báo cáo; sau đó kế thừa từ bucket cha.
+    for item in raw:
+        text = " ".join([
+            item.get("label") or "", item.get("name") or "",
+            item.get("report_group") or "",
+        ])
+        item["summary_role"] = _summary_role_from_text(text)
+        if not item["summary_role"] and item.get("source_type") == "aggregate_from_items":
+            item["summary_role"] = "material"
+    for _pass in range(len(raw)):
+        changed = False
+        for item in raw:
+            if item.get("summary_role"):
+                continue
+            parent = doc_to_code.get(str(item.get("parent_bucket") or "").strip(), "")
+            parent_role = (by_code.get(parent) or {}).get("summary_role") or ""
+            if parent_role:
+                item["summary_role"] = parent_role
+                changed = True
+        if not changed:
+            break
+    out = []
+    for item in raw:
+        code = item["code"]
+        flag_src = mat_flags.get(code) or mat_flags.get(item.get("name") or "") or {}
+        text = _fold_text(" ".join([
+            item.get("label") or "", item.get("name") or "",
+            item.get("report_group") or "",
+        ]))
+        is_aluminum = bool(
+            flag_src.get("is_aluminum") or "nhom" in text or "alumin" in text or "profile" in text
+        )
+        is_glass = bool(flag_src.get("is_glass") or "kinh" in text or "glass" in text)
+        role = item.get("summary_role") or ""
+        item.update({
+            "summary_role": role,
+            "is_material": role == "material",
+            "is_labor": role == "labor",
+            "is_machine": role == "machine",
+            "is_overhead": role == "overhead",
+            "is_cost": role == "cost",
+            "is_profit": role == "profit",
+            "is_vat": role == "vat",
+            "is_sell": role in ("sell", "sell_pre_vat"),
+            "is_sell_pre_vat": role == "sell_pre_vat",
+            "is_aluminum": is_aluminum,
+            "is_glass": is_glass,
+        })
+        out.append(item)
     return out
+
+
+def _bucket_meta_by_code():
+    return {str(b.get("code") or ""): b for b in _bucket_meta() if b.get("code")}
+
+
+def _summary_role_for_cost_line(label, bucket_code, is_final=False, is_pre_vat=False, bucket_meta=None):
+    meta_map = bucket_meta if isinstance(bucket_meta, dict) else _bucket_meta_by_code()
+    bucket = meta_map.get(str(bucket_code or "").strip(), {})
+    role = _summary_role_from_text(label or "", bool(is_final), bool(is_pre_vat))
+    if role:
+        return role
+    return str(bucket.get("summary_role") or "")
 
 
 def _version_names_map(version_docnames):
@@ -509,24 +1106,51 @@ def _version_names_map(version_docnames):
 
 
 def _cost_line_labels():
-    """Nhãn khoản mục chi phí động: nhãn thật từ mẫu tính giá trước, bộ chuẩn fallback."""
+    """Nhãn khoản mục chi phí động: chỉ từ AL Cost Template Item (⛔ bảng cứng)."""
     out = {}
-    try:
-        rows = frappe.get_all(
-            "AL Cost Template Item",
-            fields=["line_code", "line_label"],
-            limit_page_length=5000,
-        ) or []
-    except Exception:
-        rows = []
+    rows = _safe_get_all(
+        "AL Cost Template Item",
+        fields=["line_code", "line_label"],
+        limit_page_length=5000,
+    )
     for row in rows:
+        if not isinstance(row, dict):
+            continue
         code = str(row.get("line_code") or "").strip()
         label = str(row.get("line_label") or "").strip()
         if code and label and not out.get(code):
             out[code] = label
-    for code, label in _KNOWN_COST_LABELS.items():
-        if not out.get(code):
-            out[code] = label
+    return out
+
+
+def _cost_summary_roles():
+    """Map line_code → vai trò phân tích, dựng từ mẫu tính giá + bucket metadata."""
+    bucket_meta = _bucket_meta_by_code()
+    doc_to_code = {}
+    for info in bucket_meta.values():
+        doc_to_code[str(info.get("name") or "")] = info.get("code") or ""
+        doc_to_code[str(info.get("code") or "")] = info.get("code") or ""
+    out = {}
+    rows = _safe_get_all(
+        "AL Cost Template Item",
+        fields=["line_code", "line_label", "cost_bucket", "is_subtotal",
+                "is_final_price", "is_pre_vat_price"],
+        limit_page_length=5000,
+    )
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        code = str(row.get("line_code") or "").strip()
+        if not code or code in out:
+            continue
+        bucket_code = doc_to_code.get(str(row.get("cost_bucket") or "").strip(), row.get("cost_bucket") or "")
+        role = _summary_role_for_cost_line(
+            row.get("line_label") or "", bucket_code,
+            bool(row.get("is_final_price")), bool(row.get("is_pre_vat_price")),
+            bucket_meta,
+        )
+        if role:
+            out[code] = role
     return out
 
 
@@ -699,10 +1323,20 @@ def _row_materials_xlsx_rows(row, row_index):
         kind = _line_group_kind(line)
         width = _as_number(line.get("width"))
         height = _as_number(line.get("height"))
-        # Nhôm là kích thước 1D ⇒ toàn bộ chiều dài nằm ở cột Rộng.
-        if bucket_group == "VL_NHOM":
-            unit_low = str(line.get("unit") or "").strip().lower()
-            if (width or 0) > 0 or (height or 0) > 0 or unit_low in ("m", "kg"):
+        unit_low = str(line.get("unit") or "").strip().lower()
+        # Cùng quy ước với bảng Chi tiết vật tư trên màn/báo cáo:
+        #   kính tấm 2D = area; nhôm/VTP dạng dài = length; phụ kiện/VTP đếm = count.
+        if bucket_group == "VL_KINH":
+            if (width or 0) > 0 and (height or 0) > 0:
+                kind = "area"
+            elif (width or 0) > 0 or (height or 0) > 0 or unit_low in ("m", "mm", "kg"):
+                kind = "length"
+            else:
+                kind = "count"
+        elif bucket_group == "VL_PK":
+            kind = "count"
+        else:
+            if (width or 0) > 0 or (height or 0) > 0 or unit_low in ("m", "mm", "kg"):
                 kind = "length"
             else:
                 kind = "count"
@@ -718,15 +1352,18 @@ def _row_materials_xlsx_rows(row, row_index):
         weight_per_unit = _as_number(line.get("weight_per_unit")) or 0.0
         if kind == "area":
             length_mm = None
-            kl = ((width or 0) * (height or 0) / 1_000_000.0) * total_sl
-            total_length = kl
+            kl_val = ((width or 0) * (height or 0) / 1_000_000.0) * total_sl
+            kl = kl_val if kl_val > 0 else None
+            # Kính/tấm 2D KHÔNG có Tổng Dài (để «—»), không hiển thị diện tích ở cột đó.
+            total_length = None
         elif kind == "length":
             length_mm = width if width is not None else height
-            kl = ((length_mm or 0) * total_sl / 1000.0 * weight_per_unit) if weight_per_unit else 0.0
-            total_length = (length_mm or 0) * total_sl if length_mm is not None else None
+            total_length = (length_mm * total_sl) if length_mm is not None and total_sl > 0 else None
+            kl_val = (total_length * weight_per_unit / 1000.0) if total_length and weight_per_unit > 0 else 0.0
+            kl = kl_val if kl_val > 0 else None
         else:
             length_mm = None
-            kl = None
+            kl = total_sl if total_sl and total_sl > 0 else None
             total_length = None
         # Bảng hiển thị: Rộng/Cao/Dày theo quy ước mới (kính không điền Dày).
         display_width = None
@@ -1120,17 +1757,15 @@ def _xlsx_code_like(value):
 
 
 def _supplier_location_label(value):
-    """Nhãn «Nơi cấp» dùng chung với báo cáo/in (CT → Công ty, NM → Nhà máy)."""
-    try:
-        fn = getattr(_report_helpers(), "supplier_location_label", None)
-        if callable(fn):
-            return fn(value)
-    except Exception:
-        pass
+    """Nhãn «Nơi cấp»: CT/NM giữ đúng viết tắt như Select trên AL Bom Item;
+    giá trị cũ/lạ giữ nguyên văn (không dịch ngược sang Công ty/Nhà máy)."""
     text = str(value or "").strip()
     if not text:
         return ""
-    return {"CT": _("Công ty"), "NM": _("Nhà máy")}.get(text.upper(), text)
+    for opt in supplier_location_options():
+        if str(opt.get("value") or "").strip().upper() == text.upper():
+            return str(opt.get("label") or opt.get("value") or text)
+    return text
 
 
 def _xlsx_metric_value(value):
@@ -1231,6 +1866,7 @@ def _xlsx_write_quote_sheets(wb, info, rows_data):
         report_helpers = None
     buckets = _bucket_names()
     bucket_meta = {b["code"]: b for b in _bucket_meta()}
+    line_labels = _cost_line_labels()
     color_names = _xlsx_color_label_map(rows_data)
     currency = str(info.get("currency") or "")
     vat_rate = _as_number(info.get("vat_rate")) or 0.0
@@ -1374,7 +2010,12 @@ def _xlsx_write_quote_sheets(wb, info, rows_data):
                 _cell_value(_xlsx_metric_value(line_row["kl"])),
                 _cell_value(line_row["unit"]),
                 _cell_value(_xlsx_color_label(line_row["color"], color_names)),
-                _cell_value(_supplier_location_label(line_row["supplier"]) or "—"),
+                _cell_value(
+                    (report_helpers.supplier_location_label(line_row["supplier"])
+                     if report_helpers and hasattr(report_helpers, "supplier_location_label")
+                     else _supplier_location_label(line_row["supplier"]))
+                    or "—"
+                ),
                 _cell_value(line_row["install_position"]),
                 _cell_value(line_row["cut_angle"]),
                 _cell_value(line_row["note"]),
@@ -1386,12 +2027,20 @@ def _xlsx_write_quote_sheets(wb, info, rows_data):
             if isinstance(cell.value, (int, float)):
                 cell.number_format = "#,##0.00" if isinstance(cell.value, float) else "#,##0"
     ws2.append([])
-    ws2.append([
-        _(
-            "Đơn vị: Tổng Dài của nhôm tính bằng mm; kính/tấm 2D tính bằng m²; "
-            "KL kính = diện tích (m²). «—» = không có số liệu."
+    unit_note = None
+    if report_helpers and hasattr(report_helpers, "materials_unit_note"):
+        try:
+            unit_note = report_helpers.materials_unit_note()
+        except Exception:
+            unit_note = None
+    if not unit_note:
+        unit_note = _(
+            "Đơn vị: Tổng Dài chỉ tính cho vật tư dạng dài, theo mm; kính và tấm 2D "
+            "không hiển thị Tổng Dài. KL: nhôm và VTP dạng dài = Tổng Dài × Trọng lượng / 1000; "
+            "kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện và VTP đếm số lượng = Tổng SL. "
+            "«—» = không có số liệu."
         )
-    ])
+    ws2.append([unit_note])
 
     # ── Sheet 3: Chi tiết theo nhóm chi phí ──────────────────────────
     # Đặt TRƯỚC «Cấu trúc chi phí» theo yêu cầu Owner 2026-12-19.
@@ -1442,7 +2091,7 @@ def _xlsx_write_quote_sheets(wb, info, rows_data):
             out_idx += 1
             label = (
                 tmpl.get("line_label")
-                or _KNOWN_COST_LABELS.get(code)
+                or line_labels.get(code)
                 or _xlsx_bucket_label(code, buckets, bucket_meta)
             )
             val = ct_values.get(code)
@@ -1458,7 +2107,7 @@ def _xlsx_write_quote_sheets(wb, info, rows_data):
         for code, val in ct_values.items():
             if code in seen:
                 continue
-            label = _KNOWN_COST_LABELS.get(code) or _xlsx_bucket_label(code, buckets, bucket_meta)
+            label = line_labels.get(code) or _xlsx_bucket_label(code, buckets, bucket_meta)
             item_idx += 1
             out_idx += 1
             ws4.append([
@@ -1923,12 +2572,24 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
         lib_rows = frappe.get_all(
             "AL Variable Library",
             filters={"name": ["in", seen_groups]},
-            fields=["name", "var_label", "var_type", "select_options", "default_value", "group_label"],
+            fields=["name", "var_label", "var_type", "select_options", "default_value",
+                    "group_label", "link_doctype", "is_system", "is_input"],
             limit_page_length=len(seen_groups),
         ) or []
         lib_map = {r["name"]: r for r in lib_rows}
+        config_links = _config_link_doctypes()
         for group in seen_groups:
             lib = lib_map.get(group) or {}
+            flags = variable_ui_flags(
+                group,
+                link_doctype=lib.get("link_doctype") or "",
+                is_system=lib.get("is_system") or 0,
+                is_input=lib.get("is_input"),
+                group_label=lib.get("group_label") or _("Phụ kiện"),
+                config_links=config_links,
+                var_label=lib.get("var_label") or group,
+                var_type=lib.get("var_type") or "Select",
+            )
             selection_variables.append({
                 "var_name": group,
                 "var_label": lib.get("var_label") or group,
@@ -1937,6 +2598,7 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
                 "default_value": lib.get("default_value") or "",
                 "group_label": lib.get("group_label") or _("Phụ kiện"),
                 "required": 1,
+                **flags,
             })
     vs_code = ""
     vs_name = ""
@@ -1962,7 +2624,7 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
             for item_row in snap_items:
                 ct_items.append({
                     "line_code": item_row.get("line_code") or "",
-                    "line_label": item_row.get("line_label") or _KNOWN_COST_LABELS.get(item_row.get("line_code") or "") or "",
+                    "line_label": item_row.get("line_label") or "",
                     "calc_formula": item_row.get("calc_formula") or "",
                     "cost_bucket": item_row.get("cost_bucket") or "",
                     "sort_order": cint(item_row.get("sort_order") or len(ct_items) + 1),
@@ -1985,7 +2647,7 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
                 bucket = r.get("cost_bucket") or ""
                 ct_items.append({
                     "line_code": r.get("line_code") or "",
-                    "line_label": r.get("line_label") or _KNOWN_COST_LABELS.get(r.get("line_code") or "") or "",
+                    "line_label": r.get("line_label") or "",
                     "calc_formula": r.get("calc_formula") or "",
                     "cost_bucket": bucket,
                     "cost_bucket_label": buckets.get(bucket, ""),
@@ -2004,6 +2666,31 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
                     ct_code = val or bom.get("default_cost_template")
                 else:
                     ct_name = val or ""
+
+    # Bổ sung nhãn + vai trò từ metadata AL Cost Template Item/AL Cost Bucket.
+    bucket_meta_map = _bucket_meta_by_code()
+    doc_to_code = {}
+    for info in bucket_meta_map.values():
+        doc_to_code[str(info.get("name") or "")] = info.get("code") or ""
+        doc_to_code[str(info.get("code") or "")] = info.get("code") or ""
+    line_labels = _cost_line_labels()
+    for item_row in ct_items:
+        code = str(item_row.get("line_code") or "") if isinstance(item_row, dict) else ""
+        if not isinstance(item_row, dict):
+            continue
+        if not item_row.get("line_label"):
+            item_row["line_label"] = line_labels.get(code, "")
+        bucket_code = doc_to_code.get(
+            str(item_row.get("cost_bucket") or "").strip(),
+            str(item_row.get("cost_bucket") or "").strip(),
+        )
+        if not item_row.get("cost_bucket_label"):
+            item_row["cost_bucket_label"] = (bucket_meta_map.get(bucket_code) or {}).get("label") or ""
+        item_row["summary_role"] = _summary_role_for_cost_line(
+            item_row.get("line_label") or "", bucket_code,
+            bool(item_row.get("is_final_price")), bool(item_row.get("is_pre_vat_price")),
+            bucket_meta_map,
+        )
 
     return {
         "bom": bom.name,
@@ -2038,6 +2725,8 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
         # biến lựa chọn phụ kiện — để client tự điền mặc định, ⛔ bắt nhập lại.
         "profile_system_variables": profile_system_variables,
         "selection_variables": selection_variables,
+        "variable_roles": enrich_variables_with_roles(selection_variables),
+        "variable_keys": VARIABLE_KEYS,
     }
 
 
@@ -2122,6 +2811,11 @@ def get_quote_defaults():
         "bucket_labels": _bucket_names(),
         "bucket_meta": bucket_meta,
         "cost_labels": _cost_line_labels(),
+        "cost_roles": _cost_summary_roles(),
+        "enum_labels": enum_label_catalog(),
+        "supplier_locations": supplier_location_options(),
+        "technical_param_keys": technical_param_keys(),
+        "variable_keys": VARIABLE_KEYS,
         "color_options": _color_options(),
     }
 
@@ -2496,7 +3190,8 @@ def preview_bom_pricing(params=None, price_list="", currency=""):
 
 
 def _color_options():
-    """Danh sách màu đại diện để ô chọn màu hiển thị tên tiếng Việt (⛔ mã thô)."""
+    """Toàn bộ màu trong AL Color Standard (⛔ lọc màu đại diện) để ô chọn màu
+    hiển thị tên đọc được; người dùng vẫn được nhập màu ngoài danh mục."""
     try:
         if not frappe.has_permission("AL Color Standard", "read"):
             return []
@@ -2505,9 +3200,8 @@ def _color_options():
             return []
         rows = frappe.get_all(
             "AL Color Standard",
-            filters={"is_representative": 1},
             fields=["name", "color_name"],
-            limit_page_length=500,
+            limit_page_length=1000,
         )
     except Exception:
         return []
@@ -2548,7 +3242,10 @@ def get_variable_groups(variable_names=None):
 
     _require_read("AL Variable Library")
     meta = frappe.get_meta("AL Variable Library")
-    wanted = ["group_label", "usage", "is_input", "is_system"]
+    wanted = [
+        "var_name", "var_label", "var_type", "group_label", "usage",
+        "is_input", "is_system", "link_doctype",
+    ]
     fields = ["name"] + [f for f in wanted if meta.has_field(f)]
     rows = frappe.get_all(
         "AL Variable Library",
@@ -2556,9 +3253,26 @@ def get_variable_groups(variable_names=None):
         fields=fields,
         limit_page_length=500,
     )
+    config_links = _config_link_doctypes()
     out = {}
-    for row in rows:
-        out[row["name"]] = {f: row.get(f) for f in fields if f != "name"}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or row.get("var_name") or "").strip()
+        if not name:
+            continue
+        entry = {f: row.get(f) for f in fields if f != "name"}
+        entry.update(variable_ui_flags(
+            row.get("var_name") or name,
+            link_doctype=row.get("link_doctype") or "",
+            is_system=row.get("is_system") or 0,
+            is_input=row.get("is_input"),
+            group_label=row.get("group_label") or "",
+            config_links=config_links,
+            var_label=row.get("var_label") or "",
+            var_type=row.get("var_type") or "",
+        ))
+        out[name] = entry
     return out
 
 
@@ -2751,37 +3465,28 @@ def validate_extra_var_row(row, ctx=None):
 # ══════════════════════════════════════════════════════════════════════════
 # 3) Xuất Excel kết quả tính giá preview
 # ══════════════════════════════════════════════════════════════════════════
-_KNOWN_COST_LABELS = {
-    "GIA_BAN": "Giá bán chưa VAT",
-    "GIA_VAT": "Giá bán đã VAT",
-    "GIA_THANH": "Tổng chi phí",
-    "LOI_NHUAN": "Lợi nhuận",
-    "VAT": "Thuế GTGT",
-    "THUE": "Thuế",
-    "TONG_CHI_PHI": "Tổng chi phí",
-    "TOTAL_COST": "Tổng chi phí",
-}
-
-
 def _load_cost_line_labels(bom_code, bom_version):
-    """Nhãn khoản mục chi phí lấy từ snapshot version BOM (⛔ phơi mã kỹ thuật)."""
+    """Nhãn khoản mục chi phí: snapshot version BOM trước, rồi AL Cost Template Item."""
     version_name = bom_version
     if not version_name and bom_code:
-        version_name = frappe.db.get_value("AL BOM", bom_code, "current_version")
-    if not version_name:
-        return {}
-    try:
-        snap_raw = frappe.get_cached_value("AL BOM Version", version_name, "cost_template_snapshot")
-    except Exception:
-        return {}
-    snap = _parse_json_arg_silent(snap_raw, {})
-    out = {}
+        try:
+            version_name = frappe.db.get_value("AL BOM", bom_code, "current_version")
+        except Exception:
+            version_name = ""
+    snap = {}
+    if version_name:
+        try:
+            snap_raw = frappe.get_cached_value("AL BOM Version", version_name, "cost_template_snapshot")
+            snap = _parse_json_arg_silent(snap_raw, {})
+        except Exception:
+            snap = {}
+    out = _cost_line_labels()
     for item in (snap.get("items") or []) if isinstance(snap, dict) else []:
-        code = item.get("line_code")
-        if not code:
+        if not isinstance(item, dict):
             continue
-        label = item.get("line_label") or _KNOWN_COST_LABELS.get(code)
-        if label:
+        code = str(item.get("line_code") or "").strip()
+        label = str(item.get("line_label") or "").strip()
+        if code and label:
             out[code] = label
     return out
 
@@ -2970,16 +3675,20 @@ def export_calculation_xlsx(result=None, bom_code=None, bom_version=None,
     ws3 = wb.create_sheet("Khoản mục chi phí")
     _set_sheet_header(ws3, ["Khoản mục", "Giá trị"], [36, 20])
     ct = raw_result.get("cost_template") or {}
+    bucket_meta_map = _bucket_meta_by_code()
     if isinstance(ct, dict):
         for key, value in ct.items():
-            label = line_labels.get(key) or _KNOWN_COST_LABELS.get(key)
-            if not label:
-                continue
+            label = line_labels.get(key) or _xlsx_bucket_label(key, buckets, bucket_meta_map)
             ws3.append([label, _as_number(value) if _as_number(value) is not None else _cell_value(value)])
-    # Các khoản chuẩn nếu template chưa có
-    for key, label in (("GIA_BAN", "Giá bán chưa VAT"), ("GIA_VAT", "Giá bán đã VAT")):
-        if not ct.get(key):
-            ws3.append([label, totals["gia_ban"] if key == "GIA_BAN" else totals["gia_vat"]])
+    # Giá bán chưa VAT / đã VAT lấy theo vai trò dòng trong mẫu tính giá (nếu thiếu trong ct).
+    cost_roles = _cost_summary_roles()
+    for role, total_key in (("sell_pre_vat", "gia_ban"), ("sell", "gia_vat")):
+        code = next(
+            (c for c, r in cost_roles.items() if r == role and c in line_labels and c not in ct),
+            "",
+        )
+        if code:
+            ws3.append([line_labels[code], totals[total_key]])
 
     # Mọi ô chữ ghi kiểu chuỗi (data_type="s") — chặn chèn công thức từ dữ liệu người dùng.
     for sheet in wb.worksheets:
@@ -3312,12 +4021,11 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
         )
         body_desc = row_desc
         if report_helpers:
-            # Lưu đủ tên + mô tả + kính + phụ kiện vào mô tả (thông số tách dòng dưới)
-            # để bản in/báo cáo đọc lại Quotation đã lưu vẫn đầy đủ như Tổng hợp báo giá.
-            body_desc = report_helpers._compose_full_description(
-                row_desc, item_name, "",
-                row.get("glass_summary") or "",
-                row.get("accessory_set") or "",
+            # Lưu đủ diễn giải theo mẫu thực tế (hệ profile, nhôm, màu, PKKK,
+            # màu PK, kính, phụ kiện) vào mô tả; thông số tách dòng dưới.
+            body_desc = report_helpers.compose_row_description(
+                dict(row, description=row_desc, item_name=item_name, params_text=""),
+                index - 1,
             )
         desc_parts = []
         if body_desc:
@@ -3647,6 +4355,62 @@ def _meta_has_field(doctype, fieldname):
         return bool(hasattr(meta, "has_field") and meta.has_field(fieldname))
     except Exception:
         return False
+
+
+@frappe.whitelist()
+@_sanitize_search_inputs
+def glass_master_query(doctype, txt, searchfield, start, page_len, filters,
+                       as_dict=False):
+    """Server-side query cho ô Link «Mã kính thực tế» (AL Glass Master chuẩn).
+
+    Tìm theo mã kính chuẩn/glass_code/tên kính; trả `(name, tên đọc được)` để
+    control Link hiển thị tên kính, ⛔ phơi mã thô. Dùng chung cho Pricing
+    Center và dialog Quotation (DEV1 gọi lại qua endpoint này).
+    """
+    _require_read("AL Glass Master")
+    txt = str(txt or "").strip().lower()
+    fields = ["name", "glass_name", "glass_code"]
+    try:
+        rows = frappe.get_all(
+            "AL Glass Master",
+            fields=fields,
+            order_by="glass_name asc, name asc",
+            limit_page_length=200,
+        ) or []
+    except Exception:
+        try:
+            rows = frappe.get_all(
+                "AL Glass Master", fields=["name", "glass_name"],
+                order_by="name asc", limit_page_length=200,
+            ) or []
+        except Exception:
+            rows = []
+    filtered = []
+    seen = set()
+    for row in rows:
+        name = str(row.get("name") or row.get("glass_code") or "").strip()
+        if not name or name in seen:
+            continue
+        label = str(row.get("glass_name") or row.get("glass_code")
+                    or name).strip()
+        code = str(row.get("glass_code") or name).strip()
+        haystack = " ".join([name, label, code]).lower()
+        if txt and txt not in haystack:
+            continue
+        seen.add(name)
+        filtered.append((name, label))
+    try:
+        start_n = max(0, int(start or 0))
+    except (TypeError, ValueError):
+        start_n = 0
+    try:
+        page_n = max(1, int(page_len or 20))
+    except (TypeError, ValueError):
+        page_n = 20
+    page = filtered[start_n:start_n + page_n]
+    if as_dict:
+        return [{"name": n, "label": l} for n, l in page]
+    return page
 
 
 @frappe.whitelist()

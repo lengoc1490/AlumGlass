@@ -14,9 +14,10 @@ Nguyên tắc:
     ⇒ chạy lại migrate/bench execute không nhân đôi, không đổi ngày sửa oan.
   · ⛔ Không bịa giá cho dữ liệu khách: Item Price từ 2 tệp chỉ tạo từ cột
     giá có thật (90 mã Draho trong mau_data + 13 mã có cột "Đơn giá" ở mục
-    2.1 của tệp bộ phụ kiện). Riêng 10 kính đại diện `KINH_01`…`KINH_10` là
-    dữ liệu mẫu bổ sung của Owner 2026-12-19 (`sample_products.py`), có kèm
-    `AL Glass Master` + `Item Price` mẫu để Pricing Center tính được ngay.
+    2.1 của tệp bộ phụ kiện). Riêng 10 kính đại diện `KINH-01`…`KINH-10` là
+    dữ liệu mẫu bổ sung của Owner 2026-12-19 (`sample_products.py`) — chỉ là
+    Item mã đại diện; ⛔ kèm `AL Glass Master`/`Item Price` cùng mã và để
+    trống `Item.al_glass_master` (Owner 2026-12-21).
   · Ngày hiệu lực Item Price lấy từ cột ``valid_from`` nếu có; bỏ trống thì
     không ép ngày.
 """
