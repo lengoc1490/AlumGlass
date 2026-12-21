@@ -49,17 +49,22 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
    được nêu riêng. Bảng tổng hợp có đủ cột Ảnh, Mã SP KH, Mã SP, Diễn giải đầy
    đủ (tên sản phẩm + kính/phụ kiện/thông số), Rộng, Cao, SL, ĐVT, Đơn giá chưa
    VAT, Thành tiền chưa VAT, Trạng thái.
-5. **Tạo báo giá**: tạo **Quotation nháp** qua
+5. **Tạo/cập nhật báo giá**: tạo **Quotation nháp** qua
    `alumglass.api.pricing_center.create_quotation_from_rows` (gửi kèm liên hệ,
    công trình, địa chỉ, người lập phiếu, điều khoản thanh toán, mẫu VAT, bảng
-   giá, loại tiền, mô tả, mã SP khách, ảnh từng dòng). Ứng dụng **không tự
-   Submit/Gửi duyệt** — nháp để người dùng kiểm tra rồi trình theo quy trình
-   Quotation.
+   giá, loại tiền, mô tả, mã SP khách, ảnh từng dòng). Khi đang mở một báo giá
+   **nháp**, nút chính đổi thành **Cập nhật báo giá** và gọi
+   `update_quotation_from_rows` để ghi đè chính Quotation đó (giữ nguyên tên
+   phiếu, không tạo bản trùng). Ứng dụng **không tự Submit/Gửi duyệt** — nháp
+   để người dùng kiểm tra rồi trình theo quy trình Quotation.
 6. **Tải lại báo giá đã tạo**: nút **Tải báo giá** mở danh sách Quotation đã có
-   dòng sản phẩm AlumGlass; chọn **Tải vào trang** để nạp lại thông tin đầu báo
-   giá + từng dòng kèm kết quả tính giá đã lưu, hiển thị đúng chi tiết như lúc
-   tính giá (không bắt tính lại). Có thể sửa rồi **Tạo báo giá mới** hoặc mở
-   phiếu gốc.
+   dòng sản phẩm AlumGlass, chỉ gồm **Nháp** và **Đã submit** (bỏ phiếu đã huỷ);
+   chọn **Tải vào trang** để nạp lại thông tin đầu báo giá + từng dòng kèm kết
+   quả tính giá đã lưu, hiển thị đúng chi tiết như lúc tính giá (không bắt tính
+   lại). Báo giá **nháp**: sửa được mọi thông tin và bấm **Cập nhật báo giá**.
+   Báo giá **đã submit**: chỉ xem (khoá ô nhập, nút thêm/xoá dòng, nút lưu),
+   vẫn mở báo giá gốc/xem BOM/xuất Excel/in báo cáo; muốn sửa thì bấm **Tạo bản
+   nháp mới** để tách thành phiếu nháp mới.
 7. **Xuất Excel toàn bộ báo giá**: nút **Xuất Excel** tải tệp `.xlsx` nhiều
    sheet (Tổng hợp báo giá, Chi tiết vật tư, Cấu trúc chi phí, Tổng hợp nhóm
    chi phí).
@@ -288,6 +293,27 @@ bảng cờ nghiệp vụ cứng; máy chủ trả kèm metadata để trang ch�
   `needs_selection`, `invalid_selection`, `status_message`, `price_note`.
 Trang chỉ đọc các cờ/nhãn này; thiếu metadata thì hiển thị nhãn trung tính, không
 đoán theo tên biến hay mã.
+
+## Cập nhật đợt 2026-12-21
+
+- **Lỗi chia cho 0 khi thêm nhiều sản phẩm**: mẫu tính giá cũ có công thức
+  `GIA_BAN / TONG_M2` (chia cho tổng diện tích bằng 0 khi dòng mới chưa nhập
+  kích thước) không còn làm trang báo lỗi 500. Bước tính BOM/mẫu tính giá chạy
+  công thức ở chế độ cho phép chia 0: khoản mục đó tạm tính 0 kèm cảnh báo
+  tiếng Việt (nêu đúng tên khoản mục, hướng dẫn nhập đủ kích thước/dữ liệu rồi
+  tính lại), các sản phẩm và khoản mục khác vẫn tính tiếp. Có patch chuẩn hoá
+  dữ liệu cũ `GIA_BAN / TONG_M2` → `safe_div(GIA_BAN, TONG_M2, 0)` cho cả AL
+  Cost Template Item lẫn snapshot phiên bản BOM (chạy lại nhiều lần vẫn đúng
+  một kết quả, không xoá công thức tuỳ chỉnh khác).
+- **Xem/cập nhật báo giá nháp, khoá báo giá đã submit**: `get_quotation_list`
+  (bí danh `list_quotations_for_pricing`) chỉ trả Quotation `docstatus in
+  (0, 1)` kèm `status_label`, `editable`, `can_update`, `is_submitted`;
+  `load_quotation_for_pricing` trả thêm các cờ trên (`docstatus`, `editable`,
+  `is_submitted`, `can_update`). `update_quotation_from_rows` kiểm quyền ghi,
+  từ chối báo giá đã submit/đã huỷ bằng thông báo tiếng Việt, thay toàn bộ
+  dòng hàng/thuế và lưu cùng phiếu nháp.
+- **Biến mất cảnh báo sớm**: cảnh báo thiếu biến chỉ hiện sau khi người dùng
+  bấm tính; tự tính nền không hiện cảnh báo giả cho dòng chưa đủ dữ liệu.
 
 ## Giới hạn / khác mẫu mockup
 

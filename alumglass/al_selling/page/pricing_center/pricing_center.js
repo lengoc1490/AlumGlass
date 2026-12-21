@@ -1954,6 +1954,126 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			};
 		},
 
+		// Trạng thái đọc-được của báo giá đã lưu: chỉ nháp (docstatus 0) mới
+		// sửa/cập nhật được; đã submit (docstatus 1) chỉ xem; đã huỷ không
+		// nằm trong luồng tải lại.
+		quotation_access: function (payload) {
+			const p = payload || {};
+			const info = p.quote_info || {};
+			const rawDs = p.docstatus !== undefined ? p.docstatus : info.docstatus;
+			const dsNum = Number(rawDs);
+			const docstatus = isFinite(dsNum) ? Math.round(dsNum) : 0;
+			const editable = p.editable !== undefined
+				? (!!p.editable && docstatus === 0)
+				: (p.can_update !== undefined
+					? (!!p.can_update && docstatus === 0)
+					: docstatus === 0);
+			const isSubmitted = p.is_submitted !== undefined
+				? !!p.is_submitted : (docstatus === 1);
+			let label = String(p.status_label || info.status_label || "").trim();
+			if (!label) {
+				if (docstatus === 0) label = __("Nháp");
+				else if (docstatus === 1) label = __("Đã submit");
+				else label = __("Đã huỷ");
+			}
+			return {
+				docstatus: docstatus,
+				status_label: label,
+				editable: editable,
+				can_update: editable,
+				is_submitted: isSubmitted,
+			};
+		},
+
+		pricing_quotation_list: function (items) {
+			const list = Array.isArray(items) ? items : [];
+			const out = [];
+			list.forEach((q) => {
+				if (!q || typeof q !== "object") return;
+				const access = logic.quotation_access(q);
+				if (access.docstatus !== 0 && access.docstatus !== 1) return;
+				out.push(Object.assign({}, q, {
+					docstatus: access.docstatus,
+					status_label: access.status_label,
+					editable: access.editable,
+					can_update: access.can_update,
+					is_submitted: access.is_submitted,
+				}));
+			});
+			return out;
+		},
+
+		quotation_read_only: function (state) {
+			const s = state || {};
+			if (s.loaded_is_submitted) return true;
+			return !!s.read_only;
+		},
+
+		create_quote_button: function (state) {
+			const s = state || {};
+			if (logic.quotation_read_only(s)) {
+				return { label: __("Báo giá đã submit — chỉ xem"), disabled: true, mode: "read_only" };
+			}
+			if (s.busy) {
+				const updating = s.save_mode === "update";
+				return {
+					label: updating ? __("Đang cập nhật báo giá…") : __("Đang tạo báo giá…"),
+					disabled: true,
+					mode: updating ? "update" : "create",
+				};
+			}
+			if (s.created_quotation) {
+				return { label: __("Đã tạo {0}", [s.created_quotation]), disabled: true, mode: "created" };
+			}
+			if (String(s.loaded_quotation || "").trim()) {
+				return { label: __("Cập nhật báo giá"), disabled: false, mode: "update" };
+			}
+			return { label: __("Tạo báo giá"), disabled: false, mode: "create" };
+		},
+
+		// Yêu cầu lưu báo giá: đang tải báo giá NHÁP ⇒ cập nhật đúng phiếu đó;
+		// chưa tải báo giá ⇒ tạo mới. Báo giá đã submit ⇒ không cho lưu.
+		save_quotation_request: function (state) {
+			const s = state || {};
+			if (logic.quotation_read_only(s)) return null;
+			const payload = logic.build_create_payload(s);
+			const quotation = String(s.loaded_quotation || "").trim();
+			const args = {
+				customer: payload.customer,
+				transaction_date: payload.transaction_date,
+				valid_till: payload.valid_till,
+				note: payload.note,
+				vat_rate: payload.vat_rate,
+				rows: JSON.stringify(payload.rows),
+				payment_terms: payload.payment_terms,
+				project: payload.project,
+				contact_person: payload.contact_person,
+				contact_mobile: payload.contact_mobile,
+				contact_email: payload.contact_email,
+				customer_address: payload.customer_address,
+				price_list: payload.price_list,
+				currency: payload.currency,
+				prepared_by: payload.prepared_by,
+				taxes_and_charges: payload.taxes_and_charges,
+				payment_terms_template: payload.payment_terms_template,
+			};
+			if (quotation) {
+				args.quotation = quotation;
+				return {
+					method: "alumglass.api.pricing_center.update_quotation_from_rows",
+					args: args,
+					updating: true,
+					quotation: quotation,
+				};
+			}
+			return {
+				method: "alumglass.api.pricing_center.create_quotation_from_rows",
+				args: args,
+				updating: false,
+				quotation: "",
+			};
+		},
+
 		// Câu lỗi máy chủ an toàn (⛔ phơi traceback/mã kỹ thuật).
 		server_error_message: function (err, fallback) {
 			const fb = fallback || __("Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.");
@@ -2408,6 +2528,91 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		}
 	}
 
+	// Khoá/mở một control Frappe (ô nhập/link) khi xem báo giá đã submit.
+	function set_control_read_only(ctrl, readOnly) {
+		if (!ctrl) return;
+		if (ctrl.df && typeof ctrl.df === "object") ctrl.df.read_only = readOnly ? 1 : 0;
+		if (typeof ctrl.set_read_only === "function") {
+			try { ctrl.set_read_only(!!readOnly); } catch (e) { /* bỏ qua */ }
+		}
+		if (ctrl.$input && ctrl.$input.length) {
+			ctrl.$input.prop("disabled", !!readOnly);
+			if (readOnly) ctrl.$input.attr("aria-disabled", "true");
+			else ctrl.$input.removeAttr("aria-disabled");
+		}
+		if (ctrl.$wrapper && ctrl.$wrapper.length) {
+			ctrl.$wrapper.toggleClass("is-read-only", !!readOnly);
+			ctrl.$wrapper.find("input, select, textarea, button")
+				.prop("disabled", !!readOnly);
+		}
+	}
+
+	// Áp trạng thái chỉ-xem cho toàn bộ vùng sửa (ô nhập, nút thêm/xoá/sửa...).
+	// Chỉ tác động phần tử đánh dấu `data-readonly-disabled` khi mở khoá —
+	// không đụng nút vốn đang disabled vì lý do khác (đang tính, chưa có giá).
+	function apply_read_only_state(state) {
+		if (!state || !state.page) return;
+		const ro = !!state.read_only;
+		const $main = $(state.page.main);
+		Object.keys(state.controls || {}).forEach((key) => {
+			// Ô «Trạng thái báo giá» luôn chỉ đọc — ⛔ mở khoá khi tách nháp mới.
+			if (key === "quote_status") return;
+			set_control_read_only(state.controls[key], ro);
+		});
+		$main.find('[data-role="quote_note"]').prop("disabled", ro);
+		$main.find("input, select, textarea").each(function () {
+			const $el = $(this);
+			if ($el.closest('[data-role="modal"]').length) return;
+			if ($el.attr("data-readonly-allow") === "1") return;
+			if (ro) {
+				if (!$el.prop("disabled")) {
+					$el.attr("data-readonly-disabled", "1").prop("disabled", true);
+				}
+			} else if ($el.attr("data-readonly-disabled") === "1") {
+				$el.removeAttr("data-readonly-disabled").prop("disabled", false);
+			}
+		});
+		const lockSelector = [
+			'[data-action="create-quote"]',
+			'[data-action="save-draft"]',
+			'[data-action="open-catalog"]',
+			'[data-action="recalc-all"]',
+			'[data-detail-action="recalc"]',
+			'[data-detail-action="open-dialog"]',
+			'[data-detail-action="delete-row"]',
+			'[data-detail-action="reset-system"]',
+			'[data-detail-action="change-image"]',
+			'[data-detail-action="clear-image"]',
+			'[data-detail-action="add-extra-var"]',
+			'[data-tile-action="change-image"]',
+			'[data-tile-action="edit-desc"]',
+			'[data-tile-action="delete-row"]',
+			'[data-extra-delete]',
+		].join(",");
+		$main.find(lockSelector + ", .control button").each(function () {
+			const $btn = $(this);
+			if (ro) {
+				if (!$btn.prop("disabled")) {
+					$btn.attr("data-readonly-disabled", "1")
+						.addClass("is-read-only-locked")
+						.attr("aria-disabled", "true")
+						.prop("disabled", true);
+				}
+			} else if ($btn.attr("data-readonly-disabled") === "1") {
+				$btn.removeAttr("data-readonly-disabled")
+					.removeClass("is-read-only-locked")
+					.removeAttr("aria-disabled")
+					.prop("disabled", false);
+			}
+		});
+	}
+
+	function ensure_editable(state) {
+		if (!state || !state.read_only) return true;
+		notify(__("Báo giá đã submit — chỉ xem, không sửa được. Tạo bản nháp mới nếu cần chỉnh sửa."), "orange");
+		return false;
+	}
+
 	function link_display_lookup(state, doctype, val) {
 		const key = String(doctype || "") + ":" + String(val || "");
 		const map = (state && state.link_display) || {};
@@ -2836,6 +3041,13 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			created_quotation: "",
 			loaded_quotation: "",
 			loaded_banner: "",
+			loaded_docstatus: 0,
+			loaded_status_label: "",
+			loaded_is_submitted: false,
+			loaded_editable: true,
+			loaded_can_update: false,
+			read_only: false,
+			save_mode: "",
 			bucket_meta: [],
 			recalc_total: 0,
 			recalc_done: 0,
@@ -3503,6 +3715,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		render_detail(state);
 		render_summary(state);
 		render_totals_bar(state);
+		apply_read_only_state(state);
 	}
 
 	// ══════════════════════════════════════════════════════════════════
@@ -3528,21 +3741,17 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		$main.find('[data-role="header_sub"]').text(sub);
 		$main.find('[data-role="quote_state_pill"]').text(state.quote_display || __("Nháp — chưa lưu"));
 		sync_create_quote_buttons(state);
+		apply_read_only_state(state);
 	}
 
 	function sync_create_quote_buttons(state) {
 		const $btns = $(state.page.main).find('[data-action="create-quote"]');
-		const blocked = !!(state.busy || state.created_quotation);
-		$btns.prop("disabled", blocked);
+		const info = logic.create_quote_button(state);
+		$btns.prop("disabled", !!info.disabled);
 		$btns.each(function () {
 			const $btn = $(this);
-			if (state.busy) {
-				$btn.text(__("Đang tạo báo giá…"));
-			} else if (state.created_quotation) {
-				$btn.text(__("Đã tạo {0}", [state.created_quotation]));
-			} else {
-				$btn.text(state.loaded_quotation ? __("Tạo báo giá mới") : __("Tạo báo giá"));
-			}
+			$btn.text(info.label);
+			$btn.toggleClass("is-read-only-locked", info.mode === "read_only");
 		});
 	}
 
@@ -3661,6 +3870,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				</div>`;
 		}).join("");
 		$grid.html(html);
+		apply_read_only_state(state);
 	}
 
 	// ══════════════════════════════════════════════════════════════════
@@ -3773,6 +3983,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					${alertHtml}
 				</div>
 			</div>`);
+		apply_read_only_state(state);
 	}
 
 	function render_detail_loading(state) {
@@ -4499,7 +4710,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function mark_row_stale(state, row) {
-		if (!row) return;
+		if (!row || (state && state.read_only)) return;
 		// Người dùng vừa đổi dữ liệu ⇒ lần tính tới phải bấm nút mới hiện cảnh
 		// báo; trước đó giữ trạng thái trung tính «Chưa tính giá».
 		row.calc_attempted = false;
@@ -4518,6 +4729,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	// Tự tính lại khi đủ tham số sau khi người dùng đổi biến/cấu hình (gộp
 	// nhịp gõ, tính nền không bật popup). Thiếu biến bắt buộc thì chờ.
 	function schedule_auto_recalc(state, row) {
+		if (state && state.read_only) return;
 		if (!row || !row.id || !row.al_bom) return;
 		if (typeof setTimeout !== "function" || typeof frappe === "undefined" || typeof frappe.call !== "function") return;
 		state.auto_timers = state.auto_timers || {};
@@ -5129,6 +5341,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			}
 		}
 		render_detail_header(state);
+		apply_read_only_state(state);
 	}
 
 	function glass_group_note_info(group, code, opts) {
@@ -5388,6 +5601,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			</div>
 			<div class="al-pc-tab-panel">${panel}</div>`);
 		if (tab === "lines") mount_line_color_controls(state, row, result);
+		apply_read_only_state(state);
 	}
 
 	function line_color_code(state, rowVars, line) {
@@ -5799,6 +6013,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		if (state.currency) quoteMeta.push(__("Loại tiền: {0}", [state.currency]));
 		if (state.taxes_and_charges) quoteMeta.push(__("Mẫu VAT: {0}", [tax_template_label(state, state.taxes_and_charges)]));
 		if (state.payment_terms_template) quoteMeta.push(__("Điều khoản: {0}", [payment_terms_template_label(state, state.payment_terms_template)]));
+		const createBtn = logic.create_quote_button(state);
 		$root.html(`
 			<div class="al-pc-summary-grid">
 				<div class="al-pc-summary-table-wrap">${tableHtml}</div>
@@ -5815,13 +6030,14 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					${pendingHtml}
 					<div class="al-pc-summary-actions">
 						<button type="button" class="btn btn-sm btn-default" data-action="save-draft">${esc(__("Lưu nháp trang"))}</button>
-						<button type="button" class="btn btn-sm btn-primary" data-action="create-quote" ${(state.busy || state.created_quotation) ? "disabled" : ""}>${state.busy ? esc(__("Đang tạo báo giá…")) : (state.created_quotation ? esc(__("Đã tạo {0}", [state.created_quotation])) : (state.loaded_quotation ? esc(__("Tạo báo giá mới")) : esc(__("Tạo báo giá"))))}</button>
+						<button type="button" class="btn btn-sm btn-primary" data-action="create-quote" ${createBtn.disabled ? "disabled" : ""}>${esc(createBtn.label)}</button>
 					</div>
 					<div class="al-pc-small-muted">${esc(__("Bấm «Báo cáo» trên đầu trang để xem & in báo giá khách hàng, vật tư, nhôm, kính, phụ kiện."))}</div>
 				</aside>
 			</div>`);
 		render_vat_error(state);
 		sync_create_quote_buttons(state);
+		apply_read_only_state(state);
 	}
 
 	function render_totals_bar(state) {
@@ -6045,6 +6261,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function open_catalog(state) {
+		if (!ensure_editable(state)) return;
 		state.catalog_search = "";
 		state.catalog_page = 1;
 		state.catalog_total = 0;
@@ -6268,6 +6485,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function add_catalog_items(state, items, opts) {
+		if (!ensure_editable(state)) return;
 		const o = opts || {};
 		const list = (Array.isArray(items) ? items : []).filter(Boolean);
 		if (!list.length) {
@@ -6367,8 +6585,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			callback: (r) => {
 				if (seq !== state.quotation_seq) return;
 				const msg = r && r.message;
-				const items = Array.isArray(msg) ? msg : ((msg && Array.isArray(msg.items)) ? msg.items : []);
-				state.quotation_list = items;
+				const rawItems = Array.isArray(msg) ? msg : ((msg && Array.isArray(msg.items)) ? msg.items : []);
+				// Chỉ nháp/đã submit — lọc thêm phía client cho chắc.
+				state.quotation_list = logic.pricing_quotation_list(rawItems);
 				render_quotation_list(state);
 			},
 			error: (err) => {
@@ -6404,10 +6623,15 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		if (!$list.length) return;
 		const items = state.quotation_list || [];
 		if (!items.length) {
-			$list.html(`<div class="al-pc-empty">${esc(__("Không tìm thấy báo giá nào có dòng sản phẩm AlumGlass. Thử từ khóa khác hoặc tạo báo giá mới."))}</div>`);
+			$list.html(`<div class="al-pc-empty">${esc(__("Không tìm thấy báo giá nháp/đã submit nào có dòng sản phẩm AlumGlass. Thử từ khóa khác hoặc tạo báo giá mới."))}</div>`);
 			return;
 		}
-		const rows = items.map((q) => `<div class="al-pc-quote-row">
+		const rows = items.map((q) => {
+			const access = logic.quotation_access(q);
+			const statusText = access.editable
+				? __("{0} — có thể sửa", [access.status_label])
+				: __("{0} — chỉ xem", [access.status_label]);
+			return `<div class="al-pc-quote-row">
 			<div class="al-pc-quote-main">
 				<div class="al-pc-quote-name">${esc(q.name || "—")}</div>
 				<div class="al-pc-quote-sub">${esc(q.customer_name || q.customer || "—")}</div>
@@ -6415,14 +6639,15 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					<span>${esc(__("Ngày: {0}", [q.transaction_date ? format_date_vi(q.transaction_date) : "—"]))}</span>
 					<span>${esc(__("Hiệu lực: {0}", [q.valid_till ? format_date_vi(q.valid_till) : "—"]))}</span>
 					<span>${esc(__("Tổng: {0} {1}", [logic.format_number(q.grand_total, 0), q.currency || ""]))}</span>
-					<span>${esc(quotation_status_label(q.status, q.docstatus))}</span>
+					<span>${esc(statusText)}</span>
 				</div>
 			</div>
 			<div class="al-pc-quote-actions">
 				<a class="btn btn-xs btn-default" href="/app/quotation/${encodeURIComponent(q.name || "")}">${esc(__("Mở phiếu"))}</a>
-				<button type="button" class="btn btn-xs btn-primary" data-quotation-load="${esc(q.name || "")}">${esc(__("Tải vào trang"))}</button>
+				<button type="button" class="btn btn-xs btn-primary" data-quotation-load="${esc(q.name || "")}">${esc(access.editable ? __("Tải để sửa") : __("Tải để xem"))}</button>
 			</div>
-		</div>`).join("");
+		</div>`;
+		}).join("");
 		$list.html(`<div class="al-pc-quote-list">${rows}</div>`);
 	}
 
@@ -6437,29 +6662,32 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		}
 	}
 
-	function load_quotation(state, name) {
+	function load_quotation(state, name, opts) {
+		const o = opts || {};
 		if (typeof frappe === "undefined" || typeof frappe.call !== "function") {
 			notify(__("Chưa kết nối được máy chủ. Tải lại trang rồi thử lại."), "red");
 			return;
 		}
-		show_modal(state, {
-			title: __("Đang tải báo giá {0}", [name]),
-			wide: true,
-			html: `<div class="al-pc-empty">${esc(__("Đang tải thông tin báo giá và kết quả tính giá đã lưu…"))}</div>`,
-			footer: modal_footer_buttons(state, []),
-		});
+		if (!o.quiet) {
+			show_modal(state, {
+				title: __("Đang tải báo giá {0}", [name]),
+				wide: true,
+				html: `<div class="al-pc-empty">${esc(__("Đang tải thông tin báo giá và kết quả tính giá đã lưu…"))}</div>`,
+				footer: modal_footer_buttons(state, []),
+			});
+		}
 		frappe.call({
 			method: "alumglass.api.pricing_center.load_quotation_for_pricing",
 			args: { quotation: name },
 			callback: (r) => {
 				const payload = r && r.message;
 				if (!payload || !payload.quotation) {
+					if (!o.quiet) close_modal(state);
 					notify(__("Không tải được báo giá {0}. Báo giá có thể đã bị xoá.", [name]), "red");
-					close_modal(state);
 					return;
 				}
-				close_modal(state);
-				apply_loaded_quotation(state, payload);
+				if (!o.quiet) close_modal(state);
+				apply_loaded_quotation(state, payload, o);
 			},
 			error: (err) => {
 				const message = logic.server_error_message(err, __("Không tải được báo giá. Kiểm tra quyền xem Báo giá rồi thử lại."));
@@ -6473,8 +6701,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		});
 	}
 
-	function apply_loaded_quotation(state, payload) {
+	function apply_loaded_quotation(state, payload, opts) {
+		const o = opts || {};
 		const info = (payload && payload.quote_info) || {};
+		const access = logic.quotation_access(payload);
 		const name = String((payload && payload.quotation) || info.quotation || "");
 		state.meta_cache = {};
 		state.meta = null;
@@ -6531,10 +6761,21 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		}
 		state.note = info.note || "";
 		state.loaded_quotation = name;
+		state.loaded_docstatus = access.docstatus;
+		state.loaded_status_label = access.status_label;
+		state.loaded_is_submitted = access.is_submitted;
+		state.loaded_editable = access.editable;
+		state.loaded_can_update = access.can_update;
+		state.read_only = !access.editable;
 		state.quote_number = name;
-		state.quote_display = __("Đã tải báo giá {0}", [name]);
+		state.quote_display = access.editable
+			? __("Nháp — có thể sửa & cập nhật")
+			: (access.is_submitted
+				? __("Đã submit — chỉ xem, không sửa")
+				: __("Đã huỷ — chỉ xem"));
 		state.created_quotation = "";
 		state.busy = false;
+		state.save_mode = "";
 		state.active_busy = false;
 		state.recalc_busy = false;
 		state.dirty = false;
@@ -6557,9 +6798,11 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		$(state.page.main).find('[data-role="quote_note"]').val(state.note || "");
 		ensure_color_names(state);
 		show_loaded_banner(state, name);
+		apply_read_only_state(state);
 		const after_meta = (loaded) => {
 			render_all(state);
-			maybe_auto_recalc_all(state);
+			// Báo giá đã submit chỉ xem — ⛔ tự tính lại/sửa dữ liệu.
+			if (!state.read_only) maybe_auto_recalc_all(state);
 			const total = (state.rows || []).length;
 			const ready = loaded === undefined ? total : _num(loaded);
 			const missing = Math.max(total - ready, 0);
@@ -6567,8 +6810,12 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				notify(__("Đã tải báo giá {0} nhưng chưa nạp được cấu hình cho {1} sản phẩm nên tham số mặc định và giá có thể chưa đủ. Kiểm tra quyền xem BOM và cấu hình BOM rồi thử lại.", [
 					name, missing,
 				]), "orange");
+			} else if (o.success_message) {
+				notify(String(o.success_message), "green");
+			} else if (state.read_only) {
+				notify(__("Đã tải báo giá {0} (đã submit — chỉ xem, không sửa được). Tạo bản nháp mới nếu cần chỉnh sửa.", [name]), "blue");
 			} else {
-				notify(__("Đã tải báo giá {0}. Chỉnh sửa nếu cần rồi bấm «Tạo báo giá mới» hoặc mở báo giá gốc.", [name]), "green");
+				notify(__("Đã tải báo giá nháp {0}. Chỉnh sửa rồi bấm «Cập nhật báo giá» để lưu lại chính báo giá này.", [name]), "green");
 			}
 		};
 		if ((state.rows || []).length) {
@@ -6583,13 +6830,51 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const $banner = $(state.page.main).find('[data-role="draft_banner"]');
 		if (!$banner.length) return;
 		state.loaded_banner = name;
+		if (state.read_only) {
+			$banner.html(`<div class="al-pc-draft-banner">
+				<span>${esc(__("Báo giá {0} đã submit — chỉ xem, không sửa được. Tạo bản nháp mới nếu cần chỉnh sửa.", [name]))}</span>
+				<span class="al-pc-banner-actions">
+					<button type="button" class="btn btn-xs btn-default" data-action="open-loaded-quotation">${esc(__("Mở báo giá gốc"))}</button>
+					<button type="button" class="btn btn-xs btn-primary" data-action="new-draft-from-loaded">${esc(__("Tạo bản nháp mới"))}</button>
+				</span>
+			</div>`);
+			return;
+		}
 		$banner.html(`<div class="al-pc-draft-banner">
-			<span>${esc(__("Đang xem lại báo giá {0}. Sửa trực tiếp trên trang để tạo báo giá mới, hoặc mở phiếu gốc.", [name]))}</span>
+			<span>${esc(__("Đang sửa báo giá nháp {0}. Sửa trực tiếp trên trang rồi bấm «Cập nhật báo giá» để lưu lại chính báo giá này.", [name]))}</span>
 			<span class="al-pc-banner-actions">
 				<button type="button" class="btn btn-xs btn-default" data-action="open-loaded-quotation">${esc(__("Mở báo giá gốc"))}</button>
 				<button type="button" class="btn btn-xs btn-default" data-action="reset-page">${esc(__("Tạo trang mới"))}</button>
 			</span>
 		</div>`);
+	}
+
+	// Tách bản xem báo giá đã submit thành nháp mới trên trang (không đụng phiếu
+	// đã submit): mở khoá ô nhập, xoá liên kết báo giá cũ để «Tạo báo giá» tạo
+	// phiếu mới.
+	function detach_to_new_draft(state) {
+		if (!state || !state.read_only) return;
+		state.read_only = false;
+		state.loaded_quotation = "";
+		state.loaded_docstatus = 0;
+		state.loaded_status_label = "";
+		state.loaded_is_submitted = false;
+		state.loaded_editable = true;
+		state.loaded_can_update = false;
+		state.quote_number = "";
+		state.created_quotation = "";
+		state.quote_display = __("Nháp mới — chưa lưu");
+		state.dirty = true;
+		set_control(state.controls.quote_status, state.quote_display);
+		$(state.page.main).find('[data-role="draft_banner"]').html(`<div class="al-pc-draft-banner">
+			<span>${esc(__("Đã tách thành bản nháp mới. Chỉnh sửa rồi bấm «Tạo báo giá» để lưu thành báo giá mới."))}</span>
+			<span class="al-pc-banner-actions">
+				<button type="button" class="btn btn-xs btn-default" data-action="reset-page">${esc(__("Tạo trang mới"))}</button>
+			</span>
+		</div>`);
+		apply_read_only_state(state);
+		render_all(state);
+		notify(__("Đã tách báo giá thành bản nháp mới — bạn có thể sửa và bấm «Tạo báo giá» để lưu báo giá mới."), "blue");
 	}
 
 	function open_loaded_quotation(state) {
@@ -6743,6 +7028,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function open_edit_description(state, rowId) {
+		if (!ensure_editable(state)) return;
 		const row = row_by_id(state, rowId);
 		if (!row) return;
 		state.modal_edit_row_id = rowId;
@@ -6759,6 +7045,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function save_edit_description(state) {
+		if (!ensure_editable(state)) { close_modal(state); return; }
 		const rowId = state.modal_edit_row_id;
 		const row = row_by_id(state, rowId);
 		if (!row) { close_modal(state); return; }
@@ -6776,6 +7063,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function open_dialog(state, rowId) {
+		if (!ensure_editable(state)) return;
 		const row = rowId ? row_by_id(state, rowId) : active_row(state);
 		if (!row) {
 			open_catalog(state);
@@ -6806,6 +7094,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function apply_dialog_payload(state, payload, rowId) {
+		if (!ensure_editable(state)) return;
 		const p = payload || {};
 		const existing = row_by_id(state, rowId);
 		if (!existing) return;
@@ -6904,6 +7193,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 
 	function recalc_row(state, rowId, opts) {
 		const o = opts || {};
+		if (state && state.read_only) return;
 		const row = row_by_id(state, rowId) || (o.row || null);
 		if (!row) return;
 		if (!o.background && state.active_busy) return;
@@ -7022,14 +7312,15 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				render_summary(state);
 				render_totals_bar(state);
 				if (is_active) render_detail(state);
-				// Lỗi hệ thống/mất kết nối vẫn báo ngay kèm hành động, kể cả khi
-				// lượt đó do tự tính nền.
-				if (!o.quiet || !attempted) notify(msg || __("Không tính lại được giá."), "orange");
+				// Lỗi tự tính nền cho dòng người dùng chưa bấm tính ⇒ giữ trung
+				// tính, ⛔ nổi toast cam làm rối thao tác thêm nhiều sản phẩm.
+				if (!o.quiet || attempted) notify(msg || __("Không tính lại được giá."), "orange");
 			},
 		});
 	}
 
 	function recalc_active_row(state) {
+		if (!ensure_editable(state)) return;
 		const row = active_row(state);
 		if (!row) return;
 		row.calc_attempted = true;
@@ -7037,6 +7328,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function maybe_auto_recalc_row(state, row) {
+		if (state && state.read_only) return;
 		if (!row || row.calc_status === "priced" || row.stale) return;
 		if (!row.al_bom || state.active_busy || state.recalc_busy) return;
 		const key = meta_key_for(row);
@@ -7073,6 +7365,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function recalc_all_rows(state) {
+		if (!ensure_editable(state)) return;
 		if (state.recalc_busy) return;
 		const rows = state.rows || [];
 		if (!rows.length) {
@@ -7214,6 +7507,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function on_line_edit(state, field, lineIndex, value) {
+		if (state && state.read_only) return;
 		const row = active_row(state);
 		if (!row) return;
 		const updated = logic.apply_line_edit(row, lineIndex, field, value);
@@ -7228,6 +7522,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function delete_row(state, rowId) {
+		if (!ensure_editable(state)) return;
 		const row = row_by_id(state, rowId);
 		if (!row) return;
 		const label = row.product_name || row.item_code || __("sản phẩm này");
@@ -7271,6 +7566,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function reset_system_defaults(state) {
+		if (!ensure_editable(state)) return;
 		const row = active_row(state);
 		if (!row) return;
 		const sysVars = state.detail_system_vars || [];
@@ -7295,6 +7591,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function change_row_image(state, rowId) {
+		if (!ensure_editable(state)) return;
 		const row = row_by_id(state, rowId);
 		if (!row) return;
 		if (!frappe.ui || typeof frappe.ui.FileUploader !== "function") {
@@ -7317,6 +7614,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function clear_row_image(state, rowId) {
+		if (!ensure_editable(state)) return;
 		const row = row_by_id(state, rowId);
 		if (!row) return;
 		row.item_image = "";
@@ -7328,6 +7626,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function add_extra_var(state) {
+		if (!ensure_editable(state)) return;
 		const row = active_row(state);
 		if (!row) return;
 		if (typeof frappe.prompt !== "function") {
@@ -7367,6 +7666,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 
 	// ── Lưu / khôi phục nháp trang ────────────────────────────────────
 	function save_draft(state, show_message) {
+		if (!ensure_editable(state)) return;
 		sync_quote_state_from_controls(state);
 		const write_draft = (compact) => {
 			localStorage.setItem(ns.DRAFT_KEY, logic.serialize_draft(state, { compact: compact }));
@@ -7555,6 +7855,13 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		state.quote_number = "";
 		state.loaded_quotation = "";
 		state.loaded_banner = "";
+		state.loaded_docstatus = 0;
+		state.loaded_status_label = "";
+		state.loaded_is_submitted = false;
+		state.loaded_editable = true;
+		state.loaded_can_update = false;
+		state.read_only = false;
+		state.save_mode = "";
 		state.customer = "";
 		state.customer_name = "";
 		state.customer_display = "";
@@ -7626,6 +7933,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function create_quotation(state) {
+		if (logic.quotation_read_only(state)) {
+			notify(__("Báo giá đã submit — chỉ xem, không sửa được. Tạo bản nháp mới nếu cần chỉnh sửa."), "orange");
+			return;
+		}
 		if (state.busy) return;
 		if (state.created_quotation) {
 			notify(__("Báo giá {0} đã được tạo. Mở phiếu đó để xem hoặc bấm «Làm mới» nếu muốn tạo báo giá khác.", [
@@ -7634,60 +7945,66 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			return;
 		}
 		sync_quote_state_from_controls(state);
+		const request = logic.save_quotation_request(state);
+		if (!request) {
+			notify(__("Báo giá đã submit — chỉ xem, không sửa được. Tạo bản nháp mới nếu cần chỉnh sửa."), "orange");
+			return;
+		}
+		const updating = !!request.updating;
+		const actionTitle = updating ? __("Chưa cập nhật được báo giá") : __("Chưa tạo được báo giá");
 		const error = logic.validate_before_create(state);
 		if (error) {
 			if (frappe.msgprint) {
-				frappe.msgprint({ title: __("Chưa thể tạo báo giá"), message: esc(error), indicator: "orange" });
+				frappe.msgprint({ title: actionTitle, message: esc(error), indicator: "orange" });
 			} else {
 				notify(error, "orange");
 			}
 			return;
 		}
-		const payload = logic.build_create_payload(state);
 		state.busy = true;
+		state.save_mode = updating ? "update" : "create";
 		render_summary(state);
 		const $btns = $(state.page.main).find('[data-action="create-quote"]');
 		$btns.prop("disabled", true);
 		if (typeof frappe === "undefined" || typeof frappe.call !== "function") {
 			state.busy = false;
+			state.save_mode = "";
 			$btns.prop("disabled", false);
 			render_summary(state);
 			notify(__("Chưa kết nối được máy chủ. Tải lại trang rồi thử lại."), "red");
 			return;
 		}
 		frappe.call({
-			method: "alumglass.api.pricing_center.create_quotation_from_rows",
-			args: {
-				customer: payload.customer,
-				transaction_date: payload.transaction_date,
-				valid_till: payload.valid_till,
-				note: payload.note,
-				vat_rate: payload.vat_rate,
-				rows: JSON.stringify(payload.rows),
-				payment_terms: payload.payment_terms,
-				project: payload.project,
-				contact_person: payload.contact_person,
-				contact_mobile: payload.contact_mobile,
-				contact_email: payload.contact_email,
-				customer_address: payload.customer_address,
-				price_list: payload.price_list,
-				currency: payload.currency,
-				prepared_by: payload.prepared_by,
-				taxes_and_charges: payload.taxes_and_charges,
-				payment_terms_template: payload.payment_terms_template,
-			},
+			method: request.method,
+			args: request.args,
 			callback: (r) => {
 				state.busy = false;
+				state.save_mode = "";
 				$btns.prop("disabled", false);
 				const name = r && r.message && r.message.quotation;
 				if (!name) {
 					render_summary(state);
-					notify(__("Chưa tạo được báo giá. Kiểm tra lại thông tin rồi thử lại."), "red");
+					notify(updating
+						? __("Chưa cập nhật được báo giá. Kiểm tra lại thông tin rồi thử lại.")
+						: __("Chưa tạo được báo giá. Kiểm tra lại thông tin rồi thử lại."), "red");
 					return;
 				}
 				try { localStorage.removeItem(ns.DRAFT_KEY); } catch (e) { /* bỏ qua */ }
 				state.dirty = false;
 				hide_draft_banner(state);
+				if (updating) {
+					// Cập nhật đúng phiếu nháp đang tải → tải lại dữ liệu máy chủ đã
+					// chuẩn hoá (tổng tiền/thuế) và giữ nguyên khả năng sửa tiếp.
+					state.created_quotation = "";
+					state.loaded_quotation = name;
+					state.quote_number = name;
+					notify(__("Đã cập nhật báo giá nháp {0}.", [name]), "green");
+					load_quotation(state, name, {
+						quiet: true,
+						success_message: __("Đã cập nhật báo giá nháp {0} và tải lại dữ liệu mới nhất.", [name]),
+					});
+					return;
+				}
 				state.created_quotation = name;
 				state.loaded_quotation = "";
 				state.loaded_banner = "";
@@ -7706,12 +8023,15 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			},
 			error: (err) => {
 				state.busy = false;
+				state.save_mode = "";
 				$btns.prop("disabled", false);
 				render_summary(state);
 				const message = logic.server_error_message(err,
-					__("Chưa tạo được báo giá. Kiểm tra lại kết nối rồi thử lại."));
+					updating
+						? __("Chưa cập nhật được báo giá. Kiểm tra lại kết nối rồi thử lại.")
+						: __("Chưa tạo được báo giá. Kiểm tra lại kết nối rồi thử lại."));
 				if (frappe.msgprint) {
-					frappe.msgprint({ title: __("Chưa tạo được báo giá"), message: esc(message), indicator: "red" });
+					frappe.msgprint({ title: actionTitle, message: esc(message), indicator: "red" });
 				} else {
 					notify(message, "red");
 				}
@@ -7892,6 +8212,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			else if (action === "open-quotation-picker") open_quotation_picker(state);
 			else if (action === "export-quote") export_quote(state);
 			else if (action === "open-loaded-quotation") open_loaded_quotation(state);
+			else if (action === "new-draft-from-loaded") detach_to_new_draft(state);
 		});
 
 		$main.on("click.alpc", "[data-report]", function (e) {
@@ -7950,6 +8271,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		// tiết, bảng tổng hợp và dữ liệu gửi máy chủ.
 		$main.on("input.alpc", "[data-tile-field]", function (e) {
 			e.stopPropagation();
+			if (state.read_only) return;
 			const field = $(this).attr("data-tile-field");
 			const rowId = $(this).attr("data-row-id");
 			const row = row_by_id(state, rowId);
@@ -8020,6 +8342,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		$main.on("click.alpc", "[data-tile-action]", function (e) {
 			e.preventDefault();
 			e.stopPropagation();
+			if (state.read_only) { ensure_editable(state); return; }
 			const action = $(this).attr("data-tile-action");
 			const rowId = $(this).attr("data-row-id");
 			if (action === "edit-desc") open_edit_description(state, rowId);
@@ -8030,6 +8353,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		$main.on("click.alpc", "[data-detail-action]", function (e) {
 			e.preventDefault();
 			const action = $(this).attr("data-detail-action");
+			if (state.read_only && action !== "copy-price" && action !== "show-bom-detail" && action !== "retry-meta") {
+				ensure_editable(state);
+				return;
+			}
 			const row = active_row(state);
 			if (action === "recalc") recalc_active_row(state);
 			else if (action === "open-dialog") open_dialog(state, row ? row.id : "");
@@ -8055,6 +8382,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		});
 
 		$main.on("change.alpc", "[data-line-edit]", function () {
+			if (state.read_only) return;
 			const field = $(this).attr("data-line-edit");
 			const idx = Number($(this).attr("data-line-idx"));
 			const value = field === "qty" ? _num($(this).val()) : $(this).val();

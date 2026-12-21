@@ -1953,6 +1953,98 @@ test("2026-12-21: pricing_center bật/tắt cờ calc_attempted và nối ghi c
 		"chưa bấm tính ⇒ ⛔ hiện dải nhắc màu vàng ở Tổng hợp");
 });
 
+test("2026-12-21: báo giá đã submit ⇒ chỉ xem; nháp ⇒ sửa & cập nhật", function () {
+	const draft = logic.quotation_access({
+		docstatus: 0, status_label: "Nháp", editable: true, can_update: true,
+		is_submitted: false,
+	});
+	assert.strictEqual(draft.editable, true);
+	assert.strictEqual(draft.can_update, true);
+	assert.strictEqual(draft.is_submitted, false);
+	assert.strictEqual(draft.status_label, "Nháp");
+	const submitted = logic.quotation_access({
+		docstatus: 1, status_label: "Đã submit", editable: false, can_update: false,
+		is_submitted: true,
+	});
+	assert.strictEqual(submitted.editable, false);
+	assert.strictEqual(submitted.can_update, false);
+	assert.strictEqual(submitted.is_submitted, true);
+	assert.strictEqual(submitted.status_label, "Đã submit");
+	// Thiếu cờ máy chủ vẫn suy đúng từ docstatus.
+	const fallbackSubmitted = logic.quotation_access({ docstatus: 1 });
+	assert.strictEqual(fallbackSubmitted.editable, false);
+	assert.strictEqual(fallbackSubmitted.is_submitted, true);
+	assert.strictEqual(fallbackSubmitted.status_label, "Đã submit");
+	const cancelled = logic.quotation_access({ docstatus: 2 });
+	assert.strictEqual(cancelled.editable, false);
+	assert.strictEqual(cancelled.is_submitted, false);
+	// Trạng thái chỉ-xem khoá nút tạo/cập nhật báo giá.
+	const roBtn = logic.create_quote_button({
+		loaded_quotation: "QTN-01", read_only: true, loaded_is_submitted: true,
+	});
+	assert.strictEqual(roBtn.disabled, true);
+	assert(roBtn.label.indexOf("chỉ xem") !== -1, roBtn.label);
+});
+
+test("2026-12-21: danh sách tải báo giá chỉ giữ Nháp/Đã submit", function () {
+	const list = logic.pricing_quotation_list([
+		{ name: "Q1", docstatus: 0, status_label: "Nháp", editable: true, can_update: true, is_submitted: false },
+		{ name: "Q2", docstatus: 1, status_label: "Đã submit", editable: false, can_update: false, is_submitted: true },
+		{ name: "Q3", docstatus: 2, status_label: "Đã huỷ" },
+	]);
+	assert.deepStrictEqual(list.map((q) => q.name), ["Q1", "Q2"]);
+	assert.strictEqual(list[0].editable, true);
+	assert.strictEqual(list[1].editable, false);
+	assert.strictEqual(list[1].status_label, "Đã submit");
+});
+
+test("2026-12-21: nút hành động + yêu cầu lưu theo draft/submit", function () {
+	const draftState = {
+		loaded_quotation: "QTN-NHAP", read_only: false, loaded_editable: true,
+		loaded_docstatus: 0, loaded_is_submitted: false,
+		customer: "KH-1", quote_date: "2026-12-21",
+		rows: [{ item_code: "SP-1", qty: 1, calc_status: "priced", unit_price: 100, price_before_vat: 100, amount: 100 }],
+	};
+	const draftBtn = logic.create_quote_button(draftState);
+	assert.strictEqual(draftBtn.label, "Cập nhật báo giá");
+	assert.strictEqual(draftBtn.disabled, false);
+	const updateReq = logic.save_quotation_request(draftState);
+	assert.strictEqual(updateReq.method, "alumglass.api.pricing_center.update_quotation_from_rows");
+	assert.strictEqual(updateReq.updating, true);
+	assert.strictEqual(updateReq.quotation, "QTN-NHAP");
+	assert.strictEqual(updateReq.args.quotation, "QTN-NHAP");
+	assert.strictEqual(typeof updateReq.args.rows, "string");
+	assert.strictEqual(JSON.parse(updateReq.args.rows)[0].item_code, "SP-1");
+
+	const newReq = logic.save_quotation_request({
+		customer: "KH-1", quote_date: "2026-12-21", rows: [],
+	});
+	assert.strictEqual(newReq.method, "alumglass.api.pricing_center.create_quotation_from_rows");
+	assert.strictEqual(newReq.updating, false);
+	assert.strictEqual("quotation" in newReq.args, false, "tạo mới ⛔ gửi kèm tên báo giá cũ");
+
+	const submittedState = {
+		loaded_quotation: "QTN-SUBMIT", read_only: true, loaded_is_submitted: true,
+		loaded_docstatus: 1, loaded_editable: false, customer: "KH-1",
+		quote_date: "2026-12-21", rows: [],
+	};
+	assert.strictEqual(logic.quotation_read_only(submittedState), true);
+	assert.strictEqual(logic.save_quotation_request(submittedState), null,
+		"báo giá đã submit ⛔ gửi yêu cầu sửa");
+	assert.strictEqual(logic.create_quote_button(submittedState).disabled, true);
+});
+
+test("2026-12-21: khoá UI chỉ-xem + tách bản nháp mới có trong mã trang", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	assert(src.indexOf("function apply_read_only_state(") !== -1);
+	assert(src.indexOf("data-readonly-disabled") !== -1);
+	assert(src.indexOf("function detach_to_new_draft(") !== -1);
+	assert(src.indexOf('data-action="new-draft-from-loaded"') !== -1);
+	assert(src.indexOf("state.read_only") !== -1);
+	assert(src.indexOf("update_quotation_from_rows") !== -1);
+	assert(src.indexOf("if (!o.quiet) close_modal(state);") !== -1);
+});
+
 console.log("");
 console.log("TOTAL: " + (passed + failed.length) + "  PASS: " + passed + "  FAIL: " + failed.length);
 if (failed.length) {

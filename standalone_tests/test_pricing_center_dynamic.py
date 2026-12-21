@@ -47,10 +47,19 @@ def _load_module():
     frappe_mod._ = lambda text: text
     frappe_mod.has_permission = lambda *a, **k: True
     frappe_mod.get_all = lambda *a, **k: []
+    frappe_mod.get_list = lambda *a, **k: []
+    frappe_mod.get_doc = lambda *a, **k: None
+    frappe_mod.new_doc = lambda *a, **k: None
+    frappe_mod.session = types.SimpleNamespace(user="tester@example.com")
+    frappe_mod.get_traceback = lambda: ""
+    frappe_mod.log_error = lambda *a, **k: None
     frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
         has_field=lambda fieldname: True, fields=[],
     )
     frappe_mod.db = types.SimpleNamespace(
+        # DocType/record mặc định coi như tồn tại (stub cũ không có `exists`;
+        # thêm với giá trị False làm các cổng `db.exists("DocType", …)` chặn oan).
+        exists=lambda *a, **k: True,
         get_value=lambda *a, **k: None,
         get_single_value=lambda *a, **k: None,
     )
@@ -1424,6 +1433,252 @@ def test_description_templates_samples_server():
     assert bare == "Cửa đơn", bare
 
 
+class _FakeQuotationDoc:
+    """Doc Quotation giả tối thiểu cho luồng cập nhật nháp."""
+
+    def __init__(self, name, data=None):
+        object.__setattr__(self, "name", name)
+        object.__setattr__(self, "_data", dict(data or {}))
+        object.__setattr__(self, "meta", types.SimpleNamespace(
+            has_field=lambda fieldname: True, fields=[]))
+        object.__setattr__(self, "saved", 0)
+
+    def get(self, key, default=None):
+        return self._data.get(key, default)
+
+    def set(self, key, value):
+        self._data[key] = list(value) if key in ("items", "taxes") else value
+
+    def append(self, key, row):
+        self._data.setdefault(key, [])
+        self._data[key].append(row)
+
+    def save(self):
+        object.__setattr__(self, "saved", self.saved + 1)
+
+    def __getattr__(self, key):
+        if key in self._data:
+            return self._data[key]
+        raise AttributeError(key)
+
+    def __setattr__(self, key, value):
+        if key in ("name", "_data", "meta", "saved"):
+            object.__setattr__(self, key, value)
+        else:
+            self._data[key] = value
+
+
+def _setup_update_stubs(module, existing_doc, allow_write=True):
+    frappe_mod = module.frappe
+    state = {"new_doc": 0, "list_filters": None, "permissions": []}
+
+    def _get_all(doctype, filters=None, fields=None, limit_page_length=0,
+                 pluck=None, **kw):
+        if doctype == "Item":
+            wanted = (filters or {}).get("name", ["in", []])
+            names = wanted[1] if isinstance(wanted, list) and len(wanted) > 1 else []
+            rows = [{"name": "SP-MOI", "item_name": "Cửa mới", "image": "",
+                     "stock_uom": "Bộ", "sales_uom": ""}]
+            rows = [r for r in rows if r["name"] in names]
+            return [r.get(pluck) for r in rows] if pluck else rows
+        if doctype == "UOM":
+            wanted = (filters or {}).get("name", ["in", []])
+            names = wanted[1] if isinstance(wanted, list) and len(wanted) > 1 else []
+            found = [n for n in ("Bộ",) if n in names]
+            return found if pluck else [{"name": n} for n in found]
+        return []
+
+    def _get_value(doctype, name, field=None, *a, **kw):
+        if doctype == "Company":
+            if field == "default_currency":
+                return "VND"
+            if field == "cost_center":
+                return "CC-1"
+        return None
+
+    def _exists(doctype, name, *a, **kw):
+        if doctype == "Quotation":
+            return name == "QTN-01"
+        return doctype in ("Customer", "Price List", "User", "UOM", "Currency")
+
+    frappe_mod.get_all = _get_all
+    frappe_mod.get_list = lambda *a, **k: []
+    frappe_mod.get_doc = lambda doctype, name: existing_doc if doctype == "Quotation" else None
+    frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=lambda fieldname: True, fields=[])
+    frappe_mod.db = types.SimpleNamespace(
+        exists=_exists, get_value=_get_value, get_single_value=lambda *a, **k: None)
+    frappe_mod.has_permission = lambda *a, **k: allow_write
+    frappe_mod.get_traceback = lambda: ""
+    frappe_mod.log_error = lambda *a, **k: None
+    frappe_mod.session = types.SimpleNamespace(user="tester@example.com")
+
+    def _new_doc(*a, **k):
+        state["new_doc"] += 1
+        return _FakeQuotationDoc("MOI", {})
+    frappe_mod.new_doc = _new_doc
+    module._report_helpers = lambda: None
+    return state
+
+
+def _sample_quotation_row():
+    result = {
+        "lines": [
+            {"item_code": "SP-MOI", "item_name": "Cửa mới", "cost_bucket": "VL_NHOM",
+             "qty": 1, "total_qty": 1, "unit": "Bộ", "unit_price": 100,
+             "line_total": 100},
+        ],
+        "cost_template": {"GIA_BAN": 1000, "GIA_VAT": 1100},
+        "errors": {},
+    }
+    return {
+        "item_code": "SP-MOI", "item_name": "Cửa mới",
+        "description": "Cửa mới", "params_text": "",
+        "qty": 2, "uom": "Bộ", "price_before_vat": 1000,
+        "unit_price": 1000, "amount": 2000, "calc_status": "priced",
+        "al_bom": "BOM-1", "al_bom_version": "V1",
+        "al_bom_vars": json.dumps({"W_mm": 1000}),
+        "result": result, "al_bom_result": json.dumps(result),
+    }
+
+
+def test_list_quotations_only_draft_and_submit():
+    module, frappe_mod = _load_module()
+    filters_seen = {}
+
+    def _get_all(doctype, filters=None, fields=None, limit_page_length=0, **kw):
+        if doctype == "Quotation Item":
+            field = next(iter(filters or {}), "")
+            return [{"parent": "Q1"}, {"parent": "Q2"}, {"parent": "Q3"}]
+        return []
+
+    def _get_list(doctype, filters=None, fields=None, **kw):
+        filters_seen.update(filters or {})
+        return [
+            {"name": "Q1", "party_name": "KH-1", "customer_name": "Khách 1",
+             "transaction_date": "2026-12-20", "valid_till": "2026-12-30",
+             "grand_total": 1000, "currency": "VND", "status": "Draft",
+             "company": "CT1", "docstatus": 0},
+            {"name": "Q2", "party_name": "KH-2", "customer_name": "Khách 2",
+             "transaction_date": "2026-12-20", "valid_till": "2026-12-30",
+             "grand_total": 2000, "currency": "VND", "status": "Open",
+             "company": "CT1", "docstatus": 1},
+            {"name": "Q3", "party_name": "KH-3", "customer_name": "Khách 3",
+             "transaction_date": "2026-12-20", "valid_till": "",
+             "grand_total": 3000, "currency": "VND", "status": "Cancelled",
+             "company": "CT1", "docstatus": 2},
+        ]
+
+    frappe_mod.get_all = _get_all
+    frappe_mod.get_list = _get_list
+    frappe_mod.has_permission = lambda *a, **k: True
+    payload = module.get_quotation_list(search="", limit=20, page=1)
+    assert filters_seen.get("docstatus") == ["in", [0, 1]], filters_seen
+    names = [q["name"] for q in payload["items"]]
+    assert names == ["Q1", "Q2"], names
+    assert payload["items"][0]["editable"] is True
+    assert payload["items"][0]["status_label"] == "Nháp"
+    assert payload["items"][1]["editable"] is False
+    assert payload["items"][1]["is_submitted"] is True
+    assert payload["items"][1]["status_label"] == "Đã submit"
+    # Bí danh cùng kết quả.
+    alias = module.list_quotations_for_pricing(search="", limit=20, page=1)
+    assert [q["name"] for q in alias["items"]] == ["Q1", "Q2"]
+    print("ok - danh sách tải báo giá chỉ trả Nháp/Đã submit kèm nhãn + editable")
+
+
+def test_load_quotation_for_pricing_flags():
+    module, frappe_mod = _load_module()
+    frappe_mod.has_permission = lambda *a, **k: True
+    rows = [{"id": "loaded-1", "product_name": "Cửa"}]
+
+    def _payload_for(ds):
+        doc = _FakeQuotationDoc("QTN-01", {
+            "docstatus": ds, "status": "Draft" if ds == 0 else "Open",
+            "taxes": [], "terms": "", "grand_total": 1000, "currency": "VND",
+        })
+        return doc
+
+    module._resolve_quotation_payload = lambda q: (_payload_for(0), "", rows)
+    draft = module.load_quotation_for_pricing("QTN-01")
+    assert draft["docstatus"] == 0 and draft["editable"] is True
+    assert draft["can_update"] is True and draft["is_submitted"] is False
+    assert draft["status_label"] == "Nháp", draft["status_label"]
+    assert draft["quote_info"]["editable"] is True
+    assert draft["rows"] == rows
+
+    module._resolve_quotation_payload = lambda q: (_payload_for(1), "", rows)
+    submitted = module.load_quotation_for_pricing("QTN-01")
+    assert submitted["docstatus"] == 1 and submitted["editable"] is False
+    assert submitted["can_update"] is False and submitted["is_submitted"] is True
+    assert submitted["status_label"] == "Đã submit", submitted["status_label"]
+    assert submitted["quote_info"]["can_update"] is False
+
+    module._resolve_quotation_payload = lambda q: (_payload_for(2), "", rows)
+    try:
+        module.load_quotation_for_pricing("QTN-01")
+        raise AssertionError("báo giá đã huỷ phải bị chặn")
+    except Exception as exc:
+        assert "đã huỷ" in str(exc), str(exc)
+    print("ok - load_quotation_for_pricing trả đúng cờ nháp/đã submit")
+
+
+def test_update_quotation_guard_submitted_and_update_items():
+    module, frappe_mod = _load_module()
+    closed = _FakeQuotationDoc("QTN-01", {
+        "docstatus": 1, "company": "CT1", "items": [{"name": "OLD"}]})
+    _setup_update_stubs(module, closed)
+    try:
+        module.update_quotation_from_rows(
+            quotation="QTN-01", customer="KH-1",
+            transaction_date="2026-12-21", rows=json.dumps([_sample_quotation_row()]),
+        )
+        raise AssertionError("báo giá đã submit phải bị chặn")
+    except Exception as exc:
+        assert "đã submit — không sửa được" in str(exc), str(exc)
+    assert closed.saved == 0, "không được gọi save() trên báo giá đã submit"
+
+    draft = _FakeQuotationDoc("QTN-01", {
+        "docstatus": 0, "company": "CT1", "party_name": "KH-CU",
+        "items": [{"name": "OLD", "item_code": "SP-CU"}],
+        "taxes": [{"name": "TAX-OLD"}],
+    })
+    state = _setup_update_stubs(module, draft)
+    result = module.update_quotation_from_rows(
+        quotation="QTN-01", customer="KH-1", transaction_date="2026-12-21",
+        valid_till="", note="Ghi chú mới", vat_rate=0,
+        rows=json.dumps([_sample_quotation_row()]), payment_terms="",
+        project="", contact_person="", contact_mobile="", contact_email="",
+        customer_address="", price_list="Standard Selling", currency="VND",
+        prepared_by="tester@example.com", taxes_and_charges="",
+        payment_terms_template="",
+    )
+    assert result["quotation"] == "QTN-01", result
+    assert result["updated"] is True, result
+    assert draft.saved == 1, "phải save() đúng phiếu nháp cũ"
+    assert state["new_doc"] == 0, "cập nhật ⛔ tạo phiếu mới"
+    assert draft.name == "QTN-01"
+    items = draft.get("items")
+    assert len(items) == 1 and items[0]["item_code"] == "SP-MOI", items
+    assert items[0]["qty"] == 2 and items[0]["al_bom"] == "BOM-1", items
+    assert draft.get("party_name") == "KH-1", draft.get("party_name")
+    assert draft.get("taxes") == [], "phải thay toàn bộ bảng thuế theo dữ liệu mới"
+
+    forbidden = _FakeQuotationDoc("QTN-01", {"docstatus": 0, "company": "CT1"})
+    _setup_update_stubs(module, forbidden, allow_write=False)
+    try:
+        module.update_quotation_from_rows(
+            quotation="QTN-01", customer="KH-1",
+            transaction_date="2026-12-21",
+            rows=json.dumps([_sample_quotation_row()]),
+        )
+        raise AssertionError("thiếu quyền write phải bị chặn")
+    except Exception as exc:
+        assert "không có quyền sửa báo giá" in str(exc), str(exc)
+    assert forbidden.saved == 0
+    print("ok - update_quotation_from_rows chặn submit/thiếu quyền, cập nhật đúng phiếu + items")
+
+
 def main():
     tests = [
         test_split_description_and_params,
@@ -1452,6 +1707,9 @@ def main():
         test_get_variable_groups_tra_ve_vai_tro_metadata,
         test_glass_master_query_and_color_options_dynamic,
         test_description_templates_samples_server,
+        test_list_quotations_only_draft_and_submit,
+        test_load_quotation_for_pricing_flags,
+        test_update_quotation_guard_submitted_and_update_items,
     ]
     passed = 0
     for fn in tests:

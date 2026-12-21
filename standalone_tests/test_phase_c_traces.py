@@ -1925,6 +1925,115 @@ def test_representative_glass_rule_uses_selected_glass_master():
         st.get_all = orig
 
 
+def test_b6_old_div_by_zero_template_and_preview_no_crash():
+    """Template cũ `DON_GIA_M2 = GIA_BAN / TONG_M2` với TONG_M2=0.
+
+    Engine ⛔ ném fatal/500: khoản mục đó tạm tính 0, có cảnh báo tiếng Việt
+    nêu nhãn khoản mục, các khoản mục sau vẫn tính; `preview_bom_pricing`
+    không crash.
+    """
+    import types
+
+    utils = sys.modules["frappe.utils"]
+    missing = object()
+    added = {}
+    for name, value in (
+        ("cint", lambda value=0: int(value or 0)),
+        ("escape_html", lambda value: str(value or "")),
+        ("getdate", lambda value: value),
+        ("today", lambda: "2026-12-19"),
+    ):
+        added[name] = getattr(utils, name, missing)
+        setattr(utils, name, value)
+    had_perm = hasattr(base._STUB, "has_permission")
+    orig_perm = getattr(base._STUB, "has_permission", None)
+    had_dict = hasattr(base._STUB, "_dict")
+    orig_dict = getattr(base._STUB, "_dict", None)
+    base._STUB.has_permission = lambda *a, **k: True
+    base._STUB._dict = lambda data=None, **kw: dict(data or {}, **kw)
+
+    div_zero_items = [
+        {"line_code": "TONG_M2", "line_label": "Tổng diện tích",
+         "calc_formula": "0"},
+        {"line_code": "DON_GIA_M2", "line_label": "Đơn giá m2",
+         "calc_formula": "GIA_BAN / TONG_M2"},
+    ]
+
+    def _install_snapshot():
+        orch0 = base._prepare_orchestrator(dict(base.EXTRA))
+        version_doc = base._STUB.docs[("AL BOM Version", "ALBOMV-1")]
+        snap = json.loads(version_doc.get("cost_template_snapshot"))
+        snap["items"] = list(snap.get("items") or []) + list(div_zero_items)
+        version_doc._data["cost_template_snapshot"] = json.dumps(snap)
+        base._STUB.cached_docs[("AL BOM Version", "ALBOMV-1")] = version_doc
+        return orch0
+
+    try:
+        # 1) B6: không ném fatal, cảnh báo đọc được + giá trị 0 an toàn.
+        orch = _install_snapshot()
+        orch.b0_version_pinning()
+        orch.b1_gather_inputs()
+        orch.b2_prefetch_master_data()
+        orch.b3_build_formulas()
+        orch.b4_calculate_bom_items()
+        orch.b5_aggregate_cost_buckets()
+        raised = None
+        try:
+            orch.b6_calculate_cost_template()
+        except Exception as exc:  # noqa: BLE001 — test muốn bắt mọi lỗi fatal
+            raised = exc
+        assert raised is None, "template cũ chia 0 ⛔ được ném fatal: %r" % raised
+        assert orch.cost_result.get("DON_GIA_M2") in (0, 0.0, None), (
+            orch.cost_result.get("DON_GIA_M2"))
+        assert orch.cost_engine_errors, "phải có cảnh báo trong cost_engine_errors"
+        joined = " ".join(str(v) for v in orch.cost_engine_errors.values())
+        assert "Đơn giá m2" in joined, joined
+        assert "tính lại" in joined, joined
+        assert "division by zero" not in joined.lower(), joined
+        assert "DON_GIA_M2" not in joined, joined
+        assert orch.gia_vat == base.EXPECTED_GIA_VAT, orch.gia_vat
+
+        # 2) preview_bom_pricing: cùng dữ liệu cũ ⇒ trả kết quả + cảnh báo,
+        # ⛔ không ném traceback.
+        _install_snapshot()
+        import alumglass.api.pricing_center as pc
+        params = {
+            "al_bom": "BOM-1", "al_bom_version": "ALBOMV-1",
+            "al_bom_vars": json.dumps({"extra_vars": dict(base.EXTRA)}),
+            "item_code": "KINH-01", "item_name": "Cửa",
+            "parent": "new-pricing-center", "parenttype": "Quotation",
+        }
+        res = pc.preview_bom_pricing(params=json.dumps(params), price_list="", currency="")
+        assert res.get("gia_vat") == base.EXPECTED_GIA_VAT, res.get("gia_vat")
+        ct_errs = ((res.get("errors") or {}).get("cost_template") or {})
+        assert "DON_GIA_M2" in ct_errs, ct_errs
+        assert "Đơn giá m2" in str(ct_errs.get("DON_GIA_M2")), ct_errs
+        assert "division by zero" not in str(ct_errs).lower(), ct_errs
+    finally:
+        for name, value in added.items():
+            if value is missing:
+                try:
+                    delattr(utils, name)
+                except Exception:
+                    pass
+            else:
+                setattr(utils, name, value)
+        if had_perm:
+            base._STUB.has_permission = orig_perm
+        else:
+            try:
+                delattr(base._STUB, "has_permission")
+            except Exception:
+                pass
+        if had_dict:
+            base._STUB._dict = orig_dict
+        else:
+            try:
+                delattr(base._STUB, "_dict")
+            except Exception:
+                pass
+
+
 # ═══════════════════════════════════════════════════════════════════
 # Runner
 # ═══════════════════════════════════════════════════════════════════

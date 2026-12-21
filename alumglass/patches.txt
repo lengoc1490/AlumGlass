@@ -45,3 +45,4 @@ alumglass.patches.v1_0.import_sample_master_data
 alumglass.patches.v1_0.seed_sample_bom_example
 alumglass.patches.v1_0.sync_sample_master_data_20261219
 alumglass.patches.v1_0.sync_sample_master_data_20261221
+alumglass.patches.v1_0.normalize_cost_template_div_by_zero

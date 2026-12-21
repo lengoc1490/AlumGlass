@@ -2530,15 +2530,17 @@ class BomOrchestrator:
         self._var_label_cache[var_name] = (known, label)
         return self._var_label_cache[var_name]
 
-    def _readable_formula_errors(self, errors):
+    def _readable_formula_errors(self, errors, field_labels=None):
         """Đổi lỗi eval thô (Python) thành câu người đọc được.
 
-        Chỉ đổi đúng ca đã gặp thật: `name '<biến>' is not defined` — công
-        thức đọc biến chưa có giá trị ⇒ nêu NHÃN biến + việc cần làm. Lỗi
-        khác giữ nguyên văn để không che mất thông tin chẩn đoán. Nguyên văn
-        luôn được ghi vào log phía máy chủ để support đối chiếu.
+        `name '<biến>' is not defined` → nêu NHÃN biến + việc cần làm.
+        Khi `field_labels` được truyền, lỗi chia cho 0 / lỗi công thức khác
+        cũng đổi sang câu tiếng Việt nêu nhãn khoản mục (⛔ phơi
+        "division by zero" hay thông điệp Python). Nguyên văn luôn được ghi
+        vào log phía máy chủ để support đối chiếu.
         """
-        out = humanize_errors(errors, self._variable_label)
+        out = humanize_errors(
+            errors, self._variable_label, field_labels=field_labels)
         for key, message in (errors or {}).items():
             if out.get(key) == message:
                 continue
@@ -2548,6 +2550,16 @@ class BomOrchestrator:
             except Exception:
                 pass
         return out
+
+    def _formula_fatal_error_entry(self, exc):
+        """Dựng bảng lỗi `{khoá: thông điệp}` cho một lỗi fatal của engine.
+
+        Lỗi fatal (chia 0, vượt ngân sách, công thức lỗi cú pháp...) không
+        được làm đứt cả request: quy về khuôn `last_errors` để
+        `_readable_formula_errors` đổi sang câu tiếng Việt theo nhãn khoản mục.
+        """
+        field_name = str(getattr(exc, "field_name", "") or "").strip()
+        return {field_name or "__engine__": str(exc)}
 
     def _glass_row_label(self, item):
         """Nhãn đọc được của vị trí kính — ưu tiên tên dòng, rồi tên vật tư."""
@@ -4506,31 +4518,70 @@ class BomOrchestrator:
         from formula_builder.formula_utils.engine_public import FormulaEngine
         from alumglass.engine.engine_cache import BOM_ENGINE_CACHE, make_key
 
+        # Nhãn người-đọc cho từng công thức dòng vật tư — câu cảnh báo khi
+        # chia 0/lỗi công thức nêu tên dòng thay vì khoá kỹ thuật.
+        field_labels = {}
+        for bom_item in (self.bom_items or []):
+            slug = str(bom_item.get("slug") or "").strip()
+            if not slug:
+                continue
+            label = (str(bom_item.get("line_name") or "").strip()
+                     or self._item_names.get(
+                         str(bom_item.get("item_code") or ""), "")
+                     or "Dòng vật tư")
+            for fname, suffix in (
+                ("width", "chiều rộng"), ("height", "chiều cao"),
+                ("qty", "số lượng"), ("unit_qty", "quy cách"),
+                ("total_qty", "tổng số lượng"), ("line_total", "thành tiền"),
+            ):
+                field_labels["%s__%s" % (slug, fname)] = "%s — %s" % (
+                    label, suffix)
+
         # Cache engine theo NỘI DUNG công thức: cùng một BOM thì công thức y hệt
         # nhau dù sản phẩm khác kích thước/đầu vào ⇒ khỏi biên dịch lại DAG cho
         # từng dòng báo giá. Khởi tạo engine chiếm 97 % thời gian ở bước này.
         # Sửa công thức trong Bom Item ⇒ vân tay đổi ⇒ tự dựng engine mới.
-        engine = BOM_ENGINE_CACHE.get_or_build(
-            make_key(
-                "bom_items", self.bom_formulas, "bom_safe_funcs_v1",
-                on_error="default", default_value=0, deterministic=True,
-            ),
-            lambda: FormulaEngine(
-                formulas=self.bom_formulas,
-                safe_funcs=_engine_safe_funcs(),
-                on_error="default",
-                default_value=0,
-                deterministic=True,
-            ),
-        )
-
-        result = engine.calculate(dict(self.inputs))
+        # `zero_division_policy="allow"`: công thức cũ chia trần (vd
+        # `W_mm/n_panel - OFFSET`) không được ném fatal giết cả request; ghi
+        # cảnh báo người-đọc-được rồi tạm tính 0 cho đúng công thức đó.
+        raw_errors = {}
+        try:
+            engine = BOM_ENGINE_CACHE.get_or_build(
+                make_key(
+                    "bom_items", self.bom_formulas, "bom_safe_funcs_v1",
+                    on_error="default", default_value=0, deterministic=True,
+                    zero_division_policy="allow",
+                ),
+                lambda: FormulaEngine(
+                    formulas=self.bom_formulas,
+                    safe_funcs=_engine_safe_funcs(),
+                    on_error="default",
+                    default_value=0,
+                    deterministic=True,
+                    zero_division_policy="allow",
+                ),
+            )
+            result = engine.calculate(dict(self.inputs))
+            raw_errors = getattr(engine, "last_errors", {}) or {}
+        except Exception as exc:
+            # Lỗi fatal còn lại của Formula Builder (vượt ngân sách, công thức
+            # hỏng...) ⇒ ghi log chẩn đoán, trả cảnh báo tiếng Việt, tiếp tục
+            # với giá trị 0 thay vì 500 cho cả báo giá.
+            try:
+                frappe.log_error(
+                    title="AlumGlass: lỗi công thức BOM (B4)",
+                    message="Quotation Item %s — %s" % (
+                        self.quotation_item_name, exc))
+            except Exception:
+                pass
+            raw_errors = self._formula_fatal_error_entry(exc)
+            result = {}
         # B5 FB-max: thu thập lỗi structured — 1 dòng lỗi KHÔNG chết cả BOM.
-        # Div-by-zero vẫn fatal (errors.py) → phải chặn ở nguồn data.
         # F2/D9: MERGE (không gán đè) — cảnh báo đã ghi từ B2 (tra giá/rule)
         # nằm trong self.bom_engine_errors phải được giữ lại.
         self.bom_engine_errors.update(
-            self._readable_formula_errors(engine.last_errors))
+            self._readable_formula_errors(
+                raw_errors, field_labels=field_labels))
         # Cảnh báo phát sinh TRONG lúc engine tính (lookup_rule thiếu mã...) —
         # hút về túi BOM trước khi ghi kết quả.
         self._drain_engine_warnings()
@@ -4966,26 +5017,58 @@ class BomOrchestrator:
         # `result.errors` (CalculationResult) → `engine.last_errors` (lõi 31.x
         # trả thẳng `engine.last_errors.copy()`, xem `_collect_errors` của FFE).
 
+        # Nhãn người-đọc cho từng khoản mục cost template — câu cảnh báo nêu
+        # đúng tên khoản mục (vd "Đơn giá m2"), ⛔ phơi line_code kỹ thuật.
+        cost_field_labels = {}
+        for item in snap.get("items", []) or []:
+            code = str(item.get("line_code") or "").strip()
+            if not code:
+                continue
+            label = str(item.get("line_label") or "").strip()
+            if label:
+                cost_field_labels[code] = label
+
         # Context = extra_context ⊕ inputs, ĐÚNG như FFE vẫn hợp nhất
         # (`context = {**extra_context, **inputs}`).
         # 🔴 ĐỪNG rút gọn thành `self.inputs`: `extra_context` còn mang
         # `self.buckets` + default 0 cho mã bucket được tham chiếu (dựng ngay
         # trên). Chỉ truyền inputs là MẤT SẠCH bucket ⇒ giá sai âm thầm, ⛔ không
         # có exception nào.
-        engine = COST_ENGINE_CACHE.get_or_build(
-            make_key(
-                "cost_template", global_formulas, "bom_safe_funcs_v1",
-                on_error="default", default_value=0, deterministic=True,
-            ),
-            lambda: FormulaEngine(
-                formulas=global_formulas,
-                safe_funcs=_engine_safe_funcs(),
-                on_error="default",
-                default_value=0,
-                deterministic=True,
-            ),
-        )
-        result = engine.calculate({**extra_context, **self.inputs})
+        # `zero_division_policy="allow"`: template cũ còn `GIA_BAN / TONG_M2`
+        # (chưa dùng safe_div) khi dòng mới chưa có kích thước ⇒ TONG_M2 = 0.
+        # Không được ném fatal làm hỏng cả lần thêm nhiều sản phẩm: ghi lỗi
+        # theo từng công thức, gán 0 cho khoản mục đó, các khoản mục sau vẫn tính.
+        raw_errors = {}
+        try:
+            engine = COST_ENGINE_CACHE.get_or_build(
+                make_key(
+                    "cost_template", global_formulas, "bom_safe_funcs_v1",
+                    on_error="default", default_value=0, deterministic=True,
+                    zero_division_policy="allow",
+                ),
+                lambda: FormulaEngine(
+                    formulas=global_formulas,
+                    safe_funcs=_engine_safe_funcs(),
+                    on_error="default",
+                    default_value=0,
+                    deterministic=True,
+                    zero_division_policy="allow",
+                ),
+            )
+            result = engine.calculate({**extra_context, **self.inputs})
+            raw_errors = getattr(engine, "last_errors", {}) or {}
+        except Exception as exc:
+            # Lỗi fatal còn lại (vượt ngân sách/công thức hỏng): ghi log chẩn
+            # đoán rồi trả cảnh báo tiếng Việt, tạm tính 0 thay vì 500.
+            try:
+                frappe.log_error(
+                    title="AlumGlass: lỗi công thức mẫu tính giá (B6)",
+                    message="Quotation Item %s — %s" % (
+                        self.quotation_item_name, exc))
+            except Exception:
+                pass
+            raw_errors = self._formula_fatal_error_entry(exc)
+            result = {}
 
         values = result
         self.cost_result = dict(values)
@@ -4995,7 +5078,7 @@ class BomOrchestrator:
         self.gia_vat = self._resolve_final_price()
         # B5 FB-max: lỗi structured từ cost template — lưu trong al_bom_result.
         self.cost_engine_errors = self._readable_formula_errors(
-            engine.last_errors)
+            raw_errors, field_labels=cost_field_labels)
         # F2/D9: cảnh báo phát sinh khi tính cost template (lookup_rule thiếu mã
         # trong calc_formula...) → túi cost_template, không bỏ rơi.
         self._drain_engine_warnings(bag=self.cost_engine_errors)

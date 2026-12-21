@@ -2989,9 +2989,41 @@ def get_bom_detail(bom_code, bom_version=""):
     }
 
 
+def _quotation_pricing_access(docstatus):
+    """Nhãn + cờ sửa được của 1 Quotation theo docstatus (tiếng Việt).
+
+    Chỉ báo giá NHÁP (docstatus 0) mới sửa/cập nhật được từ Pricing Center;
+    báo giá đã submit chỉ xem; báo giá huỷ không đưa vào luồng.
+    """
+    ds = cint(docstatus)
+    if ds == 0:
+        return {
+            "docstatus": 0,
+            "status_label": _("Nháp"),
+            "editable": True,
+            "can_update": True,
+            "is_submitted": False,
+        }
+    if ds == 1:
+        return {
+            "docstatus": 1,
+            "status_label": _("Đã submit"),
+            "editable": False,
+            "can_update": False,
+            "is_submitted": True,
+        }
+    return {
+        "docstatus": ds,
+        "status_label": _("Đã huỷ"),
+        "editable": False,
+        "can_update": False,
+        "is_submitted": False,
+    }
+
+
 @frappe.whitelist()
 def get_quotation_list(search="", limit=20, page=1):
-    """Danh sách báo giá đã có dòng sản phẩm AlumGlass để tải lại."""
+    """Danh sách báo giá NHÁP/ĐÃ SUBMIT có dòng sản phẩm AlumGlass để tải lại."""
     _require_read("Quotation")
     keyword = _fold_text(str(search or "").strip()[:100])
     try:
@@ -3025,7 +3057,7 @@ def get_quotation_list(search="", limit=20, page=1):
     try:
         quotes = frappe.get_list(
             "Quotation",
-            filters={"name": ["in", names]},
+            filters={"name": ["in", names], "docstatus": ["in", [0, 1]]},
             fields=[
                 "name", "customer_name", "party_name", "transaction_date", "valid_till",
                 "grand_total", "currency", "status", "company", "docstatus", "modified",
@@ -3037,12 +3069,17 @@ def get_quotation_list(search="", limit=20, page=1):
         quotes = []
     out = []
     for q in quotes:
+        ds = cint(q.get("docstatus"))
+        # Chỉ nháp/đã submit — không đưa báo giá đã huỷ vào danh sách tải lại.
+        if ds not in (0, 1):
+            continue
         customer = str(q.get("customer_name") or q.get("party_name") or "")
         haystack = _fold_text(" ".join(str(q.get(k) or "") for k in (
             "name", "customer_name", "party_name", "status", "company",
         )))
         if keyword and keyword not in haystack:
             continue
+        access = _quotation_pricing_access(ds)
         out.append({
             "name": q.get("name"),
             "customer": q.get("party_name") or "",
@@ -3053,7 +3090,11 @@ def get_quotation_list(search="", limit=20, page=1):
             "currency": q.get("currency") or "",
             "status": q.get("status") or "",
             "company": q.get("company") or "",
-            "docstatus": cint(q.get("docstatus")),
+            "docstatus": ds,
+            "status_label": access["status_label"],
+            "editable": access["editable"],
+            "can_update": access["can_update"],
+            "is_submitted": access["is_submitted"],
         })
     total = len(out)
     start = (page_n - 1) * limit_n
@@ -3067,17 +3108,38 @@ def get_quotation_list(search="", limit=20, page=1):
 
 
 @frappe.whitelist()
+def list_quotations_for_pricing(search="", limit=20, page=1):
+    """Bí danh `get_quotation_list` (tên gọi theo yêu cầu luồng tải báo giá)."""
+    return get_quotation_list(search=search, limit=limit, page=page)
+
+
+@frappe.whitelist()
 def load_quotation_for_pricing(quotation):
-    """Tải lại 1 báo giá đã lưu (thông tin đầu + dòng + kết quả đã tính)."""
+    """Tải lại 1 báo giá NHÁP/ĐÃ SUBMIT (đầu + dòng + kết quả đã tính)."""
     doc, prepared_field, rows = _resolve_quotation_payload(quotation)
-    return {
+    ds = cint(doc.get("docstatus"))
+    if ds not in (0, 1):
+        frappe.throw(_(
+            "Báo giá '{0}' đã huỷ nên không tải để xem/sửa được. "
+            "Chọn báo giá nháp hoặc đã submit khác."
+        ).format(doc.name))
+    access = _quotation_pricing_access(ds)
+    quote_info = _quotation_quote_info(doc, prepared_field)
+    quote_info.update({
+        "status_label": access["status_label"],
+        "editable": access["editable"],
+        "can_update": access["can_update"],
+        "is_submitted": access["is_submitted"],
+    })
+    payload = {
         "quotation": doc.name,
         "loaded_quotation": doc.name,
         "status": doc.get("status") or "",
-        "docstatus": cint(doc.get("docstatus")),
-        "quote_info": _quotation_quote_info(doc, prepared_field),
+        "quote_info": quote_info,
         "rows": rows,
     }
+    payload.update(access)
+    return payload
 
 
 @frappe.whitelist()
@@ -3180,13 +3242,58 @@ def preview_bom_pricing(params=None, price_list="", currency=""):
 
     line_count = _estimate_bom_line_count(engine_params)
     threshold = _get_async_threshold()
-    if line_count <= threshold:
-        from alumglass.engine.bom_orchestrator import BomOrchestrator
-        result = BomOrchestrator(
-            quotation_item_name=None, params=engine_params, persist=False,
-        ).run()
-        return _normalize_bom_response(result)
-    return _enqueue_preview(engine_params, line_count)
+    try:
+        if line_count <= threshold:
+            from alumglass.engine.bom_orchestrator import BomOrchestrator
+            result = BomOrchestrator(
+                quotation_item_name=None, params=engine_params, persist=False,
+            ).run()
+            return _normalize_bom_response(result)
+        return _enqueue_preview(engine_params, line_count)
+    except Exception as exc:
+        # Lỗi nghiệp vụ/quyền đã có câu tiếng Việt — giữ nguyên, ⛔ nuốt.
+        try:
+            pass_through = isinstance(exc, (frappe.PermissionError, frappe.ValidationError))
+        except Exception:
+            pass_through = False
+        if pass_through:
+            raise
+        # Lỗi công thức/engine chưa lường trước: ghi log chẩn đoán, trả câu
+        # người đọc được kèm lối xử lý thay vì traceback 500 ra màn hình.
+        try:
+            frappe.log_error(
+                title="pricing_center: preview_bom_pricing lỗi",
+                message=frappe.get_traceback())
+        except Exception:
+            pass
+        message = ""
+        try:
+            from formula_builder.formula_utils.errors import (
+                FormulaBudgetExceeded, FormulaZeroDivisionError)
+            if isinstance(exc, FormulaZeroDivisionError):
+                message = _(
+                    "Công thức tính giá bị chia cho 0 — kiểm tra lại kích thước, "
+                    "số lượng đầu vào rồi bấm «Tính lại»."
+                )
+            elif isinstance(exc, FormulaBudgetExceeded):
+                message = _(
+                    "Công thức tính giá quá phức tạp nên chưa tính được. "
+                    "Nhờ quản trị rút gọn công thức rồi thử lại."
+                )
+        except Exception:
+            message = ""
+        if not message:
+            try:
+                from alumglass.api import _bom_error_message
+                message = _bom_error_message(exc)
+            except Exception:
+                message = ""
+        if not message:
+            message = _(
+                "Chưa tính được giá. Kiểm tra lại kích thước, tham số đầu vào "
+                "rồi bấm «Tính lại»; nếu vẫn lỗi, báo quản trị."
+            )
+        frappe.throw(message, frappe.ValidationError)
 
 
 def _color_options():
@@ -3796,21 +3903,43 @@ def _friendly_preview_result(row):
     return result if isinstance(result, dict) and result else None
 
 
-@frappe.whitelist()
-def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=None,
-                               note="", vat_rate=0, rows=None, payment_terms="",
-                               project="", contact_person="", contact_mobile="",
-                               contact_email="", customer_address="", price_list="",
-                               currency="", prepared_by="", taxes_and_charges="",
-                               payment_terms_template=""):
-    """Tạo Quotation nháp (docstatus 0) từ các dòng đã tính giá của trang Pricing Center.
+def _save_quotation_from_rows(quotation=None, customer=None, transaction_date=None,
+                              valid_till=None, note="", vat_rate=0, rows=None,
+                              payment_terms="", project="", contact_person="",
+                              contact_mobile="", contact_email="",
+                              customer_address="", price_list="", currency="",
+                              prepared_by="", taxes_and_charges="",
+                              payment_terms_template=""):
+    """Tạo mới hoặc cập nhật Quotation nháp từ các dòng đã tính giá.
 
-    Quyền: cần `create` trên Quotation; `doc.insert()` chạy đầy đủ validate của
-    ERPNext + `preview_guard` (dòng lệch tham số được tính lại server-side).
-    Các trường thông tin báo giá (liên hệ, công trình, điều khoản, bảng giá…)
-    là TUỲ CHỌN — gọi kiểu cũ chỉ với các tham số lõi vẫn chạy như trước.
+    `quotation` rỗng ⇒ tạo Quotation mới. `quotation` có tên ⇒ cập nhật đúng
+    phiếu đó (chỉ docstatus 0 — nháp), giữ nguyên `name`, thay toàn bộ dòng và
+    tính lại thuế/tổng qua luồng Frappe chuẩn (`doc.save()`).
     """
-    if not frappe.has_permission("Quotation", "create"):
+    qname = str(quotation or "").strip()
+    is_update = bool(qname)
+    existing = None
+    if is_update:
+        if not frappe.db.exists("Quotation", qname):
+            frappe.throw(_(
+                "Không tìm thấy báo giá '{0}'. Có thể báo giá đã bị xoá — tải lại danh sách."
+            ).format(qname))
+        if not frappe.has_permission("Quotation", "write", doc=qname):
+            frappe.throw(
+                _("Bạn không có quyền sửa báo giá này. Liên hệ quản trị để được cấp quyền Báo giá."),
+                frappe.PermissionError,
+            )
+        existing = frappe.get_doc("Quotation", qname)
+        existing_ds = cint(existing.get("docstatus"))
+        if existing_ds == 1:
+            frappe.throw(_(
+                "Báo giá '{0}' đã submit — không sửa được. Vui lòng tạo báo giá nháp mới."
+            ).format(qname))
+        if existing_ds != 0:
+            frappe.throw(_(
+                "Báo giá '{0}' đã huỷ — không sửa được. Vui lòng tạo báo giá nháp mới."
+            ).format(qname))
+    elif not frappe.has_permission("Quotation", "create"):
         frappe.throw(
             _("Bạn không có quyền tạo báo giá. Liên hệ quản trị để được cấp quyền Báo giá."),
             frappe.PermissionError,
@@ -4085,7 +4214,12 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
             "al_gia_vat": totals["gia_vat"],
         })
 
-    company = _resolve_company()
+    company = ""
+    if is_update:
+        # Giữ đúng công ty của báo giá cũ để sửa nháp không đổi chủ thể kế toán.
+        company = str(existing.get("company") or "").strip()
+    if not company:
+        company = _resolve_company()
     company_currency = frappe.db.get_value("Company", company, "default_currency") or "VND"
     if price_list:
         selling_price_list = price_list
@@ -4153,13 +4287,15 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
     except Exception:
         prepared_field = ""
 
-    doc = frappe.new_doc("Quotation")
+    doc = existing if is_update else frappe.new_doc("Quotation")
     doc.quotation_to = "Customer"
     doc.party_name = customer
     doc.company = company
     doc.transaction_date = trans_date
     if valid_date:
         doc.valid_till = valid_date
+    elif is_update:
+        doc.valid_till = None
     if doc.meta.has_field("order_type"):
         doc.order_type = "Sales"
     doc.selling_price_list = selling_price_list
@@ -4174,12 +4310,17 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
         template_terms = _payment_terms_template_text(payment_terms_template)
         if template_terms:
             payment_terms = template_terms
-    if project and doc.meta.has_field("project"):
-        if not frappe.db.exists("Project", project):
-            frappe.throw(_(
-                "Không tìm thấy công trình '{0}'. Chọn lại công trình trong danh mục hoặc để trống rồi thử lại."
-            ).format(project))
-        doc.project = project
+    elif is_update and doc.meta.has_field("payment_terms_template"):
+        doc.payment_terms_template = None
+    if doc.meta.has_field("project"):
+        if project:
+            if not frappe.db.exists("Project", project):
+                frappe.throw(_(
+                    "Không tìm thấy công trình '{0}'. Chọn lại công trình trong danh mục hoặc để trống rồi thử lại."
+                ).format(project))
+            doc.project = project
+        elif is_update:
+            doc.project = None
     if contact_person and doc.meta.has_field("contact_person"):
         if not frappe.db.exists("Contact", contact_person):
             frappe.throw(_(
@@ -4205,18 +4346,29 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
         if doc.meta.has_field("contact_email"):
             doc.contact_email = contact_email or contact.get("email_id") or ""
     else:
-        if contact_mobile and doc.meta.has_field("contact_mobile"):
-            doc.contact_mobile = contact_mobile
-        if contact_email and doc.meta.has_field("contact_email"):
-            doc.contact_email = contact_email
-    if customer_address and doc.meta.has_field("customer_address"):
-        if not frappe.db.exists("Address", customer_address):
-            frappe.throw(_(
-                "Không tìm thấy địa chỉ '{0}'. Chọn lại địa chỉ hoặc để trống rồi thử lại."
-            ).format(customer_address))
-        doc.customer_address = customer_address
-        if doc.meta.has_field("address_display"):
-            doc.address_display = _compose_address_display(customer_address) or customer_address
+        if is_update and doc.meta.has_field("contact_person"):
+            doc.contact_person = None
+            if doc.meta.has_field("contact_display"):
+                doc.contact_display = ""
+        if doc.meta.has_field("contact_mobile"):
+            if contact_mobile or is_update:
+                doc.contact_mobile = contact_mobile or ""
+        if doc.meta.has_field("contact_email"):
+            if contact_email or is_update:
+                doc.contact_email = contact_email or ""
+    if doc.meta.has_field("customer_address"):
+        if customer_address:
+            if not frappe.db.exists("Address", customer_address):
+                frappe.throw(_(
+                    "Không tìm thấy địa chỉ '{0}'. Chọn lại địa chỉ hoặc để trống rồi thử lại."
+                ).format(customer_address))
+            doc.customer_address = customer_address
+            if doc.meta.has_field("address_display"):
+                doc.address_display = _compose_address_display(customer_address) or customer_address
+        elif is_update:
+            doc.customer_address = None
+            if doc.meta.has_field("address_display"):
+                doc.address_display = ""
     note_text = str(note or "").strip()
     if doc.meta.has_field("terms"):
         terms_parts = []
@@ -4229,13 +4381,18 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
             )
         if note_text:
             terms_parts.append("<p>{0}</p>".format(escape_html(note_text).replace("\n", "<br>")))
-        if terms_parts:
+        if terms_parts or is_update:
             doc.terms = "".join(terms_parts)
 
     item_meta = frappe.get_meta("Quotation Item")
+    if is_update:
+        doc.set("items", [])
     for item in prepared:
         clean = {k: v for k, v in item.items() if item_meta.has_field(k)}
         doc.append("items", clean)
+
+    if is_update:
+        doc.set("taxes", [])
 
     if taxes_and_charges:
         tpl_doc = frappe.get_doc("Sales Taxes and Charges Template", taxes_and_charges)
@@ -4264,6 +4421,8 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
                 ).format(taxes_and_charges))
             doc.append("taxes", clean_tax)
     else:
+        if is_update and doc.meta.has_field("taxes_and_charges"):
+            doc.taxes_and_charges = None
         account_head, cost_center = _resolve_tax_account(company)
         if vat > 0:
             if not account_head:
@@ -4298,7 +4457,10 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
             doc.append("taxes", tax_row)
 
     try:
-        doc.insert()
+        if is_update:
+            doc.save()
+        else:
+            doc.insert()
     except frappe.PermissionError:
         raise
     except frappe.ValidationError:
@@ -4306,13 +4468,22 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
         # sai liên kết…) — giữ nguyên thay vì nuốt bằng câu chung.
         raise
     except Exception:
-        frappe.log_error(message=frappe.get_traceback(), title="pricing_center: tạo báo giá")
+        frappe.log_error(
+            message=frappe.get_traceback(),
+            title=("pricing_center: cập nhật báo giá" if is_update
+                   else "pricing_center: tạo báo giá"))
+        if is_update:
+            frappe.throw(_(
+                "Chưa cập nhật được báo giá do dữ liệu chưa hợp lệ hoặc thiếu cấu hình kế toán. "
+                "Kiểm tra lại khách hàng, công ty, bảng giá và thuế VAT rồi thử lại; nếu vẫn lỗi, báo quản trị."
+            ))
         frappe.throw(_(
             "Chưa tạo được báo giá do dữ liệu chưa hợp lệ hoặc thiếu cấu hình kế toán. "
             "Kiểm tra lại khách hàng, công ty, bảng giá và thuế VAT rồi thử lại; nếu vẫn lỗi, báo quản trị."
         ))
 
-    if prepared_by and not prepared_field and prepared_by != frappe.session.user:
+    if (not is_update and prepared_by and not prepared_field
+            and prepared_by != frappe.session.user):
         # Quotation chưa có field «Người lập phiếu» và người lập khác người
         # tạo: ghi chú nhật ký + owner để tải lại vẫn biết người lập.
         try:
@@ -4332,14 +4503,94 @@ def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=
         except Exception:
             pass
 
+    message = (
+        _("Đã cập nhật báo giá nháp {0}.").format(doc.name) if is_update
+        else _("Đã tạo báo giá nháp {0}.").format(doc.name)
+    )
     return {
         "quotation": doc.name,
-        "message": _("Đã tạo báo giá nháp {0}.").format(doc.name),
+        "updated": bool(is_update),
+        "message": message,
         "prepared_by": prepared_by,
         "prepared_by_field": prepared_field,
         "taxes_and_charges": taxes_and_charges,
         "payment_terms_template": payment_terms_template,
     }
+
+
+@frappe.whitelist()
+def create_quotation_from_rows(customer=None, transaction_date=None, valid_till=None,
+                               note="", vat_rate=0, rows=None, payment_terms="",
+                               project="", contact_person="", contact_mobile="",
+                               contact_email="", customer_address="", price_list="",
+                               currency="", prepared_by="", taxes_and_charges="",
+                               payment_terms_template=""):
+    """Tạo Quotation nháp (docstatus 0) từ các dòng đã tính giá của Pricing Center.
+
+    Quyền: cần `create` trên Quotation; `doc.insert()` chạy đầy đủ validate của
+    ERPNext + `preview_guard` (dòng lệch tham số được tính lại server-side).
+    Các trường thông tin báo giá là TUỲ CHỌN — gọi kiểu cũ chỉ với tham số lõi
+    vẫn chạy như trước.
+    """
+    return _save_quotation_from_rows(
+        None,
+        customer=customer,
+        transaction_date=transaction_date,
+        valid_till=valid_till,
+        note=note,
+        vat_rate=vat_rate,
+        rows=rows,
+        payment_terms=payment_terms,
+        project=project,
+        contact_person=contact_person,
+        contact_mobile=contact_mobile,
+        contact_email=contact_email,
+        customer_address=customer_address,
+        price_list=price_list,
+        currency=currency,
+        prepared_by=prepared_by,
+        taxes_and_charges=taxes_and_charges,
+        payment_terms_template=payment_terms_template,
+    )
+
+
+@frappe.whitelist()
+def update_quotation_from_rows(quotation=None, customer=None, transaction_date=None,
+                               valid_till=None, note="", vat_rate=0, rows=None,
+                               payment_terms="", project="", contact_person="",
+                               contact_mobile="", contact_email="",
+                               customer_address="", price_list="", currency="",
+                               prepared_by="", taxes_and_charges="",
+                               payment_terms_template=""):
+    """Cập nhật lại chính Quotation NHÁP đã tải từ Pricing Center.
+
+    Chặn khi báo giá đã submit/huỷ hoặc người dùng không có quyền `write`.
+    Thay toàn bộ dòng hàng bằng dữ liệu mới, giữ nguyên tên phiếu, không tạo
+    phiếu trùng; không tự submit.
+    """
+    qname = str(quotation or "").strip()
+    if not qname:
+        frappe.throw(_("Chưa chọn báo giá cần cập nhật."))
+    return _save_quotation_from_rows(
+        qname,
+        customer=customer,
+        transaction_date=transaction_date,
+        valid_till=valid_till,
+        note=note,
+        vat_rate=vat_rate,
+        rows=rows,
+        payment_terms=payment_terms,
+        project=project,
+        contact_person=contact_person,
+        contact_mobile=contact_mobile,
+        contact_email=contact_email,
+        customer_address=customer_address,
+        price_list=price_list,
+        currency=currency,
+        prepared_by=prepared_by,
+        taxes_and_charges=taxes_and_charges,
+        payment_terms_template=payment_terms_template,
+    )
 
 
 # ══════════════════════════════════════════════════════════════════════════

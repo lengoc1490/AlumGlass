@@ -66,26 +66,77 @@ def humanize_unknown_variable(var_name):
     )
 
 
-def humanize_errors(errors, label_lookup):
+_ZERO_DIVISION_RE = re.compile(
+    r"division\s+by\s+zero|chia\s+cho\s+0|zero_division|DIVISION_BY_ZERO",
+    re.IGNORECASE)
+
+
+def is_zero_division_message(message):
+    """Thông điệp lỗi của FormulaEngine có phải chia cho 0 hay không."""
+    return bool(_ZERO_DIVISION_RE.search(str(message or "")))
+
+
+def humanize_zero_division_error(label=""):
+    """Câu người đọc cho lỗi chia cho 0 ở một khoản mục tính giá.
+
+    Nêu nhãn khoản mục (nếu có) và việc cần làm; ⛔ không phơi
+    "division by zero" hay tên công thức nội bộ.
+    """
+    label = str(label or "").strip()
+    target = ('Khoản mục “%s”' % label) if label else "Khoản mục này"
+    return (
+        "%s chưa tính được vì chưa có đủ kích thước/dữ liệu đầu vào "
+        "(đang tạm tính 0). Nhập đủ kích thước, dữ liệu cần thiết rồi "
+        "tính lại." % target
+    )
+
+
+def humanize_formula_failure(label=""):
+    """Câu người đọc cho lỗi công thức khác (không phải thiếu biến/chia 0).
+
+    Vì dữ liệu template cũ có thể sinh lỗi kiểu Python thô, thay bằng câu
+    chung nêu khoản mục + lối xử lý thay vì để exception lọt ra người dùng.
+    """
+    label = str(label or "").strip()
+    target = ('Khoản mục “%s”' % label) if label else "Khoản mục này"
+    return (
+        "%s chưa tính được do công thức chưa hợp lệ với dữ liệu hiện tại "
+        "(đang tạm tính 0). Kiểm tra lại tham số/kích thước đầu vào rồi "
+        "tính lại." % target
+    )
+
+
+def humanize_errors(errors, label_lookup, field_labels=None):
     """Đổi cả bảng lỗi `{tên_công_thức: thông_điệp}` sang câu người đọc được.
 
     Args:
         errors: dict lỗi của FormulaEngine (`last_errors`).
         label_lookup: hàm `var_name -> (có_trong_thư_viện?, nhãn)`.
+        field_labels: khi truyền (dict), mọi lỗi không phải "thiếu biến" được
+            đổi sang câu tiếng Việt đơn giản (chia 0 / công thức lỗi), nêu
+            nhãn khoản mục lấy từ dict theo `key`. ⛔ không phơi thông điệp
+            kỹ thuật của lõi.
 
-    Lỗi KHÔNG phải "thiếu biến" giữ NGUYÊN VĂN — nơi phát sinh đã có câu riêng,
-    đổi ở đây sẽ che mất thông tin chẩn đoán.
+    Không truyền `field_labels` ⇒ giữ hành vi cũ: lỗi không phải "thiếu biến"
+    giữ nguyên văn để không che mất thông tin chẩn đoán.
     """
     out = {}
     for key, message in (errors or {}).items():
         text = str(message or "")
         var_name = missing_name(text)
-        if not var_name:
-            out[key] = message
+        if var_name:
+            known, label = label_lookup(var_name)
+            out[key] = (humanize_formula_error(var_name, label) if known
+                        else humanize_unknown_variable(var_name))
             continue
-        known, label = label_lookup(var_name)
-        out[key] = (humanize_formula_error(var_name, label) if known
-                    else humanize_unknown_variable(var_name))
+        if field_labels is not None:
+            label = str((field_labels or {}).get(key) or "")
+            if is_zero_division_message(text):
+                out[key] = humanize_zero_division_error(label)
+            else:
+                out[key] = humanize_formula_failure(label)
+            continue
+        out[key] = message
     return out
 
 
