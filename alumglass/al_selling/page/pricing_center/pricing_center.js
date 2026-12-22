@@ -1115,6 +1115,34 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			return logic.supplier_location_options(value, metadata).map((opt) => opt.value);
 		},
 
+		// Lựa chọn «Góc cắt» lấy từ metadata máy chủ (Select options của AL Bom
+		// Item). Giá trị lạ giữ lại để không mất dữ liệu; thiếu metadata vẫn
+		// giữ đúng giá trị hiện tại.
+		cut_angle_options: function (value, metadata) {
+			const meta = metadata && typeof metadata === "object" ? metadata : {};
+			const configured = Array.isArray(meta.cut_angle_options) ? meta.cut_angle_options : [];
+			const current = String(value === null || value === undefined ? "" : value).trim();
+			const out = [{ value: "", label: "—", description: "" }];
+			const seen = { "": 1 };
+			configured.forEach((opt) => {
+				if (!opt || typeof opt !== "object") return;
+				const val = String(opt.value === null || opt.value === undefined ? "" : opt.value).trim();
+				if (!val || seen[val]) return;
+				seen[val] = 1;
+				const label = String(opt.label || "").trim() || val;
+				// Mô tả cách đọc hai đầu thanh lấy từ metadata máy chủ, ⛔ bịa trong JS.
+				out.push({
+					value: val,
+					label: label,
+					description: String(opt.description || "").trim(),
+				});
+			});
+			if (current && !seen[current]) {
+				out.push({ value: current, label: current, description: "" });
+			}
+			return out;
+		},
+
 		// Tên kính người-đọc-được từ nhóm kính (options/effective_name), ⛔ rơi về mã thô.
 		glass_display_name: function (group, code) {
 			const g = group || {};
@@ -3107,6 +3135,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			auto_batch_seq: 0,
 			enum_labels: {},
 			supplier_locations: [],
+			cut_angle_options: [],
 			technical_param_keys: [],
 			variable_keys: {},
 			bucket_labels: {},
@@ -3853,6 +3882,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		}
 		if (Array.isArray(d.supplier_locations)) {
 			state.supplier_locations = d.supplier_locations;
+			detail_tabs_dirty = true;
+		}
+		if (Array.isArray(d.cut_angle_options)) {
+			state.cut_angle_options = d.cut_angle_options;
 			detail_tabs_dirty = true;
 		}
 		if (Array.isArray(d.technical_param_keys)) {
@@ -6034,6 +6067,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				const installVal = String(line.install_position || "").trim();
 				const slVal = line.qty !== undefined && line.qty !== null ? String(line.qty) : String(m.sl);
 				const supVal = String(line.supplier_location || "").trim();
+				const cutVal = String(line.cut_angle || "").trim();
 				const totalLenText = (m.total_length !== null && m.total_length !== undefined && _num(m.total_length) > 0)
 					? esc(logic.format_number(m.total_length, 3)) : "—";
 				const klText = (m.kl !== null && m.kl !== undefined && _num(m.kl) > 0)
@@ -6061,7 +6095,11 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 						)).join("")}
 					</select></td>
 					<td><input type="text" class="form-control input-sm al-pc-line-input" data-line-edit="install_position" data-line-idx="${idx}" value="${esc(installVal)}" placeholder="${esc(__("Vị trí lắp đặt"))}"></td>
-					<td><input type="text" class="form-control input-sm al-pc-line-input" data-line-edit="cut_angle" data-line-idx="${idx}" value="${esc(line.cut_angle || "")}" placeholder="${esc(__("Góc cắt"))}"></td>
+					<td><select class="form-control input-sm al-pc-line-input" data-line-edit="cut_angle" data-line-idx="${idx}" aria-label="${esc(__("Góc cắt"))}">
+						${logic.cut_angle_options(cutVal, state).map((opt) => (
+							`<option value="${esc(opt.value)}"${cutVal === opt.value ? " selected" : ""} title="${esc(opt.description || "")}">${esc(opt.label)}</option>`
+						)).join("")}
+					</select></td>
 					<td><input type="text" class="form-control input-sm al-pc-line-input" data-line-edit="note" data-line-idx="${idx}" value="${esc(line.note || "")}" placeholder="${esc(__("Ghi chú"))}"></td>
 					<td class="num">${line.unit_price !== undefined && line.unit_price !== null ? esc(logic.format_money(line.unit_price)) : "—"}</td>
 					<td class="num"><b>${esc(logic.format_money(m.amount))}</b></td>
@@ -8544,6 +8582,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		state.bucket_meta = [];
 		state.enum_labels = {};
 		state.supplier_locations = [];
+		state.cut_angle_options = [];
 		state.technical_param_keys = [];
 		state.quote_display = __("Nháp — chưa lưu");
 		state.detail_controls = {};

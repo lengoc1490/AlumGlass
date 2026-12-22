@@ -161,7 +161,7 @@ Nguồn field: `alumglass/al_bom_engine/doctype/al_bom_item/al_bom_item.json`.
 | `default_color` | Link AL Color Standard (form không lọc cờ Màu đại diện) | B2 | ✅ |
 | `supplier_location` | Select `CT`/`NM` (Nơi cấp; CT — Công trình, NM — Nhà máy) | B2 → B4 | ✅ (hiển thị) |
 | `install_position` | Data | B2 → B4 | ✅ (hiển thị) |
-| `cut_angle` | Data | B2 → B4 | ✅ (hiển thị) |
+| `cut_angle` | Select 7 kiểu hai đầu thanh + trống (2026-12-22) | B2 → B4 | ✅ (hiển thị) |
 | `note` | Small Text | B2 → B4 | ✅ (hiển thị) |
 
 > "Không ai" = `grep` toàn repo (`.py`, `.js`, `.html`) **không tìm thấy** chỗ đọc — ngoài file
@@ -459,6 +459,9 @@ Chi tiết cơ chế lấy số liệu kính: **mục 4**.
 - **`supplier_location` (Nơi cấp)** từ 2026-12-21 là Select `CT`/`NM` (CT — Công trình; NM — Nhà
   máy; cho phép trống), đồng bộ với `AL Accessory Item`. Patch chuẩn hoá giá trị cũ viết đầy đủ /
   khác hoa thường về `CT`/`NM`; giá trị lạ ngoài `CT`/`NM` giữ nguyên đến khi người dùng chọn lại.
+- **`cut_angle` (Góc cắt)** từ 2026-12-22 là Select 7 kiểu hai đầu thanh (`| \`, `/ |`, `| |`,
+  `/ \`, `\ /`, `\ |`, `| /`) kèm dòng trống; Pricing Center lấy danh sách động từ Select options
+  này. Giá trị cũ ngoài danh sách không bị chặn trên DB và vẫn hiển thị/lưu nguyên.
 - **Lỗi thường gặp:** mong các field này lọc/nhóm dòng — không có cơ chế đó.
 
 #### `cost_bucket` — quyết định dòng vào Nhóm chi phí nào

@@ -401,6 +401,31 @@ USER_VARIABLE_SPECS = (
         "var_type": "Float", "group_label": "Thông số nhập",
         "default_value": "600",
     },
+    # Bốn biến kích thước của ví dụ CDMQ-4C (cửa 4 cánh + 2 ô kính +
+    # vách bên). BOM-CDMQ-4C dùng các biến này trong công thức chiều cao
+    # kính; thiếu chúng trong Thư viện biến ⇒ dialog không có ô nhập ⇒
+    # FormulaEngine trả 0 cho chiều cao kính.
+    {
+        "var_name": "TransomHeightTop", "var_label": "Cao ô kính trên (mm)",
+        "var_type": "Float", "group_label": "Thông số nhập",
+        "default_value": "600",
+    },
+    {
+        "var_name": "TransomHeightBottom",
+        "var_label": "Cao ô kính dưới (mm)",
+        "var_type": "Float", "group_label": "Thông số nhập",
+        "default_value": "400",
+    },
+    {
+        "var_name": "SideLiteWidth", "var_label": "Rộng vách kính (mm)",
+        "var_type": "Float", "group_label": "Thông số nhập",
+        "default_value": "800",
+    },
+    {
+        "var_name": "SideLiteHeight", "var_label": "Cao vách kính (mm)",
+        "var_type": "Float", "group_label": "Thông số nhập",
+        "default_value": "2800",
+    },
     {
         "var_name": "n_panel", "var_label": "Số cánh",
         "var_type": "Int", "group_label": "Thông số nhập",

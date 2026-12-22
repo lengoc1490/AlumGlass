@@ -159,8 +159,10 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
   - **Màu sắc**: chọn bất kỳ màu nào trong AL Color Standard (⛔ lọc màu đại
     diện) hoặc nhập màu tự do; nhập ngoài danh mục lưu nguyên chuỗi. **Nơi
     cấp** hiển thị viết tắt **CT** / **NM** lấy từ AL Bom Item, giá trị lạ giữ
-    nguyên; **Vị trí lắp đặt** lấy từ dòng BOM (trống nếu chưa khai); thêm cột
-    **Góc cắt** lấy từ dòng BOM. Sửa được số lượng, màu sắc, nơi cấp, vị trí
+    nguyên; **Vị trí lắp đặt** lấy từ dòng BOM (trống nếu chưa khai); **Góc
+    cắt** chọn từ danh sách 7 kiểu hai đầu thanh (`| \`, `/ |`, `| |`, `/ \`,
+    `\ /`, `\ |`, `| /`, có lựa chọn trống — lấy từ Select options của AL Bom
+    Item), giá trị cũ/lạ ngoài danh sách vẫn hiện và lưu nguyên. Sửa được số lượng, màu sắc, nơi cấp, vị trí
     lắp đặt, góc cắt, ghi chú; các cột kích thước, KL, đơn giá, thành tiền tính
     từ BOM nên khóa.
 - **Danh mục thêm sản phẩm**: bộ lọc là ô chọn chuẩn (Hãng nhôm, Hãng phụ

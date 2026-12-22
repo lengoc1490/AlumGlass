@@ -279,6 +279,9 @@ def _collect_select_option_codes():
         for _fieldname, fieldtype, options in _meta_fields(doctype):
             if fieldtype != "Select" or not options:
                 continue
+            # Góc cắt là ký hiệu hai đầu thanh, ⛔ mã enum cần dịch nhãn.
+            if _fieldname == "cut_angle":
+                continue
             for line in str(options).splitlines():
                 add(line)
 
@@ -380,6 +383,36 @@ def _supplier_location_options_build():
             "description": descriptions.get(val, ""),
         })
     return out
+
+
+def cut_angle_options():
+    return _request_cache_get("cut_angle_options", "all", _cut_angle_options_build)
+
+
+def _cut_angle_options_build():
+    """Lựa chọn «Góc cắt» đọc động từ Select options của AL Bom Item.
+
+    Giá trị là cặp ký tự hai đầu thanh (ví dụ `| \\`); nhãn hiển thị đúng
+    chính giá trị, ⛔ bảng cứng trong JS. Mô tả người đọc lấy từ field
+    description metadata (giải thích cách đọc hai đầu thanh) nếu có — ⛔ bịa
+    trong JS. Bỏ dòng trống vì client tự thêm lựa chọn trống «—».
+    """
+    values = []
+    description = _meta_field_description("AL Bom Item", "cut_angle")
+    for fieldname, fieldtype, options in _meta_fields("AL Bom Item"):
+        if fieldname != "cut_angle" or fieldtype != "Select" or not options:
+            continue
+        for line in str(options).splitlines():
+            # Chỉ bỏ khoảng trắng 2 đầu, giữ nguyên khoảng trắng giữa hai đầu thanh.
+            val = line.strip()
+            if not val:
+                continue
+            if val not in values:
+                values.append(val)
+    return [
+        {"value": val, "label": val, "description": description}
+        for val in values
+    ]
 
 
 def _config_link_doctypes():
@@ -666,7 +699,7 @@ def _sanitize_params_text(text, variables=None):
             for code, label in labels.items():
                 val = re.sub(
                     r"(?<![A-Za-z0-9_])" + re.escape(code) + r"(?![A-Za-z0-9_])",
-                    label, val, flags=re.IGNORECASE,
+                    lambda _m, text=label: text, val, flags=re.IGNORECASE,
                 )
             if _looks_like_code(val):
                 val = _("Giá trị chưa đặt tên")
@@ -678,7 +711,7 @@ def _sanitize_params_text(text, variables=None):
             for code, label in labels.items():
                 piece = re.sub(
                     r"(?<![A-Za-z0-9_])" + re.escape(code) + r"(?![A-Za-z0-9_])",
-                    label, piece, flags=re.IGNORECASE,
+                    lambda _m, text=label: text, piece, flags=re.IGNORECASE,
                 )
             if _looks_like_code(piece):
                 piece = _("Giá trị chưa đặt tên")
@@ -3029,6 +3062,7 @@ def get_quote_defaults():
         "cost_roles": _cost_summary_roles(),
         "enum_labels": enum_label_catalog(),
         "supplier_locations": supplier_location_options(),
+        "cut_angle_options": cut_angle_options(),
         "technical_param_keys": technical_param_keys(),
         "variable_keys": VARIABLE_KEYS,
         "color_options": _color_options(),

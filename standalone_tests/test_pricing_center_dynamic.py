@@ -1095,6 +1095,10 @@ def test_dynamic_metadata_from_doctypes_and_translations():
             types.SimpleNamespace(fieldname="supplier_location", fieldtype="Select",
                                   options="\nCT\nNM",
                                   description="CT = Công trình, NM = Nhà máy"),
+            types.SimpleNamespace(
+                fieldname="cut_angle", fieldtype="Select",
+                options="\n| \\\n/ |\n| |\n/ \\\n\\ /\n\\ |\n| /",
+                description="Mỗi vế là một đầu thanh"),
         ],
         "AL BOM": [
             types.SimpleNamespace(fieldname="profile_system", fieldtype="Link",
@@ -1191,6 +1195,15 @@ def test_dynamic_metadata_from_doctypes_and_translations():
     assert module._supplier_location_label("NM") == "NM"
     assert module._supplier_location_label("Kho A") == "Kho A"
     assert module._supplier_location_label("KHO-LA") == "KHO-LA"
+
+    # Góc cắt đọc động từ Select options của AL Bom Item; bỏ dòng trống;
+    # mô tả lấy từ field description metadata, ⛔ bịa trong JS.
+    cut_values = ["| \\", "/ |", "| |", "/ \\", "\\ /", "\\ |", "| /"]
+    cut_opts = module.cut_angle_options()
+    assert cut_opts == [
+        {"value": v, "label": v, "description": "Mỗi vế là một đầu thanh"}
+        for v in cut_values
+    ], cut_opts
 
     buckets = {b["code"]: b for b in module._bucket_meta()}
     assert buckets["VL_NHOM"]["is_aluminum"] is True, buckets["VL_NHOM"]

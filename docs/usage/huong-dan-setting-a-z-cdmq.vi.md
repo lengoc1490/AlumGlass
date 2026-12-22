@@ -263,8 +263,11 @@ Bộ biến là **danh sách chọn từ Thư viện biến**: mỗi dòng chọ
 
 ### 4.2 `VS-CDMQ-4C` — 14 dòng (bản 4 cánh)
 
-**14 dòng = 11 dòng của bản 2 cánh, BỎ `TransomHeight_mm`, THÊM 4 biến** `TransomHeightTop` (600),
-`TransomHeightBottom` (400), `SideLiteWidth` (800), `SideLiteHeight` (2800). Ngoài ra khác giá trị mặc
+**14 dòng = 10 dòng còn lại của bản 2 cánh** (bỏ `TransomHeight_mm` và 3 biến lựa chọn phụ kiện
+`loai_khoa` / `loai_ban_le` / `loai_tay_nam`), **THÊM 4 biến kích thước** `TransomHeightTop` (30, 600),
+`TransomHeightBottom` (40, 400), `SideLiteWidth` (60, 800), `SideLiteHeight` (70, 2800). Bốn biến này
+phải có trong **Thư viện biến** (`AL Variable Library`, nhóm `Thông số nhập`, dùng `Người dùng nhập`);
+site cũ thiếu thì chạy nâng cấp hệ thống (`bench migrate`) — patch tự chạy. Ngoài ra khác giá trị mặc
 định: `n_panel` = 4 · `aluminum_color` = DARK · `installation_height_m` = 15 ·
 `glass_master` = KINH-LOWE-24 · `accessory_set` = ACC-CDMQ-4C.
 
@@ -285,7 +288,7 @@ Bộ biến là **danh sách chọn từ Thư viện biến**: mỗi dòng chọ
 
 ## 5. Bộ BOM — trái tim của sản phẩm
 
-**Mở:** `AL BOM` → `BOM-CDMQ-2C` (14 dòng) / `BOM-CDMQ-4C` (22 dòng).
+**Mở:** `AL BOM` → `BOM-CDMQ-2C` (14 dòng) / `BOM-CDMQ-4C` (24 dòng).
 
 Mỗi dòng = **một loại vật tư**, gồm: slug, cách chọn mã, **công thức chiều rộng**, **công thức chiều
 cao**, **công thức số lượng**, **cách tính** (kg / m² / m / đếm), **nhóm chi phí**, **giá lấy ở đâu**.
@@ -613,7 +616,7 @@ tay nắm cửa đi = 995.900) → **VL_NHOM** (trọng lượng riêng của m�
 | Vách bên | — | 800×2800 |
 | Màu nhôm | WHITE (×1,00) | DARK (×1,08) |
 | Cao lắp đặt | 3 m (×1,0) | 15 m (×1,2) |
-| Số dòng BOM | 14 | 22 |
+| Số dòng BOM | 14 | 24 |
 | Bộ biến | `VS-CDMQ` (14) | `VS-CDMQ-4C` (14) |
 | Bộ phụ kiện | `ACC-CDMQ-2C-DRAHO` (mặc định; bộ cũ `ACC-CDMQ-2C` vẫn còn) | `ACC-CDMQ-4C` |
 | Mốc GIA_VAT | 21.095.250 (với Khóa đơn điểm · Bản lề Cối · Tay nắm cửa đi) | 47.430.808 |

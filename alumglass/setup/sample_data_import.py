@@ -78,6 +78,28 @@ BASE_VARIABLE_SPECS = {
         "default_value": "2", "group_label": "Thông số nhập",
         "usage": "Người dùng nhập", "is_required": 1,
     },
+    # Bốn biến kích thước của CDMQ-4C — có trong Thư viện biến để dialog
+    # Tham số BOM nhập được các tham số mà BOM-CDMQ-4C dùng trong công thức.
+    "TransomHeightTop": {
+        "var_label": "Cao ô kính trên (mm)", "var_type": "Float",
+        "default_value": "600", "group_label": "Thông số nhập",
+        "usage": "Người dùng nhập", "is_required": 0,
+    },
+    "TransomHeightBottom": {
+        "var_label": "Cao ô kính dưới (mm)", "var_type": "Float",
+        "default_value": "400", "group_label": "Thông số nhập",
+        "usage": "Người dùng nhập", "is_required": 0,
+    },
+    "SideLiteWidth": {
+        "var_label": "Rộng vách kính (mm)", "var_type": "Float",
+        "default_value": "800", "group_label": "Thông số nhập",
+        "usage": "Người dùng nhập", "is_required": 0,
+    },
+    "SideLiteHeight": {
+        "var_label": "Cao vách kính (mm)", "var_type": "Float",
+        "default_value": "2800", "group_label": "Thông số nhập",
+        "usage": "Người dùng nhập", "is_required": 0,
+    },
 }
 
 #: Biến theo dòng cho AL Rule nẹp kính (mục 6.2) — thường đã có từ danh mục

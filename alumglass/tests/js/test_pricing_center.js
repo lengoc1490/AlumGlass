@@ -1382,7 +1382,7 @@ test("UX1: Pricing Center không giữ bảng nhãn/cờ nghiệp vụ cứng tr
 		assert(src.indexOf(token) === -1, "còn mã/cờ cứng trong JS: " + token);
 	});
 	// Tín hiệu metadata máy chủ phải được đọc tại chỗ.
-	["enum_labels", "supplier_locations", "technical_param_keys",
+	["enum_labels", "supplier_locations", "cut_angle_options", "technical_param_keys",
 		"summary_role", "is_aluminum", "is_glass",
 		"variable_roles", "ui_role", "ui_unit", "variable_keys",
 		"collect_variable_roles"].forEach((token) => {
@@ -1564,6 +1564,39 @@ test("C/UX1: Nơi cấp lấy lựa chọn/nhãn CT-NM từ metadata, giữ giá
 	assert(src.indexOf('v === "CT"') === -1 && src.indexOf('v === "NM"') === -1,
 		"còn map cứng CT/NM trong trang");
 	assert(src.indexOf("Nơi cấp chưa đặt tên") === -1);
+});
+
+test("2026-12-22: Góc cắt là select lấy lựa chọn từ metadata, giữ giá trị lạ", function () {
+	const cut = ["| \\", "/ |", "| |", "/ \\", "\\ /", "\\ |", "| /"];
+	const desc = "Mỗi vế là một đầu thanh";
+	const meta = { cut_angle_options: cut.map((v) => ({ value: v, label: v, description: desc })) };
+	assert.deepStrictEqual(
+		logic.cut_angle_options("", meta).map((o) => o.value), [""].concat(cut));
+	assert.deepStrictEqual(
+		logic.cut_angle_options("| \\", meta).map((o) => o.value), [""].concat(cut));
+	assert.deepStrictEqual(
+		logic.cut_angle_options(" 45° ", meta).map((o) => o.value), [""].concat(cut).concat(["45°"]));
+	assert.strictEqual(logic.cut_angle_options(" 45° ", meta).slice(-1)[0].label, "45°",
+		"giá trị cũ/lạ giữ nguyên văn, ⛔ mất dữ liệu");
+	// Mô tả cách đọc hai đầu thanh đi kèm từ metadata, ⛔ bịa trong JS.
+	assert.strictEqual(logic.cut_angle_options("", meta)[1].description, desc);
+	assert.strictEqual(logic.cut_angle_options(" 45° ", meta).slice(-1)[0].description, "",
+		"giá trị lạ không có mô tả");
+	// Thiếu metadata: giữ đúng giá trị hiện tại, ⛔ tự bịa 7 kiểu cắt.
+	assert.deepStrictEqual(
+		logic.cut_angle_options("| \\", {}).map((o) => o.value), ["", "| \\"]);
+	assert.deepStrictEqual(logic.cut_angle_options("", {}).map((o) => o.value), [""]);
+	// Ô góc cắt phải là <select> (không phải input nhập tay).
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	assert(/<select[^>]*data-line-edit="cut_angle"/.test(src),
+		"ô Góc cắt phải render bằng <select>");
+	assert(/cut_angle_options\(cutVal, state\)\.map\(\(opt\) => \([\s\S]*?<option[^>]*title="\$\{esc\(opt\.description \|\| ""\)\}"/.test(src),
+		"option Góc cắt phải gắn title mô tả từ metadata");
+	// Trang không hardcode 7 ký hiệu kiểu cắt trong mã nguồn.
+	cut.forEach((v) => {
+		assert(src.indexOf(JSON.stringify(v)) === -1,
+			"còn hardcode kiểu cắt trong JS: " + v);
+	});
 });
 
 test("E/UX1: Phiên bản chưa đặt tên không tạo link thô", function () {
@@ -2318,6 +2351,54 @@ test("2026-12-21: Pricing Center gọi API batch meta/preview, cache và chống
 	const glassBody = src.slice(glassStart, glassEnd);
 	assert(glassBody.indexOf("if (!current.calc_attempted)") !== -1);
 	assert(glassBody.indexOf("warning: true") !== -1);
+});
+
+test("2026-12-22: 4 dòng kính BOM-CDMQ-4C đủ kích thước ⇒ area, không Tổng Dài, KL > 0", function () {
+	// Bốn kích thước chuẩn CDMQ-4C (seed_demo_data) + offset hệ XINGFA_55.
+	const W = 3600, H = 3200, nPanel = 4;
+	const TransomHeightTop = 600, TransomHeightBottom = 400;
+	const SideLiteWidth = 800, SideLiteHeight = 2800;
+	const OFFSET_FIXED = 50, OFFSET_GLASS = 90;
+	const glassLines = [
+		{
+			slug: "kinh_fixed_top",
+			width: W - 2 * OFFSET_FIXED,
+			height: TransomHeightTop - OFFSET_FIXED,
+			qty: 1,
+		},
+		{
+			slug: "kinh_fixed_bottom",
+			width: W - 2 * OFFSET_FIXED,
+			height: TransomHeightBottom - OFFSET_FIXED,
+			qty: 1,
+		},
+		{
+			slug: "kinh_canh",
+			width: W / nPanel - OFFSET_GLASS,
+			height: (H - TransomHeightTop - TransomHeightBottom) - OFFSET_GLASS,
+			qty: nPanel,
+		},
+		{
+			slug: "kinh_sidelite",
+			width: SideLiteWidth - 2 * OFFSET_FIXED,
+			height: SideLiteHeight - 2 * OFFSET_FIXED,
+			qty: 1,
+		},
+	];
+	glassLines.forEach(function (ln) {
+		assert(ln.height > 0, ln.slug + ": chiều cao kính phải > 0 (đủ 4 biến 4C)");
+		const m = logic.line_metrics(Object.assign({ unit: "m²" }, ln), 1, { is_glass: true });
+		assert.strictEqual(m.kind, "area", ln.slug + ": phải nhận diện tấm 2D");
+		assert.strictEqual(m.display_width, ln.width, ln.slug + ": Rộng ở cột Rộng");
+		assert.strictEqual(m.display_height, ln.height, ln.slug + ": Cao ở cột Cao");
+		assert.strictEqual(m.display_thickness, null, ln.slug + ": kính không điền Dày");
+		assert.strictEqual(m.total_length, null, ln.slug + ": kính 2D không có Tổng Dài");
+		assert(m.kl > 0, ln.slug + ": KL kính phải > 0");
+		assert(
+			Math.abs(m.kl - ln.width * ln.height * ln.qty / 1000000) < 1e-9,
+			ln.slug + ": KL = Rộng × Cao × Tổng SL / 1.000.000"
+		);
+	});
 });
 
 console.log("");

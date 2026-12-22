@@ -105,6 +105,25 @@ class TestDoctypeJson(unittest.TestCase):
         self.assertEqual(wrong, [], "field_order có tên lạ: %s" % wrong)
 
 
+class TestCutAngleSelect(unittest.TestCase):
+    """2026-12-22: `AL Bom Item.cut_angle` là Select có 7 kiểu cắt (kèm dòng trống)."""
+
+    def test_cut_angle_la_select_7_gia_tri(self):
+        path = os.path.join(
+            _APP_ROOT, "alumglass", "al_bom_engine", "doctype",
+            "al_bom_item", "al_bom_item.json")
+        doc = _load(path)
+        field = next(f for f in doc["fields"] if f.get("fieldname") == "cut_angle")
+        self.assertEqual(field.get("fieldtype"), "Select")
+        self.assertFalse(field.get("reqd"), "Góc cắt phải cho phép để trống")
+        lines = field.get("options", "").splitlines()
+        # Dòng đầu rỗng (quy ước options bắt đầu bằng `\n`) — trống hợp lệ.
+        self.assertEqual(lines[0], "")
+        values = [line.strip() for line in lines if line.strip()]
+        self.assertEqual(
+            values, ["| \\", "/ |", "| |", "/ \\", "\\ /", "\\ |", "| /"])
+
+
 class TestVariableSetRegression(unittest.TestCase):
     """Đúng ca đã hỏng 2026-11-28 — giữ nguyên làm đối chứng."""
 

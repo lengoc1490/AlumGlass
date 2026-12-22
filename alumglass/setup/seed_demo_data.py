@@ -235,11 +235,11 @@ def _variable_library():
         ("W_mm", "Chiều rộng (mm)", "Float", "", "", "2400", "Kích thước", 0, "", ""),
         ("H_mm", "Chiều cao (mm)", "Float", "", "", "2600", "Kích thước", 0, "", ""),
         ("TransomHeight_mm", "Cao ô kính cố định (mm)", "Float", "", "", "600", "Kích thước", 0, "", ""),
-        # Kích thước cho CDMQ-4C (dùng chung W_mm, H_mm cho cửa chính)
-        ("TransomHeightTop", "Cao ô kính trên (mm)", "Float", "", "", "600", "Kích thước", 0, "", ""),
-        ("TransomHeightBottom", "Cao ô kính dưới (mm)", "Float", "", "", "400", "Kích thước", 0, "", ""),
-        ("SideLiteWidth", "Rộng vách kính (mm)", "Float", "", "", "800", "Kích thước", 0, "", ""),
-        ("SideLiteHeight", "Cao vách kính (mm)", "Float", "", "", "2800", "Kích thước", 0, "", ""),
+        # Thông số nhập cho CDMQ-4C (dùng chung W_mm, H_mm cho cửa chính)
+        ("TransomHeightTop", "Cao ô kính trên (mm)", "Float", "", "", "600", "Thông số nhập", 0, "", ""),
+        ("TransomHeightBottom", "Cao ô kính dưới (mm)", "Float", "", "", "400", "Thông số nhập", 0, "", ""),
+        ("SideLiteWidth", "Rộng vách kính (mm)", "Float", "", "", "800", "Thông số nhập", 0, "", ""),
+        ("SideLiteHeight", "Cao vách kính (mm)", "Float", "", "", "2800", "Thông số nhập", 0, "", ""),
         # Cấu hình
         ("n_panel", "Số cánh", "Int", "", "", "2", "Cấu hình", 0, "", ""),
         ("glass_master", "Loại kính", "Link", "AL Glass Master", "", "", "Cấu hình", 0, "", ""),
@@ -469,7 +469,7 @@ def seed_cdmq_4c():
     frappe.db.commit()
     print("Seed CDMQ-4C complete ✓")
     print("  BOM: BOM-CDMQ-4C | VS-CDMQ-4C | ACC-CDMQ-4C")
-    print("  22 Bom Items | 4 Cost Buckets | 14 Cost Template lines")
+    print("  24 Bom Items | 4 Cost Buckets | 14 Cost Template lines")
 
 def _variable_set_4c():
     if _ex("AL Variable Set","VS-CDMQ-4C"): return
@@ -513,7 +513,7 @@ def _bom_items_and_set_4c():
         "default_accessory_set":"ACC-CDMQ-4C",
         "default_cost_template":"CT-01-STANDARD"})
 
-    # Định nghĩa 22 Bom Items
+    # Định nghĩa 24 Bom Items
     # Format: (slug, mode, item_code, width, height, qty, calc_pattern, cost_bucket, price_type, price_base_item)
     items = [
         # ── KHUNG BAO (4 dòng) ────────────────────────────────────

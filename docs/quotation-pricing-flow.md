@@ -207,7 +207,7 @@ timeout=600, ..., user=frappe.session.user)` → trả về
 `alumglass_bom_calc_done` (lọc theo `job_id`). Client spinner + auto-update.
 Bắt buộc `frappe.set_user(user)` trong worker (tránh chạy quyền Administrator).
 
-> **Golden không đổi:** CDMQ-2C (16 dòng) và CDMQ-4C (22 dòng) đều < 150 →
+> **Golden không đổi:** CDMQ-2C (16 dòng) và CDMQ-4C (24 dòng) đều < 150 →
 > chạy sync, cùng code path cũ. Chi tiết: `docs/design/p2-async-bom-calculation.md`.
 
 ---
@@ -633,7 +633,7 @@ TransomHeightBottom=400, SideLiteWidth=800, SideLiteHeight=2800, aluminum_color=
 aluminum_origin=IMPORT, aluminum_thickness=20, aluminum_surface=POWDER_COATED,
 installation_height_m=15`. BOM `BOM-CDMQ-4C`.
 
-Sản phẩm demo **toàn bộ tính năng**: 22 Bom Items (khung 4 + đố 2 + cánh 4×2 hướng +
+Sản phẩm demo **toàn bộ tính năng**: 24 Bom Items (khung 4 + đố 2 + cánh 4×2 hướng +
 kính 4 + nẹp 2 + keo 2 + gioăng + vít) + phụ kiện 4C.
 
 > **Lưu ý màu DARK:** `AL Color Standard.price_multiplier=1.08` chỉ được áp khi FB

@@ -261,10 +261,11 @@
    "label": "Vị trí lắp đặt"
   },
   {
-   "description": "Ghi chú góc cắt của dòng này (hiển thị ở bảng xem trước).",
+   "description": "Góc cắt hai đầu thanh — chọn trong danh sách (mỗi vế là một đầu thanh, ví dụ | \\ cho đầu gáy thẳng và đầu cắt xéo); để trống nếu không dùng.",
    "fieldname": "cut_angle",
-   "fieldtype": "Data",
-   "label": "Góc cắt"
+   "fieldtype": "Select",
+   "label": "Góc cắt",
+   "options": "\n| \\\n/ |\n| |\n/ \\\n\\ /\n\\ |\n| /"
   },
   {
    "description": "Ghi chú thêm cho dòng vật tư.",

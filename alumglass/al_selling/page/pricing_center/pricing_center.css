@@ -711,7 +711,6 @@
 }
 .al-pc-line-input.num { text-align: right; min-width: 62px; }
 .al-pc-line-input:focus { outline: 0; border-color: var(--al-pc-primary); box-shadow: 0 0 0 2px rgba(26, 109, 184, .14); }
-.al-pc-lines-table input[data-line-edit="supplier_location"],
 .al-pc-lines-table input[data-line-edit="install_position"] { min-width: 96px; }
 
 /* Ô màu dạng Link trong bảng Chi tiết vật tư — căn thẳng hàng + cùng chiều
@@ -1057,7 +1056,10 @@
 .al-pc-lines-group.is-collapsed .al-pc-lines-group-row { display: none; }
 .al-pc-lines-table td[data-line-color-cell] { min-width: 150px; }
 .al-pc-lines-table td[data-line-color-cell] .frappe-control { margin: 0; }
-.al-pc-lines-table select[data-line-edit="supplier_location"] { min-width: 104px; }
+.al-pc-lines-table select[data-line-edit="supplier_location"],
+.al-pc-lines-table select[data-line-edit="cut_angle"] { min-width: 104px; }
+/* Ký hiệu hai đầu thanh dùng font đều nét để cột `|` `/` `\` thẳng hàng, dễ đọc. */
+.al-pc-lines-table select[data-line-edit="cut_angle"] { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .al-pc-analysis-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .al-pc-analysis-head h5 { margin: 0; }
 .al-pc-analysis-section.is-collapsed .al-pc-analysis-body { display: none; }

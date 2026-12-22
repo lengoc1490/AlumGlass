@@ -5,6 +5,14 @@
 > **Tệp liên quan:** `alumglass/hooks.py`, `alumglass/setup/cache_bust.py`,
 > `alumglass/doctype/overrides/quotation.js`, `alumglass/public/js/quotation_dialog_core.js`
 >
+> **2026-12-22 (patch biến CDMQ-4C):** patch `v1_0.sync_sample_master_data_20261222`
+> tạo bù 4 biến `AL Variable Library` còn thiếu của `BOM-CDMQ-4C`
+> (`TransomHeightTop`, `TransomHeightBottom`, `SideLiteWidth`,
+> `SideLiteHeight`) và thêm dòng còn thiếu vào `VS-CDMQ-4C` (giữ nguyên dòng
+> đã có, idempotent). Sau khi kéo mã: **chạy `bench migrate`**; báo giá đã
+> lưu giữ nguyên, mở lại báo giá và bấm **Tính lại** để cập nhật chi tiết vật
+> tư. Không đổi kết quả giá vàng CDMQ-2C / CDMQ-4C.
+>
 > **2026-12-21d (dấu build mới):** Pricing Center & dialog Tham số BOM —
 > màu sắc trong bảng Chi tiết vật tư trở lại ô Link tới toàn bộ danh mục màu
 > chuẩn (DocType/query màu do máy chủ khai `color_doctype`/`color_query`, hiện

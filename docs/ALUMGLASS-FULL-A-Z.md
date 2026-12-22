@@ -1386,7 +1386,7 @@ phụ kiện…). Người cấu hình nhập trong `AL BOM.items`.
 | `default_color` | Default Color | Link AL Color Standard | Màu đại diện để đổi màu theo vị trí | B2 `:1128-1129`; `:1423-1453` đổi biến màu khi tra giá composite | GIỮ |
 | `supplier_location` | Noi cap vat tu | Data | Nơi cấp vật tư | B2 `:1147` → B4 `:2310` → `quotation.js:132` | GIỮ |
 | `install_position` | Vi tri lap dat | Data | Vị trí lắp đặt | B2 `:1148` → B4 `:2311` → `quotation.js:133` | GIỮ |
-| `cut_angle` | Goc cat | Data | Góc cắt | B2 `:1149` → B4 `:2312` → `quotation.js:134` | GIỮ |
+| `cut_angle` | Goc cat | Select (7 kiểu cắt + trống, 2026-12-22) | Góc cắt | B2 `:1149` → B4 `:2312` → `quotation.js:134` | GIỮ |
 | `note` | Ghi chu | Small Text | Ghi chú dòng | B2 `:1150` → B4 `:2313` → `quotation.js:82` | GIỮ |
 
 **Giảm phức tạp:**

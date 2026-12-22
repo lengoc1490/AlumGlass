@@ -125,5 +125,5 @@ Khai báo trong `setup/custom_fields.py` (Quotation Item section).
    publish Failed.
 5. `calculate_bom` sync khi ≤ ngưỡng (không gọi enqueue); async khi > ngưỡng.
 
-> **Không đổi golden:** BOM ≤ ngưỡng (CDMQ-2C 16 dòng, CDMQ-4C 22 dòng — đều
+> **Không đổi golden:** BOM ≤ ngưỡng (CDMQ-2C 16 dòng, CDMQ-4C 24 dòng — đều
 > < 150) chạy sync 100%, cùng code path cũ → GIA_VAT không đổi.

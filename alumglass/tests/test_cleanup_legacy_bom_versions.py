@@ -706,9 +706,14 @@ class CleanupLegacyBomVersionsTest(unittest.TestCase):
         with open(patches_path, encoding="utf-8") as handle:
             entries = [line.strip() for line in handle
                        if line.strip() and not line.strip().startswith("#")]
-        self.assertEqual(
-            entries[-1],
-            "alumglass.patches.v1_0.cleanup_legacy_bom_versions_20261221")
+        self.assertIn(
+            "alumglass.patches.v1_0.cleanup_legacy_bom_versions_20261221",
+            entries)
+        self.assertLess(
+            entries.index(
+                "alumglass.patches.v1_0.cleanup_legacy_bom_versions_20261221"),
+            entries.index(
+                "alumglass.patches.v1_0.sync_sample_master_data_20261222"))
 
         store = _initial_store()
         _module, _frappe = self._load(store)

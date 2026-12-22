@@ -29,16 +29,25 @@ LIBRARY_DOCTYPE = "AL Variable Library"
 # ══════════════════════════════════════════════════════════════════════
 # 1. AL Variable Library — common variables + row literals
 # ══════════════════════════════════════════════════════════════════════
-# (var_name, var_label, var_type, group_label, sort_order)
+# (var_name, var_label, var_type, group_label, sort_order, default_value)
+# Bốn biến TransomHeightTop / TransomHeightBottom / SideLiteWidth /
+# SideLiteHeight là tham số kích thước của BOM-CDMQ-4C (cửa 4 cánh + 2 ô
+# kính + vách bên) — thêm đủ để dialog Tham số BOM có ô nhập.
 _COMMON_VARIABLES = (
-    ("W_mm", "Chiều rộng (mm)", "Float", "Thông số nhập", 10),
-    ("H_mm", "Chiều cao (mm)", "Float", "Thông số nhập", 20),
-    ("n_panel", "Số cánh", "Int", "Thông số nhập", 30),
-    ("TransomHeight_mm", "Cao ô kính", "Float", "Thông số nhập", 40),
-    ("SideLiteWidth", "Rộng vách kính", "Float", "Thông số nhập", 50),
-    ("SideLiteHeight", "Cao vách kính", "Float", "Thông số nhập", 60),
-    ("installation_height_m", "Cao lắp đặt (m)", "Float", "Thông số nhập", 70),
-    ("TONG_M2", "Tổng diện tích (m²)", "Float", "Thông số nhập", 80),
+    ("W_mm", "Chiều rộng (mm)", "Float", "Thông số nhập", 10, ""),
+    ("H_mm", "Chiều cao (mm)", "Float", "Thông số nhập", 20, ""),
+    ("n_panel", "Số cánh", "Int", "Thông số nhập", 30, ""),
+    ("TransomHeight_mm", "Cao ô kính", "Float", "Thông số nhập", 40, ""),
+    ("TransomHeightTop", "Cao ô kính trên (mm)", "Float",
+     "Thông số nhập", 45, "600"),
+    ("TransomHeightBottom", "Cao ô kính dưới (mm)", "Float",
+     "Thông số nhập", 46, "400"),
+    ("SideLiteWidth", "Rộng vách kính (mm)", "Float",
+     "Thông số nhập", 50, "800"),
+    ("SideLiteHeight", "Cao vách kính (mm)", "Float",
+     "Thông số nhập", 60, "2800"),
+    ("installation_height_m", "Cao lắp đặt (m)", "Float", "Thông số nhập", 70, ""),
+    ("TONG_M2", "Tổng diện tích (m²)", "Float", "Thông số nhập", 80, ""),
 )
 
 # (var_name, var_label, var_type, group_label, sort_order,
@@ -93,7 +102,7 @@ def _seed_settings():
             LIBRARY_DOCTYPE,
             fields=["name", "var_name", "group_label",
                     "sort_order", "is_input", "description",
-                    "source_doctype", "source_field"],
+                    "source_doctype", "source_field", "default_value"],
         ) or [])
         if row.get("var_name")
     }
@@ -102,7 +111,8 @@ def _seed_settings():
     filled = 0
 
     def _ensure(name, label, var_type, group, sort_order, description,
-                is_input, source_doctype="", source_field=""):
+                is_input, source_doctype="", source_field="",
+                default_value=""):
         nonlocal created, filled
         current = existing.get(name)
         if current is None:
@@ -117,6 +127,7 @@ def _seed_settings():
                 "description": description,
                 "source_doctype": source_doctype or None,
                 "source_field": source_field or None,
+                "default_value": default_value or "",
                 "is_system": 0,
                 "is_input": is_input,
             })
@@ -134,6 +145,8 @@ def _seed_settings():
             values["sort_order"] = sort_order
         if not (current.get("description") or "").strip():
             values["description"] = description
+        if default_value and not (current.get("default_value") or "").strip():
+            values["default_value"] = default_value
         if source_doctype and not (current.get("source_doctype") or "").strip():
             values["source_doctype"] = source_doctype
         if source_field and not (current.get("source_field") or "").strip():
@@ -144,10 +157,11 @@ def _seed_settings():
                 update_modified=False)
             filled += 1
 
-    for name, label, var_type, group, sort_order in _COMMON_VARIABLES:
+    for (name, label, var_type, group, sort_order,
+         default_value) in _COMMON_VARIABLES:
         _ensure(name, label, var_type, group, sort_order,
                 "Biến người dùng nhập khi mở dialog Tham số BOM",
-                is_input=1)
+                is_input=1, default_value=default_value)
 
     for (name, label, var_type, group, sort_order,
          source_doctype, source_field) in _ROW_LITERALS:

@@ -283,7 +283,8 @@ Nguồn: `b2_prefetch_master_data` `:826+`, `b3_build_formulas` `:1936+`, `b4` `
 | `qty_formula` (accessory) | Small Text | Công thức số lượng cho dòng phụ kiện |
 | `input_vars` | JSON | Biến riêng của dòng → `{slug}__{tên}` |
 | `supplier_location` | Select `CT`/`NM` (Nơi cấp; CT — Công trình, NM — Nhà máy) | Chỉ để hiển thị / đưa vào `lines[]` |
-| `install_position` `cut_angle` `note` | Data | Chỉ để hiển thị (đi thẳng vào `lines[]`) |
+| `cut_angle` | Select 7 kiểu cắt hai đầu thanh (`\| \`, `/ \|`, `\| \|`, `/ \`, `\ /`, `\ \|`, `\| /`) + trống | Chỉ để hiển thị / đưa vào `lines[]`; giá trị cũ ngoài danh sách giữ nguyên |
+| `install_position` `note` | Data | Chỉ để hiển thị (đi thẳng vào `lines[]`) |
 
 ⚠️ **Hành vi hiện tại:** danh sách field-nào-là-công-thức lấy từ `AL BOM.formula_fieldnames`;
 nếu Bom Set không khai, engine dùng mặc định tại `bom_orchestrator.py:208`:
@@ -2048,7 +2049,7 @@ thức là bucket / cost template.**
 > Nguồn: `alumglass/run_test.py:85-159` (`test_cdmq_4c`). Golden `47.430.808`, **assert cứng**
 > (`delta < 1.000`, nếu lệch ⇒ `AssertionError`). ⚠️ Chưa chạy lại trên máy soạn tài liệu.
 
-Đây là ca demo **toàn bộ tính năng**: 22 dòng BOM + phụ kiện, dynamic rule 2 loại, `lookup_rule`
+Đây là ca demo **toàn bộ tính năng**: 24 dòng BOM + phụ kiện, dynamic rule 2 loại, `lookup_rule`
 2 chỗ, tham chiếu chéo dòng, và cost template có hệ số theo tầng.
 
 ### Bước 0 — Đầu vào

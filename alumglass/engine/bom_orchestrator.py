@@ -1182,8 +1182,8 @@ class BomOrchestrator:
                 f"bien_he_chua_co_nguon:{var_name}"
             ] = (
                 f"Thiếu giá trị cho biến “{label}” nên giá có thể sai. "
-                f"Nhờ quản trị khai nguồn dữ liệu cho biến này "
-                f"(Thư viện biến → Nguồn dữ liệu) rồi tính lại."
+                f"Nhờ quản trị mở Thư viện biến, kiểm tra "
+                f"“Bảng dữ liệu nguồn” / “Trường nguồn” của biến rồi tính lại."
             )
 
     def _resolve_fb_context(self):
@@ -2064,9 +2064,9 @@ class BomOrchestrator:
                 # dùng — dịch thành câu việc-cần-làm.
                 self.bom_engine_errors.setdefault(
                     "bien_chua_co_o_buoc:%s:b2" % miss["name"],
-                    "Biến “%s” chưa có giá trị khi nạp dữ liệu dòng — %s. "
-                    "Nhờ quản trị kiểm tra mục “Nguồn dữ liệu” của biến "
-                    "(Thư viện biến)."
+                    "Biến “%s” chưa có giá trị khi tính dòng vật tư — %s. "
+                    "Nhờ quản trị mở Thư viện biến, kiểm tra "
+                    "“Bảng dữ liệu nguồn” / “Trường nguồn” của biến rồi tính lại."
                     % (miss["label"],
                        _missing_reason_text(miss.get("reason"))))
 
@@ -3512,6 +3512,27 @@ class BomOrchestrator:
                 record.setdefault(key, value)
         return record
 
+    def _is_glass_row(self, slug, item=None):
+        """Dòng này có phải dòng kính không — theo metadata category kính.
+
+        Nguồn duy nhất là `_glass_categories` (category có
+        `requires_glass_master`) + `_glass_resolution` do B2 dựng; ⛔ hardcode
+        slug/category. Orchestrator tối giản chưa dựng phân loại (test dựng
+        tay / gọi ngoài B2) ⇒ trả `True` để giữ hành vi cũ với `glass_data`
+        truyền tay.
+        """
+        cats = getattr(self, "_glass_categories", None)
+        res = getattr(self, "_glass_resolution", None)
+        if cats is None and res is None:
+            return True
+        target_item = dict(item) if isinstance(item, dict) else {}
+        if not target_item and slug:
+            target_item = self._find_bom_item(slug) or {}
+        category = str(target_item.get("category") or "").strip()
+        if category and category in (cats or set()):
+            return True
+        return bool(slug and slug in (res or {}))
+
     def _build_row_context(self, slug, item=None, glass_data=None,
                            extra_values=None):
         """Dựng ngữ cảnh phân giải TỔNG QUÁT cho 1 dòng BOM.
@@ -3547,12 +3568,17 @@ class BomOrchestrator:
             values.update(extra_values)
 
         sources = {}
-        if gd is not None:
-            sources["AL Glass Master"] = gd
-        elif isinstance(gd_map, dict) and target_slug in gd_map:
-            # Dòng có ô chọn kính nhưng chưa chọn/mã sai ⇒ nguồn CHƯA sẵn
-            # sàng (found=False), khác hẳn độ dày 0 hợp lệ.
-            sources["AL Glass Master"] = None
+        # Chỉ dòng kính mới có nguồn AL Glass Master (kể cả trạng thái None =
+        # chưa chọn kính). `glass_data` có placeholder cho MỌI dòng BOM nên
+        # nếu không lọc, dòng nhôm/phụ kiện bị coi là "có nguồn kính chưa sẵn
+        # sàng" ⇒ resolver trả khong_co_nguon ⇒ cảnh báo giả cho 4 biến kính.
+        if self._is_glass_row(target_slug, target_item):
+            if gd is not None:
+                sources["AL Glass Master"] = gd
+            elif isinstance(gd_map, dict) and target_slug in gd_map:
+                # Dòng kính có ô chọn kính nhưng chưa chọn/mã sai ⇒ nguồn CHƯA
+                # sẵn sàng (found=False), khác hẳn độ dày 0 hợp lệ.
+                sources["AL Glass Master"] = None
         mc_name = str(target_item.get("category") or "").strip()
         if mc_name:
             mc_record = self._material_category_record(mc_name)
@@ -3617,9 +3643,64 @@ class BomOrchestrator:
             "variables": self._rule_variable_catalog(),
         }
 
+    @staticmethod
+    def _literal_missing_should_warn(meta, reason, context):
+        """Thiếu giá trị Row Literals có phải lỗi cấu hình THẬT không.
+
+        - Biến không khai `source_doctype`/`source_field` (vd SL đơn vị, Tổng
+          SL, Thành tiền do engine tự tính ở B3/B4) chưa có giá trị ⇒ bỏ qua
+          im lặng, ⛔ báo lỗi giả.
+        - Khai `source_doctype` nhưng nguồn KHÔNG áp dụng cho dòng hiện tại
+          (không có bản ghi nguồn / không có link tới doctype đó / không phải
+          chính row_doctype) ⇒ bỏ qua im lặng.
+        - Nguồn chưa sẵn sàng (vd dòng kính chưa chọn kính: bản ghi = None
+          hoặc `_selected=False`) ⇒ bỏ qua; quy tắc ROW đã có cảnh báo riêng.
+        - Vẫn báo khi cấu hình sai thật: có bản ghi nguồn nhưng thiếu field
+          (`thieu_field:...`), hoặc link trỏ tới bản ghi nguồn không tồn tại
+          (`khong_co_nguon:...` với tên link cụ thể).
+        """
+        meta = meta or {}
+        code = str(reason or "").split(":", 1)[0]
+        source_doctype = str(meta.get("source_doctype") or "").strip()
+        if not source_doctype:
+            # Không khai nguồn (vd SL đơn vị/Tổng SL/Thành tiền do engine tự
+            # tính) ⇒ không có nguồn để báo thiếu, tránh cảnh báo giả.
+            return False
+        if code == "thieu_field":
+            return True
+        ctx = context or {}
+        if source_doctype in set(ctx.get("unavailable_sources") or ()):
+            return False
+        records = ctx.get("source_records") or {}
+        if source_doctype in records:
+            record = records.get(source_doctype)
+            if record is None or (isinstance(record, dict)
+                                  and record.get("_selected") is False):
+                # Nguồn chưa sẵn sàng — ⛔ cảnh báo biến ở bước nạp dòng.
+                return False
+            if isinstance(record, dict):
+                # Bản ghi nguồn chung có mặt: thiếu field thì resolver đã trả
+                # `thieu_field` (xử lý ở trên). Còn lại chỉ là lỗi thật khi
+                # khai link tường minh trỏ bản ghi KHÁC mà không tìm thấy.
+                link_name = str(value_resolver_lib.source_record_name(
+                    meta, ctx) or "").strip()
+                rec_name = str(record.get("name") or "").strip()
+                return bool(link_name and rec_name and link_name != rec_name)
+        if source_doctype == str(ctx.get("row_doctype") or "").strip():
+            return False
+        # Không có bản ghi nguồn chung: có link trỏ tới bản ghi nguồn cụ thể
+        # mà không tìm thấy ⇒ lỗi thật (mã link sai / dữ liệu nguồn mất).
+        # Không có link ⇒ nguồn không áp dụng cho dòng này.
+        return bool(value_resolver_lib.source_record_name(meta, ctx))
+
     def _fill_literals_from_catalog(self, lit, slug, item, glass_data=None,
                                     extra_values=None):
-        """Điền mọi biến theo dòng còn thiếu qua resolver metadata tổng quát."""
+        """Điền mọi biến theo dòng còn thiếu qua resolver metadata tổng quát.
+
+        `missing` chỉ gồm lỗi cấu hình THẬT (xem `_literal_missing_should_warn`)
+        — thiếu nguồn không áp dụng cho dòng / biến engine tự tính được bỏ qua
+        im lặng để ⛔ nổi cảnh báo giả lên dialog báo giá.
+        """
         defs = self._row_literal_defs()
         if not defs:
             return lit, []
@@ -3641,7 +3722,7 @@ class BomOrchestrator:
                 lit[name] = value
                 if isinstance(context.get("values"), dict):
                     context["values"][name] = value
-            else:
+            elif self._literal_missing_should_warn(meta, reason, context):
                 missing.append({
                     "name": name,
                     "label": def_row.get("label") or name,
