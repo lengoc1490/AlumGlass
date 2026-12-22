@@ -3208,23 +3208,60 @@ class BomOrchestrator:
         return record
 
     def _full_fieldnames_for(self, doctype, fallback=None):
-        """Danh sách MỌI field của doctype theo meta + field dự phòng."""
+        """Lấy danh sách field thực sự chứa dữ liệu theo DocType Meta + fallback."""
+
         names = []
+
+        # Các fieldtype không chứa dữ liệu nghiệp vụ
+        excluded_fieldtypes = {
+            "Tab Break",
+            "Section Break",
+            "Column Break",
+            "HTML",
+            "Button",
+            "Heading",
+            "Fold",
+            "Image",
+            "Table",
+            "Table MultiSelect",
+            "Signature",
+        }
+
         try:
             meta = frappe.get_meta(doctype)
+
             for field in (meta.get("fields") or []):
-                fieldname = (field.get("fieldname") if isinstance(field, dict)
-                             else getattr(field, "fieldname", None))
-                if fieldname and fieldname not in names:
+                fieldname = (
+                    field.get("fieldname")
+                    if isinstance(field, dict)
+                    else getattr(field, "fieldname", None)
+                )
+
+                fieldtype = (
+                    field.get("fieldtype")
+                    if isinstance(field, dict)
+                    else getattr(field, "fieldtype", None)
+                )
+
+                if not fieldname or fieldtype in excluded_fieldtypes:
+                    continue
+
+                if fieldname not in names:
                     names.append(fieldname)
+
         except Exception:
             names = []
+
+        # Bổ sung field dự phòng
         for field in fallback or []:
-            if field not in names:
+            if field and field not in names:
                 names.append(field)
+
+        # Luôn giữ name
         if "name" not in names:
             names.insert(0, "name")
-        return names or ["*"]
+
+        return names or ["name"]
 
     def _source_fetch_cache_map(self):
         cache = getattr(self, "_source_record_fetch_cache", None)
