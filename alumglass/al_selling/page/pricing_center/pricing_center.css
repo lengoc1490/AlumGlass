@@ -714,53 +714,98 @@
 .al-pc-lines-table input[data-line-edit="supplier_location"],
 .al-pc-lines-table input[data-line-edit="install_position"] { min-width: 96px; }
 
-/* Ô màu dạng Link trong bảng Chi tiết vật tư — gọn như ô nhập dòng vật tư,
-   control Frappe bên trong không tràn ô. */
-.al-pc-lines-table td[data-line-color-cell] { min-width: 150px; max-width: 190px; }
-.al-pc-lines-table td[data-line-color-cell] .frappe-control {
-	width: 100%;
-	max-width: 170px;
-	min-width: 0;
-	margin: 0;
+/* Ô màu dạng Link trong bảng Chi tiết vật tư — căn thẳng hàng + cùng chiều
+   cao 28px với các ô nhập khác (.al-pc-line-input / .form-control của Frappe). */
+.al-pc-lines-table td[data-line-color-cell] {
+	min-width: 150px;
+	max-width: 190px;
+	text-align: left !important;
+	vertical-align: middle !important;
 }
-.al-pc-lines-table td[data-line-color-cell] .frappe-control .form-group { margin: 0; }
-.al-pc-lines-table td[data-line-color-cell] .frappe-control .control-input-wrapper {
-	margin: 0;
-	min-width: 0;
+
+/* Ẩn các phần tử nhãn/clearfix làm đẩy control xuống dưới */
+.al-pc-lines-table td[data-line-color-cell] .control-label,
+.al-pc-lines-table td[data-line-color-cell] .help-box,
+.al-pc-lines-table td[data-line-color-cell] .form-group > .clearfix {
+	display: none !important;
 }
+
+/* Xoá toàn bộ margin/padding/giới hạn gây lệch ngang & dọc */
+.al-pc-lines-table td[data-line-color-cell] .frappe-control,
+.al-pc-lines-table td[data-line-color-cell] .frappe-control.input-max-width,
+.al-pc-lines-table td[data-line-color-cell] .form-group,
+.al-pc-lines-table td[data-line-color-cell] .control-input-wrapper,
+.al-pc-lines-table td[data-line-color-cell] .control-input {
+	width: 100% !important;
+	max-width: 100% !important;
+	min-width: 0 !important;
+	margin: 0 !important;
+	padding: 0 !important;
+}
+
 .al-pc-lines-table td[data-line-color-cell] .frappe-control .control-input {
-	display: flex;
-	align-items: center;
-	gap: 2px;
-	min-width: 0;
+	display: flex !important;
+	align-items: center !important;
+	justify-content: flex-start !important;
+	gap: 2px !important;
+	height: 28px !important;
 }
+
+/* Đưa input (hoặc awesomplete bọc input) lên đầu, nút link ra sau */
+.al-pc-lines-table td[data-line-color-cell] .control-input > .awesomplete,
+.al-pc-lines-table td[data-line-color-cell] .control-input > input.form-control {
+	order: 1;
+	flex: 1 1 auto !important;
+	width: 100% !important;
+	max-width: none !important;
+	min-width: 0 !important;
+	height: 28px !important;
+	min-height: 28px !important;
+}
+
+.al-pc-lines-table td[data-line-color-cell] .control-input > .awesomplete {
+	display: flex !important;
+	align-items: center !important;
+}
+
+.al-pc-lines-table td[data-line-color-cell] .control-input > .link-btn,
+.al-pc-lines-table td[data-line-color-cell] .control-input > .btn-link,
+.al-pc-lines-table td[data-line-color-cell] .control-input > button {
+	order: 2;
+	flex: 0 0 auto !important;
+}
+
+/* Định dạng ô nhập giống các cột input khác — cùng chiều cao 28px */
 .al-pc-lines-table td[data-line-color-cell] .frappe-control .form-control,
 .al-pc-lines-table td[data-line-color-cell] .frappe-control input.form-control {
 	flex: 1 1 auto;
 	width: 100%;
-	max-width: 170px;
+	max-width: none;
 	min-width: 0;
-	height: 24px;
-	min-height: 24px;
-	padding: 2px 6px;
+	height: 28px;
+	min-height: 28px;
+	padding: 3px 6px;
 	font-size: 11.5px;
-	line-height: 1.4;
+	line-height: 20px;
 	border: 1px solid #c9d4dc;
 	border-radius: 5px;
 	background: #fff;
+	text-align: left;
 }
+
 .al-pc-lines-table td[data-line-color-cell] .frappe-control .form-control:focus {
 	outline: 0;
 	border-color: var(--al-pc-primary);
 	box-shadow: 0 0 0 2px rgba(26, 109, 184, .14);
 }
+
 .al-pc-lines-table td[data-line-color-cell] .frappe-control .link-btn,
 .al-pc-lines-table td[data-line-color-cell] .frappe-control .btn-link {
 	flex: 0 0 auto;
-	height: 24px;
+	height: 28px;
 	padding: 0 3px;
 	font-size: 11px;
-	line-height: 22px;
+	line-height: 26px;
 }
 
 /* Ô màu dạng Link trong khối Màu sắc theo nhóm — control Frappe vừa ô,
