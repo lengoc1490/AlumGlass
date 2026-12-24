@@ -711,6 +711,20 @@
 }
 .al-pc-line-input.num { text-align: right; min-width: 62px; }
 .al-pc-line-input:focus { outline: 0; border-color: var(--al-pc-primary); box-shadow: 0 0 0 2px rgba(26, 109, 184, .14); }
+/* Nhãn nhỏ đánh dấu dòng vật tư có SL người dùng sửa tay. */
+.al-pc-line-manual-badge {
+	display: inline-block;
+	margin-top: 2px;
+	padding: 1px 5px;
+	border-radius: 8px;
+	background: #fff4d6;
+	border: 1px solid #f0c36d;
+	color: #8a5a00;
+	font-size: 10px;
+	line-height: 1.4;
+	white-space: nowrap;
+	text-align: center;
+}
 .al-pc-lines-table input[data-line-edit="install_position"] { min-width: 96px; }
 
 /* Ô màu dạng Link trong bảng Chi tiết vật tư — căn thẳng hàng + cùng chiều
@@ -1051,9 +1065,17 @@
 .al-pc-lines-table tbody.al-pc-lines-group-head-row td { background: var(--al-pc-surface-2); }
 .al-pc-lines-group-head td { background: #f1f6fb; font-size: 12px; padding: 6px 8px; border-top: 1px solid #c9d4dc; }
 .al-pc-lines-group-head b { margin-right: 8px; color: var(--al-pc-primary-700); }
-.al-pc-lines-group-head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.al-pc-lines-group-head-row { display: flex; align-items: center; justify-content: flex-start; gap: 8px; }
 .al-pc-lines-group-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.al-pc-lines-group-head .al-pc-lines-group-toggle { flex: 0 0 auto; }
+.al-pc-lines-group-head .al-pc-lines-group-total { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--al-pc-primary-700); vertical-align: middle; }
+.al-pc-lines-group-head .al-pc-lines-group-total b { margin-right: 0; }
 .al-pc-lines-group.is-collapsed .al-pc-lines-group-row { display: none; }
+.al-pc-line-code-link { color: var(--al-pc-primary-700); text-decoration: none; cursor: pointer; border-bottom: 1px dotted currentColor; }
+.al-pc-line-code-link:hover, .al-pc-line-code-link:focus-visible { text-decoration: none; border-bottom-style: solid; outline: none; }
+.al-pc-analysis-table .al-pc-analysis-total td { background: #f1f6fb; }
+.al-pc-analysis-table td.num { text-align: right; }
+.al-pc-analysis-table th.num { text-align: right; }
 .al-pc-lines-table td[data-line-color-cell] { min-width: 150px; }
 .al-pc-lines-table td[data-line-color-cell] .frappe-control { margin: 0; }
 .al-pc-lines-table select[data-line-edit="supplier_location"],

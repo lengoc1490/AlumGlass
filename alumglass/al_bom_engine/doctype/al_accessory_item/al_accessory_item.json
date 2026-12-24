@@ -11,6 +11,7 @@
   "qty",
   "selection_group",
   "selection_value",
+  "is_required",
   "qty_formula",
   "qty_formula_helper_html",
   "calc_pattern",
@@ -61,6 +62,14 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Lựa chọn"
+  },
+  {
+   "default": "0",
+   "description": "Tích nếu loại phụ kiện này bắt buộc — ô chọn nhóm lựa chọn tương ứng ở màn tính giá/báo giá sẽ bắt buộc; để trống = tùy chọn.",
+   "fieldname": "is_required",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Bắt buộc"
   },
   {
    "description": "Công thức tính số lượng, ví dụ roundup(H_mm/700,0)*n_panel. Dùng biến trong Bộ biến.",
@@ -130,7 +139,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-21 10:00:00.000000",
+ "modified": "2026-12-24 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "AL Bom Engine",
  "name": "AL Accessory Item",

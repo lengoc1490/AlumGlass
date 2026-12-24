@@ -424,7 +424,8 @@ def test_load_rule_meta_loi_db_tra_none():
 
 
 # ═══════════════════════════════════════════════════════════════════
-# (2b) Caller cảnh báo 1 msgprint/lần lưu (AL Bom Set / Accessory Set)
+# (2b) Caller cảnh báo 1 msgprint/lần lưu (AL Bom Set)
+#      — AL Accessory Set chỉ là setting list, không cảnh báo (Owner 2026-12-24).
 # ═══════════════════════════════════════════════════════════════════
 def _bom_set(items):
     from alumglass.al_bom_engine.doctype.al_bom.al_bom import ALBOM
@@ -451,7 +452,9 @@ def test_bom_set_canh_bao_ma_quy_tac_sai():
     assert "ban_le" in MSGPRINTS[0]["message"], MSGPRINTS
 
 
-def test_accessory_set_canh_bao_ma_quy_tac_tat():
+def test_accessory_set_khong_canh_bao_ma_quy_tac_tat():
+    """Owner 2026-12-24: AL Accessory Set chỉ là setting list phụ kiện —
+    lưu không chạy kiểm tra/cảnh báo (kể cả mã quy tắc đang tắt)."""
     _load_rules()
     MSGPRINTS.clear()
     from alumglass.al_bom_engine.doctype.al_accessory_set.al_accessory_set import (
@@ -462,9 +465,8 @@ def test_accessory_set_canh_bao_ma_quy_tac_tat():
     doc.items = [base.FakeDoc({
         "slug": "ban_le", "idx": 1,
         "qty_formula": "lookup_rule('RULE-TAT', H_mm) * n_panel"})]
-    doc._warn_lookup_rule_codes()
-    assert len(MSGPRINTS) == 1, MSGPRINTS
-    assert "đang tắt" in MSGPRINTS[0]["message"], MSGPRINTS
+    doc.validate()
+    assert MSGPRINTS == [], MSGPRINTS
 
 
 def test_bom_set_khong_co_ma_literal_thi_khong_msgprint():

@@ -64,6 +64,22 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		return {};
 	}
 
+	// Đọc bản đồ sửa tay dòng vật tư từ object hoặc chuỗi JSON (máy chủ lưu ở
+	// `al_line_edits`, có thể trả thêm dạng dict `line_edits`). Dữ liệu hỏng/kiểu
+	// sai ⇒ map rỗng, ⛔ ném lỗi.
+	function _parse_line_edits(raw) {
+		if (raw && typeof raw === "object" && !Array.isArray(raw)) return Object.assign({}, raw);
+		if (typeof raw === "string" && raw.trim()) {
+			try {
+				const parsed = JSON.parse(raw);
+				if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+					return Object.assign({}, parsed);
+				}
+			} catch (e) { /* JSON sửa tay hỏng ⇒ coi như rỗng */ }
+		}
+		return {};
+	}
+
 	const STATUS_LABELS = {
 		priced: "Đã tính giá",
 		unpriced: "Chưa tính giá",
@@ -90,6 +106,31 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		if (!item || typeof item !== "object") return false;
 		return !!(item.is_system || item.is_technical || item.is_hidden
 			|| item.is_internal_link || item.is_color_link);
+	}
+
+	// Biến thuộc vùng phụ kiện: ưu tiên cờ `zone` máy chủ trả (zone rỗng là
+	// biến trung tính, ⛔ đoán lại); chỉ khi máy chủ chưa trả zone mới xét
+	// `ui_role`/`group_label` để nhận biết biến phụ kiện của dữ liệu cũ.
+	function _var_is_accessory(item) {
+		if (!item || typeof item !== "object") return false;
+		const zone = String(item.zone === undefined || item.zone === null ? "" : item.zone).trim();
+		if (zone) return zone === "accessory";
+		const role = String(item.ui_role || "").trim().toLowerCase();
+		if (role && role.indexOf("accessor") >= 0) return true;
+		const group = String(item.group_label || "").toLowerCase();
+		return group.indexOf("phụ kiện") >= 0 || group.indexOf("accessor") >= 0;
+	}
+
+	// Biến lựa chọn phụ kiện KHÔNG bắt buộc (is_required=0): ô chọn có lựa chọn
+	// trống đầu danh sách và ⛔ tự điền giá trị đầu tiên khi người dùng chưa chọn.
+	// Chỉ áp cho Select vùng phụ kiện để ⛔ đổi hành vi các Select khác.
+	function _is_optional_accessory_select(item) {
+		if (!item || typeof item !== "object") return false;
+		if (String(item.var_type || "") !== "Select") return false;
+		if (!_var_is_accessory(item)) return false;
+		const req = item.is_required !== undefined && item.is_required !== null
+			? item.is_required : item.required;
+		return req === 0 || req === "0" || req === false;
 	}
 
 	function _neutral_enum_label() {
@@ -231,7 +272,30 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				r.item_code || r.product_code || "",
 				o.price_list || "",
 				o.currency || "",
+				logic.line_edits_from_row(r),
 			]);
+		},
+
+		// Đọc bản đồ sửa tay dòng vật tư từ `line_edits` (object) hoặc chuỗi JSON
+		// `al_line_edits` (custom field trên Quotation Item) — chấp nhận cả hai
+		// nguồn; thiếu/hỏng ⇒ `{}`.
+		parse_line_edits: function (raw) {
+			return _parse_line_edits(raw);
+		},
+
+		line_edits_from_row: function (row) {
+			const r = row || {};
+			const sources = [r.line_edits, r.al_line_edits, r.custom_al_line_edits];
+			for (let i = 0; i < sources.length; i += 1) {
+				const parsed = _parse_line_edits(sources[i]);
+				if (Object.keys(parsed).length) return parsed;
+			}
+			return {};
+		},
+
+		// Bọc lại hàm nạp dòng để test Node kiểm được dữ liệu sửa tay trả từ máy chủ.
+		normalize_loaded_row: function (raw) {
+			return normalize_loaded_row(raw);
 		},
 
 		// Các dòng cần nạp meta/config (chưa có trong cache) — dùng cho thêm
@@ -419,7 +483,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				uom: p.uom || "",
 				brand: (p.bom_meta && p.bom_meta.brand) || p.brand || "",
 				profile_system: p.profile_system || (p.bom_meta && (p.bom_meta.profile_system_name || p.bom_meta.profile_system_code)) || "",
-				accessory_set: p.accessory_set || (p.bom_meta && (p.bom_meta.accessory_set_name || p.bom_meta.accessory_set_code)) || "",
+				accessory_set: p.accessory_set
+					|| (p.bom_meta && (p.bom_meta.accessory_set || p.bom_meta.accessory_set_code || p.bom_meta.accessory_set_name)) || "",
 				product_type: p.product_type || (p.bom_meta && p.bom_meta.product_type_name) || "",
 				cost_template: p.cost_template || (p.bom_meta && (p.bom_meta.cost_template_name || p.bom_meta.cost_template)) || "",
 				glass_summary: p.glass_summary || "",
@@ -509,7 +574,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				uom: String(o.uom || m.uom || cfg.uom || ""),
 				brand: m.brand || cfg.brand || "",
 				profile_system: m.profile_system_name || m.profile_system_code || cfg.profile_system_name || "",
-				accessory_set: m.accessory_set_name || m.accessory_set_code || cfg.accessory_set_name || "",
+				accessory_set: o.accessory_set || m.accessory_set
+					|| cfg.accessory_set || m.accessory_set_code || m.accessory_set_name
+					|| cfg.accessory_set_name || "",
 				accessory_brand: m.accessory_brand || "",
 				product_type: m.product_type_name || cfg.product_type_name || "",
 				item_description: String(m.item_description || m.description || ""),
@@ -960,7 +1027,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			return condition;
 		},
 
-		// Gộp giá trị mặc định của biến/BOM vào vars dòng (⛔ ghi đè giá trị người dùng đã nhập).
+		// Gộp giá trị mặc định của biến/BOM vào vars dòng (⛔ ghi đè giá trị
+		// người dùng đã nhập còn hợp lệ). Giá trị Select không còn trong danh sách
+		// lựa chọn mới (vd đổi bộ phụ kiện) coi như không hợp lệ ⇒ bỏ để nhận mặc định.
 		merge_variable_defaults: function (vars, variables, defaults) {
 			const out = Object.assign({}, vars || {});
 			const extra = defaults && typeof defaults === "object" ? defaults : {};
@@ -968,17 +1037,41 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				if (!name || _has_value(out[name])) return;
 				if (_has_value(val)) out[name] = val;
 			};
-			Object.keys(extra).forEach((k) => set_missing(k, extra[k]));
+			const select_options_of = (item) => String((item && item.select_options) || "")
+				.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 			const list = Array.isArray(variables) ? variables : [];
+			const optional_accessory = {};
+			list.forEach((v) => {
+				if (v && v.var_name && _is_optional_accessory_select(v)) {
+					optional_accessory[String(v.var_name)] = true;
+				}
+			});
+			// Bỏ trước các giá trị Select không còn hợp lệ theo metadata hiện tại.
 			list.forEach((v) => {
 				if (!v || !v.var_name) return;
 				const name = String(v.var_name);
-				set_missing(name, v.default_value);
-				if (!_has_value(out[name]) && String(v.var_type || "") === "Select") {
-					const opts = String(v.select_options || "").split(/\r?\n/)
-						.map((x) => x.trim()).filter(Boolean);
-					if (opts.length) out[name] = opts[0];
+				if (String(v.var_type || "") !== "Select" || !_has_value(out[name])) return;
+				const opts = select_options_of(v);
+				if (opts.length && opts.indexOf(String(out[name])) < 0) delete out[name];
+			});
+			Object.keys(extra).forEach((k) => {
+				if (optional_accessory[k]) return;
+				set_missing(k, extra[k]);
+			});
+			list.forEach((v) => {
+				if (!v || !v.var_name) return;
+				const name = String(v.var_name);
+				const isSelect = String(v.var_type || "") === "Select";
+				const opts = isSelect ? select_options_of(v) : [];
+				// Phụ kiện không bắt buộc: chỉ giữ giá trị người dùng đã chọn (còn
+				// hợp lệ) — ⛔ tự điền mặc định/first option khi chưa chọn.
+				if (optional_accessory[name]) return;
+				let def = v.default_value;
+				if (isSelect && opts.length && (!_has_value(def) || opts.indexOf(String(def)) < 0)) {
+					def = opts[0];
 				}
+				set_missing(name, def);
+				if (!_has_value(out[name]) && isSelect && opts.length) out[name] = opts[0];
 			});
 			return out;
 		},
@@ -1024,17 +1117,31 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			const selection = Array.isArray(cfg.selection_variables) ? cfg.selection_variables : [];
 			selection.forEach((sv) => {
 				if (!sv || !sv.var_name) return;
+				// Phụ kiện không bắt buộc: ⛔ tự điền mặc định/first option.
+				if (_is_optional_accessory_select(sv)) return;
 				const name = String(sv.var_name);
-				if (_has_value(sv.default_value)) {
-					if (!_has_value(defaults[name])) defaults[name] = sv.default_value;
+				const opts = String(sv.select_options || "").split(/\r?\n/)
+					.map((x) => x.trim()).filter(Boolean);
+				const isSelect = String(sv.var_type || "") === "Select";
+				let def = sv.default_value;
+				if (isSelect && opts.length && (!_has_value(def) || opts.indexOf(String(def)) < 0)) {
+					def = opts[0];
+				}
+				if (_has_value(def)) {
+					if (!_has_value(defaults[name])) defaults[name] = def;
 					return;
 				}
 				if (_has_value(defaults[name])) return;
-				const opts = String(sv.select_options || "").split(/\r?\n/)
-					.map((x) => x.trim()).filter(Boolean);
 				if (opts.length) defaults[name] = opts[0];
 			});
 			const merged = logic.merge_variable_defaults(vars, variables, defaults);
+			// Chỉ xoá đúng các khoá biến phụ kiện cũ vừa bị bỏ khi đổi bộ phụ kiện;
+			// giữ nguyên biến khác và extra_vars người dùng.
+			const dropped = (meta && Array.isArray(meta._dropped_vars)) ? meta._dropped_vars : [];
+			dropped.forEach((name) => {
+				const key = String(name || "");
+				if (key) delete merged[key];
+			});
 			return logic.prune_vars_to_metadata(merged, meta, config);
 		},
 
@@ -1057,6 +1164,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				if (!item || !item.var_name) continue;
 				const name = String(item.var_name);
 				if (_var_is_hidden(item)) continue;
+				// Biến khai rõ tuỳ chọn (is_required=0 — vd phụ kiện chưa tích bắt
+				// buộc) ⛔ chặn tính; chỉ biến bắt buộc / chưa khai cờ mới chờ nhập.
+				if (item.is_required === 0 || item.is_required === "0" || item.is_required === false) continue;
 				if (!_has_value(v[name]) && !_has_value(item.default_value)
 					&& String(item.var_type || "") !== "Select") return false;
 			}
@@ -1932,6 +2042,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 						al_bom_version: r.al_bom_version || "",
 						al_bom_vars: JSON.stringify(vars),
 						al_bom_result: r.al_bom_result || "",
+						line_edits: logic.line_edits_from_row(r),
 						result: r.result || null,
 						item_image: r.item_image || "",
 						image: r.item_image || "",
@@ -2544,6 +2655,440 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			if (text) return logic.sanitize_params_text(text, variables, colorNames || {}, metadata);
 			return logic.params_text_from_vars(p.vars || {}, variables, colorNames || {}, metadata);
 		},
+
+		// Bọc lại hàm module-level để test Node gọi được cùng logic với trang.
+		merge_config_into_meta: function (meta, config) {
+			return merge_config_into_meta(meta, config);
+		},
+
+		is_optional_accessory_select: function (item) {
+			return _is_optional_accessory_select(item);
+		},
+
+		select_display_config: function (v, currentValue, metadata) {
+			return select_display_config(v, currentValue, metadata);
+		},
+
+		bucket_label_for: function (state, code) {
+			return bucket_label_for(state, code);
+		},
+
+		// ── Sửa dòng vật tư: trường nào mới phải tính lại ──────────────
+		// Chỉ SL phục vụ tính toán lại (buckets/mẫu giá/thành tiền) ⇒ mới kích
+		// hoạt tính lại máy chủ với `line_edits`. Màu sắc, nơi cấp, vị trí lắp
+		// đặt, góc cắt, ghi chú chỉ cập nhật dữ liệu dòng (màu vẫn ghi vào
+		// line_edits để lần tính lại sau giữ đúng), ⛔ kích hoạt tính lại.
+		line_edit_needs_recalc: function (field) {
+			const f = String(field || "").trim();
+			return f === "qty";
+		},
+
+		line_manual_qty: function (line, idx, edits) {
+			const map = edits && typeof edits === "object" ? edits : {};
+			const ov = map[logic.line_edit_key(line, idx)];
+			return !!(ov && typeof ov === "object"
+				&& Object.prototype.hasOwnProperty.call(ov, "qty"));
+		},
+
+		line_edit_key: function (line, idx) {
+			const slug = String((line && line.slug) || "").trim();
+			if (slug) return "slug:" + slug;
+			return "idx:" + String(Number(idx) || 0);
+		},
+
+		// Ghi 1 lần sửa tay của dòng vật tư vào map theo dõi của sản phẩm (khoá
+		// theo slug; thiếu slug mới theo vị trí) để áp lại sau mỗi lần tính lại.
+		record_line_edit: function (edits, line, idx, field, value) {
+			const out = Object.assign({}, edits && typeof edits === "object" ? edits : {});
+			const key = logic.line_edit_key(line, idx);
+			const row = Object.assign({}, out[key] && typeof out[key] === "object" ? out[key] : {});
+			if (field === "qty") {
+				// SL phải lớn hơn 0: ô trống/0 bị bỏ qua, giữ nguyên sửa tay cũ
+				// thay vì âm thầm đổi SL thành 0 rồi tính lại theo 0.
+				const qty = _num(value);
+				if (!(qty > 0)) return out;
+				row.qty = qty;
+			} else {
+				row[String(field)] = String(value === null || value === undefined ? "" : value).trim();
+			}
+			out[key] = row;
+			return out;
+		},
+
+		// Áp lại các sửa tay đã ghi lên kết quả dòng để hiển thị TẠM (trước khi
+		// máy chủ trả kết quả tính lại). ⛔ nguồn kết quả cuối và ⛔ cộng lại
+		// buckets/cost_template ở client — máy chủ tính lại theo `line_edits`.
+		apply_line_overrides: function (result, edits) {
+			if (!result || typeof result !== "object" || !Array.isArray(result.lines)) return result;
+			const map = edits && typeof edits === "object" ? edits : {};
+			if (!Object.keys(map).length) return result;
+			const next = Object.assign({}, result);
+			next.lines = result.lines.map((line, idx) => {
+				if (!line || typeof line !== "object") return line;
+				const key = logic.line_edit_key(line, idx);
+				const ov = map[key];
+				if (!ov || typeof ov !== "object" || !Object.keys(ov).length) return line;
+				const copy = Object.assign({}, line);
+				["supplier_location", "install_position", "cut_angle", "note", "color"].forEach((f) => {
+					if (Object.prototype.hasOwnProperty.call(ov, f)) copy[f] = ov[f];
+				});
+				if (Object.prototype.hasOwnProperty.call(ov, "qty")) {
+					const old_qty = _num(copy.qty);
+					const qty = Math.max(0, _num(ov.qty));
+					let unit_qty = _has_value(copy.unit_qty) ? _num(copy.unit_qty) : null;
+					if (unit_qty === null && old_qty > 0 && _has_value(copy.total_qty)) {
+						unit_qty = _num(copy.total_qty) / old_qty;
+					}
+					if (unit_qty === null) unit_qty = 1;
+					copy.qty = qty;
+					copy.total_qty = _round(unit_qty * qty, 6);
+					copy.line_total = _round(_num(copy.total_qty) * _num(copy.unit_price), 4);
+				}
+				return copy;
+			});
+			return next;
+		},
+
+		// ── Nhóm vật tư ở tab Chi tiết vật tư ─────────────────────────
+		// Gom dòng theo mã cost_bucket của chính dữ liệu dòng (⛔ danh sách
+		// nhóm cứng); tổng tiền nhóm = tổng `amount` các dòng đang hiển thị.
+		detail_line_groups: function (lines, rowQty, opts) {
+			const list = Array.isArray(lines) ? lines : [];
+			const o = opts || {};
+			const line_opts = typeof o.line_opts === "function" ? o.line_opts : function () { return {}; };
+			const groups = [];
+			const index = {};
+			list.forEach((line, idx) => {
+				if (!line || typeof line !== "object") return;
+				const code = String(line.cost_bucket || "").trim();
+				const key = code || "__ungrouped__";
+				if (!(key in index)) {
+					index[key] = groups.length;
+					groups.push({
+						key: key,
+						code: code,
+						label: code || __("Chưa phân nhóm"),
+						total: 0,
+						rows: [],
+					});
+				}
+				const m = logic.line_metrics(line, rowQty, line_opts(line));
+				const grp = groups[index[key]];
+				grp.rows.push({ line: line, idx: idx, metrics: m });
+				grp.total = _round(grp.total + _num(m.amount), 4);
+			});
+			return groups;
+		},
+
+		// ── Đơn vị + định dạng giá trị cho Cấu trúc / Phân tích chi phí ──
+		// ĐVT lấy từ `unit` máy chủ trả (snapshot/template); máy chủ cũ chưa có
+		// `unit` mới suy dòng diện tích = m2, còn lại là tiền VNĐ (⛔ đoán theo mã).
+		cost_item_unit: function (item, code) {
+			const it = item || {};
+			const raw = String(it.unit === undefined || it.unit === null ? "" : it.unit).trim();
+			if (raw) return raw;
+			const label = String(it.line_label || it.label || it.cost_bucket_label || "").trim();
+			if (it.is_area || /diện tích|dien tich|\barea\b/i.test(label)) return "m2";
+			return "VNĐ";
+		},
+
+		is_money_unit: function (unit) {
+			const u = String(unit === undefined || unit === null ? "" : unit).trim().toLowerCase();
+			if (!u) return true;
+			if (u === "đ" || u === "dong") return true;
+			return u === "vnđ" || u === "vnd" || u.indexOf("vnđ") === 0 || u.indexOf("vnd") === 0
+				|| u.indexOf("đ/") === 0;
+		},
+
+		// Ô giá trị chỉ hiện SỐ (đơn vị nằm cột ĐVT bên cạnh, ⛔ kèm "VND"/"đ").
+		// Định dạng theo đơn vị: tiền/SL nguyên bỏ đuôi ",00", số lẻ giữ 2 số;
+		// diện tích/tỷ lệ luôn giữ 2 số.
+		format_cost_value: function (value, unit) {
+			if (value === undefined || value === null || String(value).trim() === "") return "—";
+			const n = Number(value);
+			if (!isFinite(n)) return "—";
+			const u = String(unit === undefined || unit === null ? "" : unit).trim().toLowerCase();
+			const keepDecimals = /^m2|^m²|^%/.test(u) || u.indexOf("diện tích") >= 0;
+			const whole = Math.abs(n - Math.round(n)) < 1e-9;
+			const digits = (keepDecimals || !whole) ? 2 : 0;
+			return logic.format_number(n, digits);
+		},
+
+		// Dòng bảng «Cấu trúc chi phí»: danh mục mẫu tính giá + giá trị kết quả + ĐVT.
+		cost_structure_rows: function (result, config, metadata) {
+			const conf = config || {};
+			const meta = metadata || {};
+			const ctValues = (result && result.cost_template && typeof result.cost_template === "object")
+				? result.cost_template : {};
+			const items = Array.isArray(conf.cost_template_items) ? conf.cost_template_items
+				: (Array.isArray(meta.cost_template_items) ? meta.cost_template_items : []);
+			const rows = [];
+			const seen = {};
+			items.forEach((item) => {
+				if (!item || !item.line_code) return;
+				const code = String(item.line_code);
+				if (seen[code]) return;
+				seen[code] = true;
+				rows.push({
+					code: code,
+					label: cost_label_for(meta, code, item.line_label),
+					formula: item.calc_formula || "",
+					value: result ? ctValues[code] : undefined,
+					unit: logic.cost_item_unit(item, code),
+					bold: !!(item.is_subtotal || item.is_final_price || item.is_pre_vat_price),
+				});
+			});
+			Object.keys(ctValues).forEach((code) => {
+				if (seen[code]) return;
+				seen[code] = true;
+				const label = cost_label_for(meta, code, "");
+				rows.push({
+					code: code,
+					label: label,
+					formula: "",
+					value: ctValues[code],
+					unit: logic.cost_item_unit({ line_code: code, line_label: label }, code),
+					bold: false,
+				});
+			});
+			return rows;
+		},
+
+		// Metadata 1 nhóm chi phí theo mã (bucket_meta có thể theo code/name).
+		_bucket_meta_entry: function (metadata, code) {
+			const clean = String(code || "").trim();
+			if (!clean) return null;
+			const list = (metadata && Array.isArray(metadata.bucket_meta)) ? metadata.bucket_meta : [];
+			for (let i = 0; i < list.length; i += 1) {
+				const item = list[i] || {};
+				if (String(item.code || "").trim() === clean
+					|| String(item.name || "").trim() === clean) return item;
+			}
+			return null;
+		},
+
+		_bucket_role: function (metadata, code) {
+			const info = logic._bucket_meta_entry(metadata, code);
+			if (!info) return "";
+			let role = String(info.summary_role || "").trim();
+			if (role) return role;
+			if (info.is_material) return "material";
+			if (info.is_labor) return "labor";
+			if (info.is_machine) return "machine";
+			if (info.is_overhead) return "overhead";
+			if (info.is_cost) return "cost";
+			if (info.is_profit) return "profit";
+			if (info.is_vat) return "vat";
+			if (info.is_sell_pre_vat) return "sell_pre_vat";
+			if (info.is_sell) return "sell";
+			return "";
+		},
+
+		_is_aggregate_bucket: function (metadata, code) {
+			const info = logic._bucket_meta_entry(metadata, code);
+			if (!info) return false;
+			const role = String(info.role || info.bucket_role || "").trim().toUpperCase();
+			return role === "AGGREGATE" || !!info.is_aggregate;
+		},
+
+		// Phân tích chi phí theo 2 nhóm dữ liệu động:
+		//   · `material_rows`: các nhóm vật liệu (nhóm lá — cộng từ `result.buckets`,
+		//     không cộng nhóm tổng hợp để ⛔ đếm trùng) + tổng chi phí NVL + %.
+		//   · `other_rows`: các nhóm chi phí khác lấy từ dòng mẫu tính giá lá (bỏ
+		//     dòng tổng/thành tiền/giá bán/VAT/lợi nhuận và nhóm vật liệu); dòng
+		//     không cùng đơn vị tiền (diện tích m2) hiện riêng, ⛔ tính % và ⛔ vào
+		//     mẫu số.
+		analysis_cost_groups: function (result, metadata) {
+			const r = result || {};
+			const meta = metadata && typeof metadata === "object" ? metadata : {};
+			const buckets = r.buckets && typeof r.buckets === "object" ? r.buckets : {};
+			const ct = r.cost_template && typeof r.cost_template === "object" ? r.cost_template : {};
+			const items = Array.isArray(meta.cost_template_items) ? meta.cost_template_items : [];
+			const non_material_roles = {
+				labor: 1, machine: 1, overhead: 1, cost: 1, profit: 1, vat: 1, sell: 1, sell_pre_vat: 1,
+			};
+			const is_material_code = (code) => {
+				if (logic._is_aggregate_bucket(meta, code)) return false;
+				const role = logic._bucket_role(meta, code);
+				if (role === "material") return true;
+				if (non_material_roles[role]) return false;
+				// Chưa khai vai trò (vd nhóm vật liệu mới thêm theo BOM) ⇒ coi là NVL.
+				return true;
+			};
+			const sort_of = (code) => {
+				const info = logic._bucket_meta_entry(meta, code);
+				const n = info ? _num(info.sort_order) : 0;
+				return n;
+			};
+			const bucketKeys = Object.keys(buckets);
+			const materialKeys = bucketKeys.filter(is_material_code)
+				.map((code, idx) => ({ code: code, idx: idx }))
+				.sort((a, b) => {
+					const sa = sort_of(a.code);
+					const sb = sort_of(b.code);
+					if (sa !== sb) return sa - sb;
+					return a.idx - b.idx;
+				})
+				.map((it) => it.code);
+			const material_rows = materialKeys.map((code) => ({
+				code: code,
+				label: bucket_label_for(meta, code),
+				value: _round(buckets[code], 4),
+				unit: "VNĐ",
+				is_money: true,
+				share: null,
+			}));
+			const material_total = _round(
+				material_rows.reduce((acc, row) => acc + _num(row.value), 0), 4
+			);
+			material_rows.forEach((row) => {
+				row.share = material_total > 0 ? _round(row.value / material_total * 100, 4) : null;
+			});
+			const materialSet = {};
+			material_rows.forEach((row) => { materialSet[row.code] = true; });
+
+			const other_rows = [];
+			const seen = {};
+			const seenBuckets = {};
+			const push_other = (row) => {
+				if (!row || !row.code || seen[row.code]) return null;
+				seen[row.code] = true;
+				other_rows.push(row);
+				return row;
+			};
+			items.forEach((it) => {
+				if (!it || !it.line_code) return;
+				const code = String(it.line_code).trim();
+				if (!code) return;
+				const bucket = String(it.cost_bucket || "").trim();
+				const role = String(it.summary_role || "").trim()
+					|| (bucket ? logic._bucket_role(meta, bucket) : "");
+				const unit = logic.cost_item_unit(it, code);
+				const is_money = logic.is_money_unit(unit);
+				if (it.is_subtotal || it.is_final_price || it.is_pre_vat_price) return;
+				if (role === "material" || (bucket && logic._bucket_role(meta, bucket) === "material")) return;
+				if (bucket && materialSet[bucket]) return;
+				if (bucket && logic._is_aggregate_bucket(meta, bucket)) return;
+				if (non_material_roles[role] && role !== "labor" && role !== "machine" && role !== "overhead") return;
+				// Nhóm chi phí = khoản có nhóm chi phí hoặc vai trò chi phí; dòng
+				// diện tích (khác đơn vị tiền) hiện riêng ⛔ tính %.
+				const is_group = !!bucket || role === "labor" || role === "machine"
+					|| role === "overhead" || !is_money;
+				if (!is_group) return;
+				const raw = ct[code];
+				const value = (raw === undefined || raw === null || String(raw).trim() === "" || !isFinite(Number(raw)))
+					? null : _round(raw, 4);
+				const pushed = push_other({
+					code: code,
+					label: cost_label_for(meta, code, it.line_label),
+					value: value,
+					unit: unit,
+					is_money: is_money,
+					share: null,
+				});
+				if (pushed && bucket) seenBuckets[bucket] = true;
+			});
+			// Hợp thêm các bucket chi phí không phải vật liệu/tổng hợp có trong
+			// `result.buckets` mà mẫu tính giá chưa khai (nhóm mới tự hiện, ⛔ bỏ
+			// im lặng; ⛔ cộng trùng dòng mẫu đã có).
+			const skip_bucket_roles = { profit: 1, vat: 1, sell: 1, sell_pre_vat: 1 };
+			bucketKeys.forEach((code) => {
+				if (materialSet[code] || seen[code] || seenBuckets[code]) return;
+				if (logic._is_aggregate_bucket(meta, code)) return;
+				const role = logic._bucket_role(meta, code);
+				if (skip_bucket_roles[role]) return;
+				push_other({
+					code: code,
+					label: bucket_label_for(meta, code),
+					value: _round(buckets[code], 4),
+					unit: "VNĐ",
+					is_money: true,
+					share: null,
+				});
+			});
+			const other_money = other_rows.filter((row) => row.is_money);
+			const other_total = _round(
+				other_money.reduce((acc, row) => acc + _num(row.value), 0), 4
+			);
+			other_money.forEach((row) => {
+				row.share = other_total > 0 ? _round(_num(row.value) / other_total * 100, 4) : null;
+			});
+			return {
+				material_rows: material_rows,
+				material_total: material_total,
+				other_rows: other_rows,
+				other_total: other_total,
+				material_unit: "VNĐ",
+			};
+		},
+
+		// Bảng «Giá trị» khối 3 tab Phân tích chi phí: Giá thành/bộ, Diện tích/
+		// bộ, SL, Tổng diện tích, Tổng thành tiền, Giá bán/VAT kèm ĐVT rõ ràng.
+		analysis_summary_rows: function (result, metadata, row, vat_rate) {
+			const r = result || {};
+			const meta = metadata && typeof metadata === "object" ? metadata : {};
+			const rw = row || {};
+			const s = logic.summarize_cost(r, meta);
+			const ct = (r.cost_template && typeof r.cost_template === "object") ? r.cost_template : {};
+			const items = Array.isArray(meta.cost_template_items) ? meta.cost_template_items : [];
+			let area = null;
+			for (let i = 0; i < items.length; i += 1) {
+				const it = items[i];
+				if (!it || !it.line_code) continue;
+				const unit = String(logic.cost_item_unit(it, it.line_code) || "").trim().toLowerCase();
+				// Chỉ lấy dòng diện tích (m2/m²) làm «Diện tích / bộ»; dòng khác
+				// đơn vị không cùng đơn vị diện tích thì bỏ qua.
+				if (logic.is_money_unit(unit) || !/^m2|^m²/.test(unit)) continue;
+				const raw = ct[it.line_code];
+				if (raw !== undefined && raw !== null && String(raw).trim() !== "" && isFinite(Number(raw))) {
+					area = _round(raw, 4);
+					break;
+				}
+			}
+			const qty = _num(rw.qty) > 0 ? _num(rw.qty) : 1;
+			const vat_ok = logic.vat_valid_rate(vat_rate);
+			const rate = _num(vat_rate);
+			const sell = (s.sell === null || s.sell === undefined || !isFinite(Number(s.sell))) ? null : Number(s.sell);
+			const vat_amount = (vat_ok && sell !== null) ? _round(sell * rate / 100, 2) : null;
+			const sell_vat = (vat_amount !== null && sell !== null) ? _round(sell + vat_amount, 2) : null;
+			const has_amount = rw.amount !== undefined && rw.amount !== null && String(rw.amount).trim() !== "";
+			const total_amount = has_amount ? _round(rw.amount, 2) : (sell !== null ? _round(sell * qty, 2) : null);
+			const total_vat = (vat_ok && total_amount !== null) ? _round(total_amount * rate / 100, 2) : null;
+			const num_or_null = (v) => {
+				if (v === undefined || v === null || String(v).trim() === "" || !isFinite(Number(v))) return null;
+				return Number(v);
+			};
+			const uom = String(rw.uom || "").trim() || __("bộ");
+			const rows = [
+				{ key: "cost", label: __("Giá thành / bộ"), value: num_or_null(s.cost), unit: "VNĐ", strong: true },
+				{ key: "profit", label: __("Lợi nhuận / bộ"), value: num_or_null(s.profit), unit: "VNĐ" },
+				{ key: "sell", label: __("Giá bán / bộ (chưa VAT)"), value: sell, unit: "VNĐ" },
+				{
+					key: "vat",
+					label: vat_ok ? __("Thuế VAT ({0}%)", [logic.format_number(rate, 2)]) : __("Thuế VAT"),
+					value: vat_amount,
+					unit: "VNĐ",
+				},
+				{ key: "sell_vat", label: __("Giá bán / bộ (đã VAT)"), value: sell_vat, unit: "VNĐ", strong: true },
+				{ key: "area", label: __("Diện tích / bộ"), value: area, unit: "m2" },
+				{ key: "qty", label: __("Số lượng"), value: qty, unit: uom },
+				{
+					key: "total_area",
+					label: __("Tổng diện tích"),
+					value: area === null ? null : _round(area * qty, 2),
+					unit: "m2",
+				},
+				{ key: "total_amount", label: __("Tổng thành tiền (chưa VAT)"), value: total_amount, unit: "VNĐ" },
+				{
+					key: "total_vat",
+					label: __("Tổng thành tiền (đã VAT)"),
+					value: (total_vat === null || total_amount === null) ? null : _round(total_amount + total_vat, 2),
+					unit: "VNĐ",
+					strong: true,
+				},
+			];
+			return { rows: rows, area: area, cost: s.cost, sell: s.sell, vat_amount: vat_amount };
+		},
 	};
 	ns.logic = logic;
 
@@ -2794,6 +3339,30 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			|| (state.meta && state.meta.accessory_brand)
 			|| ""
 		).trim();
+	}
+
+	// Bộ phụ kiện gửi `get_bom_config`: ưu tiên biến override người dùng vừa chọn;
+	// thiếu khoá biến (meta đang nạp lại ⇒ `state.meta` rỗng) hoặc biến chưa
+	// ghi thì lấy đúng bộ đang lưu trên dòng (⛔ quên mất lựa chọn vừa đổi, rơi
+	// về bộ mặc định của BOM).
+	function accessory_set_arg(state, row) {
+		const s = state || {};
+		const bundle = row ? row_meta_bundle(s, row) : s;
+		const vv = row ? row_vars(row) : {};
+		const key = logic.variable_key(bundle, "accessory_set")
+			|| logic.variable_key(s, "accessory_set");
+		if (key && _has_value(vv[key])) return String(vv[key]).trim();
+		const cfg = s.bomConfig || (bundle && bundle.config) || {};
+		const rowVal = String((row && row.accessory_set) || "").trim();
+		const cfgRef = String(cfg.accessory_set || "").trim();
+		const cfgName = String(cfg.accessory_set_name || "").trim();
+		const cfgCode = String(cfg.accessory_set_code || "").trim();
+		if (rowVal) {
+			// Dữ liệu cũ lưu tên/mã bộ thay vì docname ⇒ dùng docname của cấu hình.
+			if (cfgRef && (rowVal === cfgName || rowVal === cfgCode)) return cfgRef;
+			return rowVal;
+		}
+		return cfgRef || String((s.meta && s.meta.accessory_set_code) || "").trim();
 	}
 
 	function sync_tile_input(state, rowId, field, value) {
@@ -3619,12 +4188,16 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		}, () => {
 			state.price_list = state.controls.price_list.get_value() || "";
 			touch(state);
+			// Đổi bảng giá ⇒ mọi dòng đã có kết quả trở nên cũ: đánh dấu cần
+			// tính lại (chặn lưu theo giá cũ) và tự tính lại theo bảng giá mới.
+			mark_rows_stale_for_pricing_change(state);
 			if (state.price_list && !state.currency_touched && frappe.db && frappe.db.get_value) {
 				frappe.db.get_value("Price List", state.price_list, "currency", (r) => {
 					const cur = (r && r.currency) || "";
 					if (cur && state.price_list && !state.currency_touched) {
 						state.currency = cur;
 						set_control(state.controls.currency, cur);
+						mark_rows_stale_for_pricing_change(state);
 						render_summary(state);
 					}
 				});
@@ -3641,6 +4214,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			state.currency = state.controls.currency.get_value() || "";
 			state.currency_touched = true;
 			touch(state);
+			// Đổi loại tiền ⇒ giá cũ của mọi dòng không còn đúng: đánh dấu cần
+			// tính lại và tự tính lại theo loại tiền mới.
+			mark_rows_stale_for_pricing_change(state);
 			render_summary(state);
 		});
 
@@ -4441,7 +5017,6 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		};
 		call_meta(true);
 		const profileKey = logic.variable_key(state, "profile_system");
-		const accSetKey = logic.variable_key(state, "accessory_set");
 		const rowVarsNow = row_vars(row);
 		frappe.call({
 			method: "alumglass.api.pricing_center.get_bom_config",
@@ -4449,7 +5024,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				bom_code: row.al_bom,
 				bom_version: row.al_bom_version || "",
 				profile_system: (profileKey && rowVarsNow[profileKey]) || "",
-				accessory_set: (accSetKey && rowVarsNow[accSetKey]) || "",
+				accessory_set: accessory_set_arg(state, row),
 				accessory_brand: accessory_brand_value(state, row),
 			},
 			callback: (r) => {
@@ -4557,7 +5132,6 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		};
 		call_meta(true);
 		const profileKey = logic.variable_key(state, "profile_system");
-		const accSetKey = logic.variable_key(state, "accessory_set");
 		const rowVarsNow = row_vars(row);
 		frappe.call({
 			method: "alumglass.api.pricing_center.get_bom_config",
@@ -4565,7 +5139,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				bom_code: row.al_bom,
 				bom_version: row.al_bom_version || "",
 				profile_system: (profileKey && rowVarsNow[profileKey]) || "",
-				accessory_set: (accSetKey && rowVarsNow[accSetKey]) || "",
+				accessory_set: accessory_set_arg(state, row),
 				accessory_brand: accessory_brand_value(state, row),
 			},
 			callback: (r) => {
@@ -4582,7 +5156,6 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	// Dựng phần mô tả 1 dòng gửi máy chủ nạp metadata hàng loạt.
 	function row_meta_request_spec(state, row, key) {
 		const profileKey = logic.variable_key(state, "profile_system");
-		const accSetKey = logic.variable_key(state, "accessory_set");
 		const rowVarsNow = row_vars(row);
 		return {
 			key: String(key),
@@ -4592,7 +5165,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			item_code: row.item_code || "",
 			item_name: row.product_name || "",
 			profile_system: (profileKey && rowVarsNow[profileKey]) || "",
-			accessory_set: (accSetKey && rowVarsNow[accSetKey]) || "",
+			accessory_set: accessory_set_arg(state, row),
 			accessory_brand: accessory_brand_value(state, row),
 		};
 	}
@@ -4716,15 +5289,19 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	}
 
 	function select_display_config(v, currentValue, metadata) {
+		const optionalAccessory = _is_optional_accessory_select(v);
 		const codes = String((v && v.select_options) || "").split(/\r?\n/)
 			.map((x) => x.trim()).filter(Boolean);
 		const current = String(currentValue === undefined || currentValue === null ? "" : currentValue).trim();
 		if (current && codes.indexOf(current) < 0) codes.push(current);
+		// Phụ kiện không bắt buộc: thêm lựa chọn trống đầu danh sách để người
+		// dùng có thể để trống (⛔ bắt chọn giá trị đầu tiên).
+		if (optionalAccessory && codes.indexOf("") < 0) codes.unshift("");
 		const labelToCode = {};
 		const codeToLabel = {};
 		const used = {};
 		codes.forEach((code) => {
-			let label = logic.enum_display_label(code, metadata);
+			let label = code === "" ? __("—") : logic.enum_display_label(code, metadata);
 			if (used[label] && used[label] !== code) {
 				let n = 2;
 				while (used[label + " (" + n + ")"]) n += 1;
@@ -4738,7 +5315,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			options: Object.keys(labelToCode).join("\n"),
 			toCode: (label) => (labelToCode[label] !== undefined ? labelToCode[label] : label),
 			toLabel: (code) => (codeToLabel[code] !== undefined
-				? codeToLabel[code] : logic.enum_display_label(code, metadata)),
+				? codeToLabel[code] : (code === "" ? __("—") : logic.enum_display_label(code, metadata))),
 		};
 	}
 
@@ -4821,8 +5398,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 
 	function create_var_control(state, row, $cell, v, val, is_system) {
 		// Ô Select hiển thị option đầu tiên khi chưa có giá trị ⇒ phải ghi đúng
-		// giá trị đang thấy vào vars, tránh "thấy một đằng, gửi một nẻo".
-		if (String(v && v.var_type || "") === "Select" && !_has_value(val)) {
+		// giá trị đang thấy vào vars, tránh "thấy một đằng, gửi một nẻo". Riêng
+		// lựa chọn phụ kiện không bắt buộc: ⛔ tự điền, hiện lựa chọn trống «—».
+		if (String(v && v.var_type || "") === "Select" && !_has_value(val)
+			&& !_is_optional_accessory_select(v)) {
 			const opts = String(v.select_options || "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 			if (opts.length) {
 				val = opts[0];
@@ -4971,9 +5550,17 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			row.profile_system = cfg.profile_system_name || cfg.profile_system_code
 				|| mm.profile_system_name || mm.profile_system_code || "";
 		}
-		if (!row.accessory_set) {
-			row.accessory_set = cfg.accessory_set_name || cfg.accessory_set_code
-				|| mm.accessory_set_name || mm.accessory_set_code || "";
+		// Bộ phụ kiện lưu docname (đúng thứ `get_bom_config` nhận); dữ liệu cũ lỡ
+		// lưu tên/mã bộ theo cấu hình thì đổi lại đúng docname để lần nạp sau
+		// không rơi về bộ mặc định của BOM.
+		const cfgAccRef = String(cfg.accessory_set || mm.accessory_set || "").trim();
+		const rowAcc = String(row.accessory_set || "").trim();
+		if (!rowAcc) {
+			row.accessory_set = cfgAccRef || cfg.accessory_set_code || cfg.accessory_set_name
+				|| mm.accessory_set_code || mm.accessory_set_name || "";
+		} else if (cfgAccRef && (rowAcc === cfg.accessory_set_name || rowAcc === cfg.accessory_set_code
+			|| rowAcc === mm.accessory_set_name || rowAcc === mm.accessory_set_code)) {
+			row.accessory_set = cfgAccRef;
 		}
 		if (!row.accessory_brand) {
 			row.accessory_brand = cfg.accessory_brand || mm.accessory_brand || "";
@@ -4989,15 +5576,69 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	// biến hiển thị của BOM nếu Bộ biến chưa khai — đúng tham số engine yêu cầu.
 	function merge_config_into_meta(meta, config) {
 		const base = Object.assign({}, meta || {});
-		const vars = Array.isArray(base.variables) ? base.variables.slice() : [];
+		const cfg = config && typeof config === "object" ? config : {};
+		const selectionIsArray = Array.isArray(cfg.selection_variables);
+		const selection = selectionIsArray ? cfg.selection_variables : [];
+		const has_accessory_set = !!(String(cfg.accessory_set || "").trim()
+			|| String(base.accessory_set || base.accessory_set_code || base.accessory_set_name || "").trim());
+		const keepSelection = {};
+		selection.forEach((sv) => {
+			if (sv && sv.var_name) keepSelection[String(sv.var_name)] = true;
+		});
+		// Đổi sang bộ phụ kiện không khai nhóm lựa chọn (selection_variables rỗng)
+		// ⇒ bỏ biến vùng phụ kiện của bộ cũ khỏi bảng biến; biến ngoài vùng phụ
+		// kiện giữ nguyên.
+		const dropped = [];
+		let vars = Array.isArray(base.variables) ? base.variables.slice() : [];
+		if (selectionIsArray && has_accessory_set) {
+			vars = vars.filter((v) => {
+				if (!v || !v.var_name) return true;
+				const name = String(v.var_name);
+				if (_var_is_accessory(v) && !keepSelection[name]) {
+					dropped.push(name);
+					return false;
+				}
+				return true;
+			});
+		}
 		const have = {};
-		vars.forEach((v) => { if (v && v.var_name) have[String(v.var_name)] = 1; });
-		const selection = Array.isArray(config && config.selection_variables) ? config.selection_variables : [];
+		vars.forEach((v, idx) => { if (v && v.var_name) have[String(v.var_name)] = idx; });
+		const required_of = (sv) => {
+			if (sv && sv.required !== undefined && sv.required !== null) return sv.required ? 1 : 0;
+			return sv && sv.is_required ? 1 : 0;
+		};
 		selection.forEach((sv) => {
 			if (!sv || !sv.var_name) return;
 			const name = String(sv.var_name);
-			if (have[name]) return;
-			have[name] = 1;
+			const req = required_of(sv);
+			if (Object.prototype.hasOwnProperty.call(have, name)) {
+				// Biến đã có trong bộ biến BOM: bộ phụ kiện mới quyết định danh sách
+				// lựa chọn và cờ bắt buộc (AL Accessory Item.is_required). Ghi đè
+				// select_options khi bộ có khai (kể cả rỗng để bỏ danh sách cũ);
+				// is_required lấy đúng theo bộ, ⛔ OR với cờ cũ.
+				const existing = vars[have[name]];
+				if (existing && typeof existing === "object") {
+					const copy = Object.assign({}, existing);
+					const has_opts = Object.prototype.hasOwnProperty.call(sv, "select_options")
+						&& sv.select_options !== undefined && sv.select_options !== null;
+					if (has_opts) {
+						copy.select_options = String(sv.select_options);
+					}
+					copy.is_required = req;
+					// Mặc định cũ chỉ giữ khi còn nằm trong danh sách lựa chọn mới.
+					const var_type = String(copy.var_type || sv.var_type || "").trim();
+					if (var_type === "Select" || has_opts) {
+						const opts = String(copy.select_options || "")
+							.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+						const dv = copy.default_value === undefined || copy.default_value === null
+							? "" : String(copy.default_value).trim();
+						if (dv && opts.indexOf(dv) === -1) copy.default_value = "";
+					}
+					vars[have[name]] = copy;
+				}
+				return;
+			}
+			have[name] = vars.length;
 			vars.push({
 				var_name: name,
 				var_label: sv.var_label || name,
@@ -5016,11 +5657,14 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				ui_label: sv.ui_label || sv.var_label || name,
 				ui_unit: sv.ui_unit || "",
 				zone: sv.zone || "",
-				is_required: sv.required ? 1 : 0,
+				is_required: req,
 				link_doctype: sv.link_doctype || "",
 			});
 		});
 		base.variables = vars;
+		// Danh sách khoá biến phụ kiện cũ vừa bị bỏ để apply_row_var_defaults
+		// xoá đúng các khoá đó khỏi al_bom_vars/row vars của dòng.
+		base._dropped_vars = dropped;
 		if ((!base.variable_roles || !base.variable_roles.width)
 			&& config && config.variable_roles && typeof config.variable_roles === "object") {
 			base.variable_roles = config.variable_roles;
@@ -5121,6 +5765,27 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		schedule_auto_recalc(state, row);
 	}
 
+	// Đổi Bảng giá / Loại tiền: giá mọi dòng có kết quả đều cũ ⇒ đánh dấu cần
+	// tính lại (trạng thái trung tính, chặn lưu báo giá) và kích hoạt tự tính
+	// lại theo bối cảnh giá mới.
+	function mark_rows_stale_for_pricing_change(state) {
+		if (!state || state.read_only) return 0;
+		let marked = 0;
+		(state.rows || []).forEach((row) => {
+			if (!row) return;
+			if (!(row.calc_status === "priced" || row.result || row.al_bom_result)) return;
+			// Xoá chữ ký tự tính cũ để bảng giá/loại tiền mới (kể cả đổi qua lại
+			// về giá trị cũ) chắc chắn được gửi tính lại.
+			row._auto_calc_key = "";
+			mark_row_stale(state, row);
+			marked += 1;
+		});
+		if (marked) notify(__("Đang tính lại theo bảng giá và loại tiền mới…"), "blue");
+		// Các dòng chưa có kết quả nhưng đủ tham số cũng tự tính theo bối cảnh mới.
+		maybe_auto_recalc_all(state);
+		return marked;
+	}
+
 	// Tự tính lại khi đủ tham số sau khi người dùng đổi biến/cấu hình (gộp
 	// nhịp gõ, tính nền không bật popup). Thiếu biến bắt buộc thì chờ.
 	function schedule_auto_recalc(state, row) {
@@ -5200,7 +5865,6 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					</div>
 					<div class="al-pc-panel-body">
 						<div class="al-pc-form-grid" data-role="cfg_fields"></div>
-						<div class="al-pc-kv-grid" data-role="cfg_info"></div>
 					</div>
 				</section>
 				<section class="al-pc-panel ${panelsCollapsed.input ? "is-collapsed" : ""}" data-panel="input">
@@ -5464,9 +6128,11 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				if (val && val !== accBase) vv[keyAccSet] = val; else delete vv[keyAccSet];
 			}
 			save_row_vars(row, vv);
-			row.accessory_set = val || meta.accessory_set_name || accBase;
+			row.accessory_set = val || accBase;
 			row.params_text = logic.params_text_from_vars(vv, (state.meta && state.meta.variables) || [], state.color_names || {}, state);
 			mark_row_stale(state, row);
+			// Đổi bộ phụ kiện ⇒ nạp lại cấu hình để bảng biến lựa chọn theo đúng
+			// bộ mới (biến/bộ cũ không còn dùng bị bỏ, giá trị trùng tên giữ lại).
 			reload_active_meta(state, row);
 		});
 		set_control(accCtrl, accOverride || accBase || "");
@@ -5510,16 +6176,6 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		set_control(uomCtrl, row.uom || meta.uom || config.uom || "");
 		state.detail_controls.uom = uomCtrl;
 
-		// Thông tin chỉ đọc
-		const infoRows = [
-			[__("BOM"), [meta.bom_code || config.bom_code || row.bom_code || "—", meta.bom_name || config.bom_name || ""].filter(Boolean).join(" · ")],
-			[__("Loại sản phẩm"), config.product_type_name || row.product_type || "—"],
-			[__("Bộ biến"), [meta.variable_set_code || config.variable_set_code || "", meta.variable_set_name || config.variable_set_name || ""].filter(Boolean).join(" · ") || "—"],
-			[__("Mã sản phẩm"), row.item_code || meta.item_code || config.item_code || "—"],
-		];
-		$body.find('[data-role="cfg_info"]').html(infoRows.map((pair) => `
-			<div class="al-pc-kv"><span>${esc(pair[0])}</span><b>${esc(pair[1])}</b></div>`).join(""));
-
 		// ── Tham số đầu vào + phụ kiện ───────────────────────────────
 		const allVars = Array.isArray(meta.variables) ? meta.variables : [];
 		const varMeta = state.var_meta || {};
@@ -5557,7 +6213,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				const $groupGrid = $('<div class="al-pc-form-grid al-pc-span-full al-pc-group-body' + (gOpen ? "" : " is-collapsed") + '"></div>').appendTo($inputFields);
 				grouped[groupLabel].forEach((v) => {
 					const $cell = $('<div class="al-pc-fg"></div>').appendTo($groupGrid);
-					const val = _has_value(vars[v.var_name]) ? vars[v.var_name] : v.default_value;
+					const val = _has_value(vars[v.var_name])
+						? vars[v.var_name] : (_is_optional_accessory_select(v) ? "" : v.default_value);
 					const ctrl = create_var_control(state, row, $cell, v, val, false);
 					state.detail_controls["var:" + v.var_name] = ctrl;
 				});
@@ -5719,7 +6376,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			});
 			colorVars.forEach((v) => {
 				const $cell = $('<div class="al-pc-fg al-pc-color-field"></div>').appendTo($colorFields);
-				const val = _has_value(vars[v.var_name]) ? vars[v.var_name] : v.default_value;
+				const val = _has_value(vars[v.var_name])
+					? vars[v.var_name] : (_is_optional_accessory_select(v) ? "" : v.default_value);
 				const ctrl = create_var_control(state, row, $cell, v, val, false);
 				state.detail_controls["var:" + v.var_name] = ctrl;
 			});
@@ -5948,8 +6606,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			const label = String(candidates[i] || "").trim();
 			if (label && !_is_code_like(label)) return label;
 		}
-		// Thiếu metadata nhãn ⇒ trung tính, ⛔ đoán theo mã.
-		return __("Nhóm khác");
+		// Mã bucket chưa có trong AL Cost Bucket/nhãn ⇒ hiện chính mã cost_bucket
+		// (tránh nhiều nhóm lạ cùng thành «Nhóm khác»).
+		return clean;
 	}
 
 	function cost_label_for(state, code, fallback) {
@@ -6036,33 +6695,31 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const thicknessVar = lineRoles.thickness.var_name;
 		const aluminumThickness = thicknessVar ? rowVars[thicknessVar] : "";
 		const collapsed = state.collapsed_groups || {};
-		const groups = [];
-		const groupIndex = {};
-		lines.forEach((line, idx) => {
-			if (!line || typeof line !== "object") return;
-			const bcode = String(line.cost_bucket || "");
-			const gkey = bcode || "__other__";
-			if (!(gkey in groupIndex)) {
-				groupIndex[gkey] = groups.length;
-				groups.push({ key: gkey, code: bcode, label: bucket_label_for(state, bcode), rows: [] });
-			}
-			groups[groupIndex[gkey]].rows.push({ line: line, idx: idx });
+		const lineEdits = logic.line_edits_from_row(row);
+		// Gom nhóm động theo mã cost_bucket của chính dòng vật tư; tổng tiền
+		// nhóm cộng từ đúng số đang hiện ở cột Thành tiền.
+		const groups = logic.detail_line_groups(lines, rowQty, {
+			line_opts: (line) => ({
+				bucket: line.cost_bucket,
+				is_aluminum: is_aluminum_bucket(state, line.cost_bucket),
+				is_glass: bucket_flag(state, line.cost_bucket, "is_glass")
+					|| !!line.is_glass_row || !!line.glass_master,
+				thickness_fallback: aluminumThickness,
+			}),
 		});
 		const body = groups.map((grp) => {
 			const toggledKey = "lines:" + grp.key;
 			const isCollapsed = !!collapsed[toggledKey];
-			const rowsHtml = grp.rows.map(({ line, idx }) => {
-				const isAlu = is_aluminum_bucket(state, line.cost_bucket);
-				const isGlass = bucket_flag(state, line.cost_bucket, "is_glass")
-					|| !!line.is_glass_row || !!line.glass_master;
-				const m = logic.line_metrics(line, rowQty, {
-					bucket: line.cost_bucket,
-					is_aluminum: isAlu,
-					is_glass: isGlass,
-					thickness_fallback: aluminumThickness,
-				});
+			// Cột Nhóm hiện đúng mã nhóm chi phí (cost_bucket) để người dùng đối
+			// chiếu với tab Cấu trúc chi phí; thiếu mã mới hiện nhãn trung tính.
+			const groupText = grp.code || __("Chưa phân nhóm");
+			const rowsHtml = grp.rows.map(({ line, idx, metrics: m }) => {
 				const name = line.item_name || line.line_label || line.line_name || __("Mặt hàng chưa đặt tên");
 				const code = line.item_code || "—";
+				// Bấm vào Mã vật tư để xem quy luật tra cứu giá (⛔ nút «?» riêng).
+				const codeHtml = (line.slug || line.item_code)
+					? `<a href="#" class="al-pc-line-code-link" data-line-explain="${idx}" title="${esc(__("Bấm để xem quy luật tra cứu giá của vật tư này"))}">${esc(code)}</a>`
+					: esc(code);
 				const colorCode = line_color_code(state, rowVars, line);
 				const installVal = String(line.install_position || "").trim();
 				const slVal = line.qty !== undefined && line.qty !== null ? String(line.qty) : String(m.sl);
@@ -6074,15 +6731,19 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					? esc(logic.format_number(m.kl, 2)) : "—";
 				const dim = (val) => (val !== null && val !== undefined
 					? esc(logic.format_number(val, 3)) : "—");
+				const manualQty = logic.line_manual_qty(line, idx, lineEdits);
+				const manualBadge = manualQty
+					? `<span class="al-pc-line-manual-badge" title="${esc(__("Dòng này đã sửa SL tay — máy chủ tính lại theo số lượng này; nhập lại số lượng khác nếu cần."))}">${esc(__("SL sửa tay"))}</span>`
+					: "";
 				return `<tr class="al-pc-lines-group-row" data-line-idx="${idx}">
 					<td>${idx + 1}</td>
-					<td class="left">${esc(grp.label)}</td>
-					<td class="left">${esc(code)}</td>
+					<td class="left">${esc(groupText)}</td>
+					<td class="left">${codeHtml}</td>
 					<td class="left">${esc(name)}</td>
 					<td class="num">${dim(m.display_width)}</td>
 					<td class="num">${dim(m.display_height)}</td>
 					<td class="num">${dim(m.display_thickness)}</td>
-					<td class="num"><input type="number" step="any" min="0" class="form-control input-sm al-pc-line-input num" data-line-edit="qty" data-line-idx="${idx}" value="${esc(slVal)}" aria-label="${esc(__("Số lượng"))}"></td>
+					<td class="num"><input type="number" step="any" min="1" class="form-control input-sm al-pc-line-input num" data-line-edit="qty" data-line-idx="${idx}" value="${esc(slVal)}" aria-label="${esc(__("Số lượng"))}">${manualBadge}</td>
 					<td class="num">${esc(logic.format_number(m.total_sl, 3))}</td>
 					<td class="num">${totalLenText}</td>
 					<td class="num">${m.weight_per_unit !== null ? esc(logic.format_number(m.weight_per_unit, 3)) : "—"}</td>
@@ -6107,12 +6768,13 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			}).join("");
 			return `<tbody class="al-pc-lines-group ${isCollapsed ? "is-collapsed" : ""}" data-lines-group="${esc(grp.key)}">
 				<tr class="al-pc-lines-group-head al-pc-collapsible-head" tabindex="0" data-lines-group-toggle-head="${esc(grp.key)}" aria-expanded="${isCollapsed ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng nhóm vật tư"))}">
-					<td colspan="20">
+					<td colspan="19" class="left">
 						<div class="al-pc-lines-group-head-row">
-							<span class="al-pc-lines-group-title"><b>${esc(grp.label)}</b><span class="al-pc-small-muted">${esc(__("{0} dòng vật tư", [grp.rows.length]))}</span></span>
-							${collapse_button_html("data-lines-group-toggle", grp.key, isCollapsed)}
+							${collapse_button_html("data-lines-group-toggle", grp.key, isCollapsed, "al-pc-lines-group-toggle")}
+							<span class="al-pc-lines-group-title"><b>${esc(groupText)}</b><span class="al-pc-small-muted">${esc(__("{0} dòng vật tư", [grp.rows.length]))}</span></span>
 						</div>
 					</td>
+					<td class="num al-pc-lines-group-total"><b>${esc(logic.format_money(grp.total))}</b></td>
 				</tr>
 				${rowsHtml}
 			</tbody>`;
@@ -6135,7 +6797,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					${body}
 				</table>
 			</div>
-			<div class="al-pc-small-muted">${esc(__("SL là số lượng theo cấu hình BOM cho 1 bộ; Tổng SL = SL × số lượng báo giá. Tổng Dài chỉ dành cho vật tư dạng dài (mm) = Rộng × Tổng SL; kính/tấm 2D không có Tổng Dài. KL: nhôm/VTP dạng dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm số lượng = Tổng SL. Ô Tổng Dài và KL không kèm đơn vị; giá trị 0 hoặc trống hiển thị «—». Sửa được SL, màu sắc, nơi cấp, vị trí lắp đặt, góc cắt, ghi chú — các cột kích thước, KL, đơn giá, thành tiền tính từ BOM nên khóa."))}</div>`;
+			<div class="al-pc-small-muted">${esc(__("SL là số lượng theo cấu hình BOM cho 1 bộ; Tổng SL = SL × số lượng báo giá. Tổng Dài chỉ dành cho vật tư dạng dài (mm) = Rộng × Tổng SL; kính/tấm 2D không có Tổng Dài. KL: nhôm/VTP dạng dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm số lượng = Tổng SL. Ô Tổng Dài và KL không kèm đơn vị; giá trị 0 hoặc trống hiển thị «—». Sửa được SL, màu sắc, nơi cấp, vị trí lắp đặt, góc cắt, ghi chú: sửa SL sẽ tính lại Thành tiền, Cấu trúc chi phí và Phân tích chi phí theo máy chủ; các cột kích thước, KL, đơn giá tính từ BOM nên khóa."))}</div>`;
 	}
 
 	// Gắn ô chọn màu dạng Link (hiện tên màu đọc được, lưu mã màu) cho từng
@@ -6177,37 +6839,27 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		});
 	}
 
+	// Gộp metadata cần cho bảng Cấu trúc / Phân tích chi phí: metadata nhóm chi
+	// phí + danh mục dòng mẫu tính giá (từ cấu hình BOM hoặc cấu hình trang).
+	function cost_meta_context(state, config) {
+		const s = state || {};
+		const cfg = config || {};
+		const items = Array.isArray(cfg.cost_template_items) ? cfg.cost_template_items
+			: (Array.isArray(s.cost_template_items) ? s.cost_template_items : []);
+		const bucketMeta = (Array.isArray(s.bucket_meta) && s.bucket_meta.length)
+			? s.bucket_meta
+			: ((Array.isArray(cfg.bucket_meta) && cfg.bucket_meta.length) ? cfg.bucket_meta : []);
+		return Object.assign({}, s, {
+			bucket_meta: bucketMeta,
+			cost_template_items: items,
+			bucket_labels: s.bucket_labels || {},
+			cost_labels: s.cost_labels || {},
+		});
+	}
+
 	function detail_cost_panel(state, row, result, config) {
-		const ctValues = (result && result.cost_template && typeof result.cost_template === "object")
-			? result.cost_template : {};
-		const items = Array.isArray(config.cost_template_items) ? config.cost_template_items : [];
-		const rows = [];
-		const seen = {};
-		const label_for = (code, fallback) => cost_label_for(state, code, fallback);
-		items.forEach((item) => {
-			if (!item || !item.line_code) return;
-			const code = String(item.line_code);
-			if (seen[code]) return;
-			seen[code] = true;
-			rows.push({
-				code: code,
-				label: label_for(code, item.line_label),
-				formula: item.calc_formula || "",
-				value: result ? ctValues[code] : undefined,
-				bold: !!(item.is_subtotal || item.is_final_price || item.is_pre_vat_price),
-			});
-		});
-		Object.keys(ctValues).forEach((code) => {
-			if (seen[code]) return;
-			seen[code] = true;
-			rows.push({
-				code: code,
-				label: label_for(code, ""),
-				formula: "",
-				value: ctValues[code],
-				bold: false,
-			});
-		});
+		const meta = cost_meta_context(state, config);
+		const rows = logic.cost_structure_rows(result, config || {}, meta);
 		if (!rows.length) {
 			return `<div class="al-pc-empty">${esc(__("BOM chưa gắn mẫu tính giá hoặc chưa có kết quả tính giá để hiển thị cấu trúc chi phí."))}</div>`;
 		}
@@ -6217,8 +6869,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				<td class="left"><code>${esc(item.code)}</code></td>
 				<td class="left">${esc(item.label)}</td>
 				<td class="left"><code class="al-pc-formula">${esc(item.formula || "—")}</code></td>
-				<td class="num">${typeof item.value === "number" || (item.value !== undefined && item.value !== null && String(item.value).trim() !== "" && isFinite(Number(item.value)))
-					? esc(logic.format_money(item.value)) : "—"}</td>
+				<td class="num">${esc(logic.format_cost_value(item.value, item.unit))}</td>
+				<td class="left">${esc(item.unit)}</td>
 			</tr>`).join("");
 		return `
 			<div class="al-pc-table-wrap">
@@ -6229,6 +6881,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 						<th class="left">${esc(__("Khoản mục"))}</th>
 						<th class="left">${esc(__("Công thức"))}</th>
 						<th class="num">${esc(__("Giá trị / bộ"))}</th>
+						<th class="left">${esc(__("ĐVT"))}</th>
 					</tr></thead>
 					<tbody>${body}</tbody>
 				</table>
@@ -6240,119 +6893,101 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		if (!result || !(result.lines || result.cost_template || result.buckets)) {
 			return `<div class="al-pc-empty">${esc(__("Chưa có kết quả tính giá để phân tích chi phí. Bấm «Tính lại» sau khi chọn tham số."))}</div>`;
 		}
-		const ct = (result.cost_template && typeof result.cost_template === "object") ? result.cost_template : {};
-		const items = Array.isArray(config && config.cost_template_items) ? config.cost_template_items : [];
-		const rows = [];
-		const seen = {};
-		const label_for = (code, fallback) => cost_label_for(state, code, fallback);
-		items.forEach((it) => {
-			if (!it || !it.line_code || seen[it.line_code]) return;
-			seen[it.line_code] = true;
-			rows.push({
-				code: it.line_code,
-				label: label_for(it.line_code, it.line_label),
-				formula: it.calc_formula || "",
-				value: ct[it.line_code],
-				strong: !!(it.is_subtotal || it.is_final_price || it.is_pre_vat_price),
-			});
-		});
-		Object.keys(ct).forEach((code) => {
-			if (seen[code]) return;
-			seen[code] = true;
-			rows.push({
-				code: code,
-				label: label_for(code, ""),
-				formula: "",
-				value: ct[code],
-				strong: false,
-			});
-		});
-		const maxVal = Math.max.apply(null, rows.map((it) => Math.abs(_num(it.value))).concat([1]));
-		const sym = (idx, label) => {
-			const mark = logic.cost_symbol(idx);
-			return `<span class="al-pc-cost-sym ${esc("al-pc-sym-" + idx)}" style="color:${esc(mark.color)}" role="img" aria-label="${esc(__("Ký hiệu chi phí cho {0}", [label]))}">${esc(mark.mark)}</span>`;
-		};
-		const legend_html = (list) => `<div class="al-pc-cost-legend" aria-label="${esc(__("Chú giải ký hiệu chi phí"))}">${list.map((it, idx) => {
-			const mark = logic.cost_symbol(idx);
-			return `<span class="al-pc-cost-legend-item"><span class="al-pc-cost-sym" style="color:${esc(mark.color)}" aria-hidden="true">${esc(mark.mark)}</span>${esc(it.label)}</span>`;
-		}).join("")}</div>`;
-		const templateHtml = rows.length ? rows.map((it, idx) => {
-			const pct = Math.max(0, Math.min(100, Math.abs(_num(it.value)) / maxVal * 100));
-			const mark = logic.cost_symbol(idx);
-			return `<div class="al-pc-cost-row ${it.strong ? "is-strong" : ""}">
-				${sym(idx, it.label)}
-				<div class="al-pc-cost-row-main">
-					<div class="al-pc-cost-row-label">${esc(it.label)}</div>
-					${it.formula ? `<div class="al-pc-cost-row-formula">${esc(it.formula)}</div>` : ""}
-					<div class="al-pc-bar-track"><div class="al-pc-bar-fill" style="width:${pct.toFixed(1)}%;background:${esc(mark.color)}"></div></div>
-				</div>
-				<div class="al-pc-bar-value">${it.value !== undefined && it.value !== null && String(it.value).trim() !== "" && isFinite(Number(it.value)) ? esc(logic.format_money(it.value)) : "—"}</div>
-			</div>`;
-		}).join("") : `<div class="al-pc-small-muted">${esc(__("Mẫu tính giá chưa có dòng khoản mục."))}</div>`;
-		const buckets = result.buckets && typeof result.buckets === "object" ? result.buckets : {};
-		const bucketKeys = Object.keys(buckets).sort((a, b) => Math.abs(_num(buckets[b])) - Math.abs(_num(buckets[a])));
-		const bucketMax = Math.max.apply(null, bucketKeys.map((k) => Math.abs(_num(buckets[k]))).concat([1]));
-		const bucketRows = bucketKeys.map((code) => ({ code: code, label: bucket_label_for(state, code), value: buckets[code] }));
-		const bucketHtml = bucketKeys.length ? bucketRows.map((it, idx) => {
-			const pct = Math.max(0, Math.min(100, Math.abs(_num(it.value)) / bucketMax * 100));
-			const mark = logic.cost_symbol(idx);
-			return `<div class="al-pc-cost-row">
-				${sym(idx, it.label)}
-				<div class="al-pc-cost-row-main">
-					<div class="al-pc-cost-row-label">${esc(it.label)}</div>
-					<div class="al-pc-bar-track"><div class="al-pc-bar-fill" style="width:${pct.toFixed(1)}%;background:${esc(mark.color)}"></div></div>
-				</div>
-				<div class="al-pc-bar-value">${esc(logic.format_money(it.value))}</div>
-			</div>`;
-		}).join("") : `<div class="al-pc-small-muted">${esc(__("Chưa có nhóm vật tư nào trong kết quả."))}</div>`;
-		const s = logic.summarize_cost(result, state);
-		const vatRate = _num(state.vat_rate);
-		const vatOk = logic.vat_valid_rate(state.vat_rate);
-		const hasSell = s.sell !== null && s.sell !== undefined;
-		const vatAmount = (vatOk && hasSell) ? _round(s.sell * vatRate / 100, 2) : null;
-		const moneyOrDash = (v) => (
-			v === null || v === undefined || String(v).trim() === "" || !isFinite(Number(v))
-				? "—" : esc(logic.format_money(v))
-		);
+		const meta = cost_meta_context(state, config);
+		const groups = logic.analysis_cost_groups(result, meta);
+		const summary = logic.analysis_summary_rows(result, meta, row, state.vat_rate);
 		const collapsedPanels = state.collapsed_panels || {};
-		const bucketsCollapsed = !!collapsedPanels.analysis_buckets;
-		const templateCollapsed = !!collapsedPanels.analysis_template;
+		const section_html = (key, title, body, extraClass) => {
+			const collapsed = !!collapsedPanels[key];
+			return `<div class="al-pc-analysis-section ${extraClass || ""} ${collapsed ? "is-collapsed" : ""}" data-analysis-section="${esc(key)}">
+				<div class="al-pc-analysis-head al-pc-collapsible-head" tabindex="0" data-analysis-toggle-head="${esc(key)}" aria-expanded="${collapsed ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng"))}">
+					<h5>${esc(title)}</h5>
+					${collapse_button_html("data-analysis-toggle", key, collapsed)}
+				</div>
+				<div class="al-pc-analysis-body">${body}</div>
+			</div>`;
+		};
+		const share_text = (share) => (
+			share === null || share === undefined || !isFinite(Number(share))
+				? "—" : esc(logic.format_number(Number(share), 2)) + "%"
+		);
+		const group_rows_html = (rows, emptyText) => {
+			if (!rows.length) return `<div class="al-pc-small-muted">${esc(emptyText)}</div>`;
+			return rows.map((it) => `
+				<tr>
+					<td class="left">${esc(it.label)}</td>
+					<td class="num">${esc(logic.format_cost_value(it.value, it.unit))}</td>
+					<td class="left">${esc(it.unit)}</td>
+					<td class="num">${share_text(it.share)}</td>
+				</tr>`).join("");
+		};
+		const materialBody = `
+			<div class="al-pc-table-wrap">
+				<table class="al-pc-table al-pc-table-compact al-pc-analysis-table" data-analysis-table="materials">
+					<thead><tr>
+						<th class="left">${esc(__("Nhóm vật liệu"))}</th>
+						<th class="num">${esc(__("Tiền"))}</th>
+						<th class="left">${esc(__("ĐVT"))}</th>
+						<th class="num">${esc(__("% / tổng NVL"))}</th>
+					</tr></thead>
+					<tbody>
+						${group_rows_html(groups.material_rows, __("Chưa có nhóm vật liệu nào trong kết quả."))}
+						<tr class="is-strong al-pc-analysis-total">
+							<td class="left"><b>${esc(__("Tổng chi phí NVL"))}</b></td>
+							<td class="num"><b>${esc(logic.format_cost_value(groups.material_total, groups.material_unit))}</b></td>
+							<td class="left">${esc(groups.material_unit)}</td>
+							<td class="num"><b>${groups.material_total > 0 ? "100%" : "—"}</b></td>
+						</tr>
+					</tbody>
+				</table>
+			</div>`;
+		const otherBody = `
+			<div class="al-pc-table-wrap">
+				<table class="al-pc-table al-pc-table-compact al-pc-analysis-table" data-analysis-table="other">
+					<thead><tr>
+						<th class="left">${esc(__("Nhóm chi phí"))}</th>
+						<th class="num">${esc(__("Tiền"))}</th>
+						<th class="left">${esc(__("ĐVT"))}</th>
+						<th class="num">${esc(__("% / tổng chi phí khác"))}</th>
+					</tr></thead>
+					<tbody>
+						${group_rows_html(groups.other_rows, __("Chưa có nhóm chi phí khác nào trong kết quả."))}
+						<tr class="is-strong al-pc-analysis-total">
+							<td class="left"><b>${esc(__("Tổng chi phí khác"))}</b></td>
+							<td class="num"><b>${esc(logic.format_cost_value(groups.other_total, "VNĐ"))}</b></td>
+							<td class="left">${esc("VNĐ")}</td>
+							<td class="num"><b>${groups.other_total > 0 ? "100%" : "—"}</b></td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+			<div class="al-pc-small-muted">${esc(__("Nhóm chi phí lấy từ dòng mẫu tính giá (bỏ dòng tổng hợp để không cộng trùng). Dòng không cùng đơn vị tiền hiện ĐVT riêng và không tính %."))}</div>`;
+		const summaryBody = `
+			<div class="al-pc-table-wrap">
+				<table class="al-pc-table al-pc-table-compact al-pc-analysis-table" data-analysis-table="summary">
+					<thead><tr>
+						<th class="left">${esc(__("Chỉ tiêu"))}</th>
+						<th class="num">${esc(__("Giá trị"))}</th>
+						<th class="left">${esc(__("ĐVT"))}</th>
+					</tr></thead>
+					<tbody>
+						${summary.rows.map((it) => `
+							<tr class="${it.strong ? "is-strong" : ""}">
+								<td class="left">${esc(it.label)}</td>
+								<td class="num">${esc(logic.format_cost_value(it.value, it.unit))}</td>
+								<td class="left">${esc(it.unit)}</td>
+							</tr>`).join("")}
+					</tbody>
+				</table>
+			</div>`;
 		return `
 			<div class="al-pc-analysis">
-				<div class="al-pc-analysis-section ${bucketsCollapsed ? "is-collapsed" : ""}" data-analysis-section="analysis_buckets">
-					<div class="al-pc-analysis-head al-pc-collapsible-head" tabindex="0" data-analysis-toggle-head="analysis_buckets" aria-expanded="${bucketsCollapsed ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng chi tiết theo nhóm chi phí"))}">
-						<h5>${esc(__("Chi tiết theo nhóm chi phí"))}</h5>
-						${collapse_button_html("data-analysis-toggle", "analysis_buckets", bucketsCollapsed)}
-					</div>
-					<div class="al-pc-analysis-body">
-						${bucketRows.length ? legend_html(bucketRows) : ""}
-						<div class="al-pc-cost-list">${bucketHtml}</div>
-					</div>
-				</div>
-				<div class="al-pc-analysis-section ${templateCollapsed ? "is-collapsed" : ""}" data-analysis-section="analysis_template">
-					<div class="al-pc-analysis-head al-pc-collapsible-head" tabindex="0" data-analysis-toggle-head="analysis_template" aria-expanded="${templateCollapsed ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng cấu trúc chi phí"))}">
-						<h5>${esc(__("Cấu trúc chi phí đầy đủ (theo mẫu tính giá)"))}</h5>
-						${collapse_button_html("data-analysis-toggle", "analysis_template", templateCollapsed)}
-					</div>
-					<div class="al-pc-analysis-body">
-						${rows.length ? legend_html(rows) : ""}
-						<div class="al-pc-cost-list">${templateHtml}</div>
-					</div>
-				</div>
-				<div class="al-pc-costlines">
-					<div class="al-pc-costline"><span>${esc(__("Giá thành / bộ"))}</span><b>${moneyOrDash(s.cost)}</b></div>
-					<div class="al-pc-costline"><span>${esc(__("Lợi nhuận / bộ"))}</span><b>${moneyOrDash(s.profit)}</b></div>
-					<div class="al-pc-costline"><span>${esc(__("Giá bán / bộ (chưa VAT)"))}</span><b>${moneyOrDash(s.sell)}</b></div>
-					<div class="al-pc-costline"><span>${esc(vatOk ? __("Thuế VAT ({0}%)", [logic.format_number(vatRate, 2)]) : __("Thuế VAT"))}</span><b>${vatOk && vatAmount !== null ? esc(logic.format_money(vatAmount)) : "—"}</b></div>
-					<div class="al-pc-costline final"><span>${esc(__("Giá bán / bộ (đã VAT)"))}</span><b>${vatOk && vatAmount !== null && hasSell ? esc(logic.format_money(s.sell + vatAmount)) : "—"}</b></div>
-				</div>
-				<div class="al-pc-small-muted">${esc(__("Phân tích theo kết quả tính giá của 1 bộ sản phẩm; nhãn nhóm chi phí lấy từ nhóm chi phí / mẫu tính giá."))}</div>
+				${section_html("analysis_materials", __("Chi phí NVL"), materialBody, "al-pc-analysis-materials")}
+				${section_html("analysis_other", __("Các nhóm chi phí khác"), otherBody, "al-pc-analysis-other")}
+				${section_html("analysis_summary", __("Giá thành / bộ & tổng hợp"), summaryBody, "al-pc-analysis-summary")}
 			</div>`;
 	}
 
-	// ══════════════════════════════════════════════════════════════════
-	// Tổng hợp báo giá + thanh tổng cuối trang
-	// ══════════════════════════════════════════════════════════════════
 	function render_summary(state) {
 		const $root = $(state.page.main).find('[data-role="summary_root"]');
 		if (!$root.length) return;
@@ -6930,7 +7565,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				product_type: item.product_type_name,
 				brand: item.brand,
 				profile_system: item.profile_system_name,
-				accessory_set: item.accessory_set_name,
+				accessory_set: item.accessory_set || item.accessory_set_name,
 				description: item.item_description || item.description || item.item_name,
 			});
 			row.description = row.description || row.product_name || "";
@@ -7367,6 +8002,156 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		});
 	}
 
+	// Chuẩn bị dữ liệu giải thích 1 dòng vật tư từ ĐÚNG kết quả đang hiển thị
+	// (⛔ tính lại engine): slug của dòng + result_json + dòng/cha báo giá.
+	function line_explain_request(state, row, lineIndex) {
+		const r = row || {};
+		const result = r.result && typeof r.result === "object"
+			? r.result : _parse_vars(r.al_bom_result);
+		const lines = (result && Array.isArray(result.lines)) ? result.lines : [];
+		const line = lines[Number(lineIndex)];
+		if (!line || typeof line !== "object") return null;
+		const slug = String(line.slug || "").trim();
+		if (!slug) return null;
+		const quotation_item = String(r.quotation_item || "").trim();
+		const parent = String((state && state.loaded_quotation) || "new-pricing-center");
+		const result_json = result && Object.keys(result).length
+			? JSON.stringify(result) : String(r.al_bom_result || "");
+		return {
+			slug: slug,
+			quotation_item: quotation_item,
+			parent: parent,
+			result_json: result_json,
+			label: String(line.item_name || line.line_label || line.line_name || line.item_code || __("dòng vật tư")).trim(),
+			item_code: String(line.item_code || "").trim(),
+		};
+	}
+
+	function open_line_explain(state, lineIndex) {
+		const row = active_row(state);
+		if (!row) return;
+		const req = line_explain_request(state, row, lineIndex);
+		if (!req) {
+			notify(__("Dòng vật tư này chưa có quy luật tra cứu giá để giải thích. Bấm «Tính lại» rồi thử lại."), "blue");
+			return;
+		}
+		if (typeof alumglass !== "undefined" && alumglass
+			&& typeof alumglass.explain_bom_line_dialog === "function") {
+			alumglass.explain_bom_line_dialog({
+				quotation_item: req.quotation_item,
+				slug: req.slug,
+				result_json: req.result_json,
+				parent: req.parent,
+				label: req.label,
+				item_code: req.item_code,
+			});
+			return;
+		}
+		open_line_explain_fallback(req);
+	}
+
+	// Đường lùi khi trang chưa nạp lõi dialog giải thích dùng chung: cùng API,
+	// cùng cách hiển thị bước tra mã / tra giá / cảnh báo thiếu giá.
+	function open_line_explain_fallback(req) {
+		if (typeof frappe === "undefined" || !frappe.ui || typeof frappe.ui.Dialog !== "function") {
+			notify(__("Chưa mở được giải thích quy luật tra cứu giá. Tải lại trang rồi thử lại."), "orange");
+			return;
+		}
+		const is_new = !req.quotation_item || req.quotation_item.indexOf("new-") === 0;
+		const args = { quotation_item_name: req.quotation_item, slug: req.slug };
+		if (req.result_json) args.result_json = req.result_json;
+		if (is_new) args.parent = req.parent;
+		const dlg = new frappe.ui.Dialog({
+			title: __("Vì sao ra số này? — {0}", [req.label || req.item_code || __("dòng vật tư")]),
+			size: "large",
+			fields: [{ fieldtype: "HTML", fieldname: "explain_area" }],
+			primary_action_label: __("Đóng"),
+			primary_action: function () { dlg.hide(); },
+		});
+		const $area = () => {
+			const field = dlg.fields_dict && dlg.fields_dict.explain_area;
+			return field ? field.$wrapper : $();
+		};
+		const setArea = (html) => { $area().html(html); };
+		const showLoading = () => setArea(`<div style="padding:24px 12px;text-align:center;color:#64748b;">${esc(__("Đang lấy căn cứ…"))}</div>`);
+		const showResult = (msg) => {
+			const steps = Array.isArray(msg.steps) ? msg.steps : [];
+			const missing = Array.isArray(msg.missing) ? msg.missing : [];
+			const missingSet = {};
+			missing.forEach((m) => {
+				if (m && typeof m === "object") {
+					if (m.step !== undefined && m.step !== null) missingSet[String(m.step)] = true;
+					if (m.key !== undefined && m.key !== null) missingSet[String(m.key)] = true;
+				} else if (m !== undefined && m !== null) {
+					missingSet[String(m)] = true;
+				}
+			});
+			let html = `<div style="max-height:60vh;overflow:auto;padding:2px 2px 0;">`;
+			if (msg.warn_zero_price) {
+				html += `<p style="margin:0 0 12px;padding:10px 12px;background:#fef2f2;border:1px solid #fca5a5;border-left:4px solid #b45309;border-radius:4px;color:#991b1b;font-weight:600;font-size:13px;">⚠ ${esc(__("Dòng này đang thiếu giá — đừng chốt báo giá."))}</p>`;
+			}
+			if (msg.hint) {
+				html += `<p style="margin:0 0 12px;padding:8px 10px;background:#fffbeb;border:1px solid #fde68a;border-radius:4px;color:#92400e;font-size:12px;">${esc(msg.hint)}</p>`;
+			}
+			if (!steps.length) {
+				html += `<p class="text-muted" style="font-size:13px;">${esc(__("Chưa có dữ liệu căn cứ cho dòng này."))}</p>`;
+			} else {
+				html += `<ol style="list-style:none;margin:0;padding:0;">`;
+				steps.forEach((s, i) => {
+					const num = (s && s.step !== undefined && s.step !== null) ? s.step : (i + 1);
+					const miss = !!(s && ((s.step !== undefined && s.step !== null && missingSet[String(s.step)])
+						|| (s.key !== undefined && s.key !== null && missingSet[String(s.key)])));
+					const isWarn = !!(s && s.severity === "warning");
+					const title = esc((s && s.title) || "");
+					const detail = s && s.detail ? esc(s.detail) : "";
+					const detailHtml = miss
+						? `<div style="color:#94a3b8;font-size:12px;margin-top:2px;">${detail || esc(__("Chưa lưu dữ liệu cho bước này"))}</div>`
+						: (detail
+							? `<div style="color:${isWarn ? "#b45309" : "#475569"};font-size:12px;margin-top:2px;white-space:pre-wrap;word-break:break-word;${isWarn ? "background:#fffbeb;border:1px solid #fde68a;border-radius:4px;padding:4px 6px;" : ""}">${isWarn ? "⚠ " : ""}${detail}</div>`
+							: "");
+					html += `<li style="margin-bottom:12px;padding-left:4px;">
+						<div style="font-weight:600;color:${isWarn ? "#b45309" : "#1e293b"};font-size:13px;">${esc(num)}. ${title}</div>
+						${detailHtml}
+					</li>`;
+				});
+				html += `</ol>`;
+			}
+			html += `<div style="margin-top:14px;padding:10px 12px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between;">
+				<span style="font-size:13px;"><strong>${esc(__("Mã vật tư"))}:</strong> ${esc(msg.item_code || msg.label || req.item_code || "—")}</span>
+				<span style="font-size:13px;"><strong>${esc(__("Thành tiền"))}:</strong> <strong style="color:#b45309;">${esc(logic.format_money(msg.line_total || 0))}</strong></span>
+			</div></div>`;
+			setArea(html);
+		};
+		const load = () => {
+			frappe.call({
+				method: "alumglass.api.explain_bom_line",
+				args: args,
+				callback: (r) => {
+					const msg = r && r.message;
+					if (msg && msg.success) showResult(msg);
+					else {
+						setArea(`<div style="padding:16px 12px;text-align:center;"><p class="text-muted" style="margin:0;font-size:13px;">${esc((msg && (msg.detail || msg.message)) || __("Dòng này chưa có dữ liệu căn cứ để giải thích."))}</p></div>`);
+					}
+				},
+				error: (err) => {
+					const status = err && (err.http_status_code || err.status);
+					if ((err && err.exc_type === "PermissionError") || status === 403 || status === 401) {
+						setArea(`<div style="padding:16px 12px;text-align:center;"><p style="color:#b45309;font-size:13px;margin:0;">${esc(__("Bạn không có quyền xem dòng này của báo giá. Liên hệ quản trị viên."))}</p></div>`);
+						return;
+					}
+					setArea(`<div style="padding:16px 12px;text-align:center;">
+						<p style="color:#b45309;font-size:13px;margin-bottom:12px;">${esc(__("Chưa lấy được căn cứ cho dòng này. Thử lại sau."))}</p>
+						<button type="button" class="btn btn-sm btn-default al-pc-explain-retry">${esc(__("Thử lại"))}</button>
+					</div>`);
+					$area().find(".al-pc-explain-retry").on("click", function () { showLoading(); load(); });
+				},
+			});
+		};
+		dlg.show();
+		showLoading();
+		load();
+	}
+
 	function open_bom_detail(state, rowId) {
 		const row = rowId ? row_by_id(state, rowId) : active_row(state);
 		if (!row || !row.al_bom) {
@@ -7582,6 +8367,16 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			opts.qty = p.qty !== undefined ? p.qty : existing.qty;
 		}
 		const next = logic.row_from_apply(p, opts);
+		// Giữ các ô sửa tay ở tab Chi tiết vật tư khi áp dụng lại tham số mới
+		// cùng BOM; đổi BOM thì bỏ (slug dòng của BOM mới khác).
+		next.line_edits = !bomChanged ? logic.line_edits_from_row(existing) : {};
+		const has_line_edits = Object.keys(next.line_edits).length > 0;
+		// Còn sửa tay dòng vật tư ⇒ kết quả hộp thoại chưa áp `line_edits` lên
+		// buckets/mẫu tính giá/giá nên ⛔ nhận làm kết quả cuối: đánh dấu cần
+		// tính lại (chặn lưu báo giá) và để máy chủ trả kết quả cuối.
+		if (has_line_edits && next.result) {
+			next.stale = true;
+		}
 		if (!next.item_image) {
 			// Giữ trạng thái «đã xoá ảnh» khi áp dụng lại cùng sản phẩm; đổi BOM/
 			// sản phẩm thì bỏ cờ để nhận ảnh theo sản phẩm mới.
@@ -7604,14 +8399,28 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		render_totals_bar(state);
 		render_detail(state);
 		if (next.calc_status === "priced") {
-			notify(__("Đã cập nhật sản phẩm với tham số và giá mới."), "green");
+			if (has_line_edits) {
+				notify(__("Đang tính lại theo số lượng đã sửa…"), "blue");
+			} else {
+				notify(__("Đã cập nhật sản phẩm với tham số và giá mới."), "green");
+			}
 			// Hộp thoại dùng chung tính với bối cảnh mặc định của máy chủ; tính
-			// lại nền theo Bảng giá/Loại tiền đang chọn để giá dòng khớp đầu trang.
+			// lại nền theo Bảng giá/Loại tiền đang chọn + `line_edits` để giá
+			// dòng và mọi tab khớp kết quả cuối của máy chủ.
+			recalc_row(state, next.id, { quiet: true, background: true });
+		} else if (has_line_edits && next.result) {
+			// Cần kiểm tra nhưng còn sửa tay dòng vật tư ⇒ vẫn tính lại nền để
+			// máy chủ áp đúng `line_edits` và trả kết quả cuối.
+			notify(__("Đang tính lại theo số lượng đã sửa…"), "blue");
 			recalc_row(state, next.id, { quiet: true, background: true });
 		} else {
 			notify(__("Đã cập nhật sản phẩm nhưng cần kiểm tra: {0}", [
 				next.note || __("xem ghi chú của sản phẩm"),
 			]), "orange");
+			// Còn sửa tay dòng vật tư (chưa có kết quả) ⇒ vẫn tính lại nền.
+			if (has_line_edits) {
+				recalc_row(state, next.id, { quiet: true, background: true });
+			}
 		}
 	}
 
@@ -7645,13 +8454,16 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const use_active = active && active.id === row.id;
 		const meta = cached ? (cached.meta || {}) : (use_active ? (state.meta || {}) : {});
 		const config = cached ? (cached.config || {}) : (use_active ? (state.bomConfig || {}) : {});
+		const line_edits = logic.line_edits_from_row(row);
 		return {
 			vars: vars,
 			params_text: logic.params_text_from_vars(vars, Array.isArray(meta.variables) ? meta.variables : [], state.color_names || {}, state),
+			line_edits: JSON.stringify(line_edits),
 			params: {
 				al_bom: row.al_bom || "",
 				al_bom_version: row.al_bom_version || config.current_version || "",
 				al_bom_vars: JSON.stringify(vars),
+				line_edits: JSON.stringify(line_edits),
 				item_code: row.item_code || row.product_code || config.item_code || meta.item_code || "",
 				item_name: row.product_name || config.item_name || meta.item_name || "",
 				parent: "new-pricing-center",
@@ -7665,6 +8477,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 	// Dòng sau khi nhận kết quả preview — giữ đúng hành vi cũ (điền Mã SP/
 	// phiên bản còn trống) + tùy chọn ẩn cảnh báo khi tự tính nền.
 	function row_with_preview_result(current, built, result, suppress) {
+		// Máy chủ đã áp `line_edits` (SL/sửa tay) lên dòng TRƯỚC khi cộng buckets
+		// và tính mẫu chi phí ⇒ dùng đúng kết quả máy chủ trả, ⛔ cộng lại SL/
+		// buckets ở client (tránh áp qty 2 lần làm lệch số giữa các tab).
 		const updated = logic.row_with_result(current, result, {
 			vars: built.vars,
 			params_text: built.params_text,
@@ -7673,6 +8488,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		updated.item_code = updated.item_code || built.params.item_code;
 		updated.product_code = updated.product_code || updated.item_code;
 		updated.al_bom_version = updated.al_bom_version || built.params.al_bom_version;
+		updated.line_edits = logic.line_edits_from_row(current);
 		return updated;
 	}
 
@@ -7874,6 +8690,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const requestRows = candidates.map((c) => ({
 			key: String(c.id),
 			params: c.built.params,
+			line_edits: c.built.line_edits || "{}",
 		}));
 		frappe.call({
 			method: "alumglass.api.pricing_center.preview_bom_pricing_batch",
@@ -8057,6 +8874,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			const requestRows = jobs.map((job) => ({
 				key: String(job.id),
 				params: job.built.params,
+				line_edits: job.built.line_edits || "{}",
 			}));
 			frappe.call({
 				method: "alumglass.api.pricing_center.preview_bom_pricing_batch",
@@ -8184,10 +9002,37 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		if (state && state.read_only) return;
 		const row = active_row(state);
 		if (!row) return;
-		const updated = logic.apply_line_edit(row, lineIndex, field, value);
-		if (updated === row) return;
+		const editable = ["qty", "color", "supplier_location", "install_position", "cut_angle", "note"];
+		if (editable.indexOf(field) < 0) return;
+		// Ô SL trống/≤ 0 ⇒ chặn, báo rõ và giữ nguyên số lượng cũ (vẽ lại ô)
+		// thay vì âm thầm ghi 0 rồi tính lại theo 0.
+		if (field === "qty" && !(_num(value) > 0)) {
+			notify(__("Số lượng phải lớn hơn 0 — giữ nguyên số lượng cũ của dòng."), "orange");
+			render_detail_tabs(state);
+			return;
+		}
+		const oldResult = row.result && typeof row.result === "object"
+			? row.result : _parse_vars(row.al_bom_result);
+		const oldLine = Array.isArray(oldResult.lines) ? oldResult.lines[Number(lineIndex)] : null;
+		if (!oldLine || typeof oldLine !== "object") return;
+		// Ghi lại sửa tay để tính lại (khi đổi tham số/SL/màu) không xoá mất.
+		const edits = logic.record_line_edit(logic.line_edits_from_row(row), oldLine, lineIndex, field, value);
+		const with_edits = Object.assign({}, row, { line_edits: edits });
+		const updated = logic.apply_line_edit(with_edits, lineIndex, field, value);
 		replace_row_object(state, updated);
 		touch(state);
+		if (logic.line_edit_needs_recalc(field)) {
+			// Sửa SL ⇒ kích hoạt tính lại máy chủ với `line_edits` (tự tính nền
+			// khi đã đủ tham số) để buckets/cost_template/giá đồng bộ mọi tab.
+			// Chữ ký cũ bị xoá để lần tự tính nhận đúng thay đổi này.
+			updated._auto_calc_key = "";
+			mark_row_stale(state, updated);
+			return;
+		}
+		// Màu sắc / nơi cấp / vị trí lắp đặt / góc cắt / ghi chú: chỉ cập nhật
+		// dữ liệu dòng rồi vẽ lại mọi nơi hiển thị — ⛔ gọi tính lại máy chủ,
+		// ⛔ nạp lại meta, ⛔ đánh dấu cần tính lại (màu vẫn lưu ở line_edits để
+		// lần tính lại sau giữ đúng).
 		// Chỉ vẽ lại bảng chi tiết vật tư + đầu khối/thẻ/tổng hợp — ⛔ dựng lại
 		// toàn bộ form tham số (giữ tiêu điểm và vị trí cuộn khi sửa từng ô).
 		render_detail_tabs(state);
@@ -8403,6 +9248,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			if (!result || !Object.keys(result).length) result = null;
 		}
 		const result_json = result ? JSON.stringify(result) : String(r.al_bom_result || "");
+		// Sửa tay dòng vật tư: máy chủ lưu ở `al_line_edits` (chuỗi JSON) và có
+		// thể trả kèm dict `line_edits`; nạp lại báo giá/nháp phải đọc đủ cả hai
+		// nguồn để nhãn «SL sửa tay» và lần tính sau gửi đúng `line_edits`.
+		const line_edits = logic.line_edits_from_row(r);
 		return Object.assign({}, r, {
 			id: r.id || ("row-" + Date.now() + "-" + Math.floor(Math.random() * 100000)),
 			product_name: product_name,
@@ -8428,6 +9277,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			al_bom_vars: JSON.stringify(vars),
 			al_bom_result: result_json,
 			result: result,
+			line_edits: line_edits,
+			al_line_edits: JSON.stringify(line_edits),
 			unit_price: r.unit_price !== undefined ? _num(r.unit_price) : (result ? _num((result.gia_ban !== undefined ? result.gia_ban : result.gia_vat)) : 0),
 			amount: r.amount !== undefined ? _num(r.amount) : _num(r.unit_price) * (_num(r.qty) > 0 ? _num(r.qty) : 1),
 		});
@@ -9070,6 +9921,14 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			e.preventDefault();
 			state.detail_tab = $(this).attr("data-detail-tab") || "lines";
 			render_detail_tabs(state);
+		});
+
+		// Bấm cột Mã vật tư ⇒ mở dialog giải thích quy luật tra cứu giá của dòng
+		// đang thấy (chỉ xem được, không tự tính lại). ⛔ chặn nổi loại sự kiện.
+		$main.on("click.alpc", "[data-line-explain]", function (e) {
+			e.preventDefault();
+			e.stopPropagation();
+			open_line_explain(state, Number($(this).attr("data-line-explain")));
 		});
 
 		$main.on("click.alpc", "[data-summary-row]", function () {

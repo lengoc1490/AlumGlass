@@ -765,6 +765,7 @@ def _accessory_row_signature(rows):
             _norm(_row_field(row, "qty", 0)),
             _norm(_row_field(row, "selection_group", "")),
             _norm(_row_field(row, "selection_value", "")),
+            _norm(int(_row_field(row, "is_required", 0) or 0)),
             _norm(_row_field(row, "unit_price", 0)),
         ))
     return signature
@@ -804,6 +805,7 @@ def ensure_accessory_sets(md, bo):
                         "qty": float(row.get("qty") or 0),
                         "selection_group": row.get("selection_group") or "",
                         "selection_value": row.get("selection_value") or "",
+                        "is_required": int(row.get("is_required") or 0),
                     }
                     if row.get("unit_price") is not None:
                         values["unit_price"] = float(row["unit_price"])
@@ -827,6 +829,7 @@ def ensure_accessory_sets(md, bo):
                     "qty": float(row.get("qty") or 0),
                     "selection_group": row.get("selection_group") or "",
                     "selection_value": row.get("selection_value") or "",
+                    "is_required": int(row.get("is_required") or 0),
                 }
                 if row.get("unit_price") is not None:
                     values["unit_price"] = float(row["unit_price"])

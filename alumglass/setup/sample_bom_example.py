@@ -642,37 +642,38 @@ BOM_ROWS = (
 )
 
 #: (line_code, nhãn, công thức, cost_bucket, is_subtotal, is_final_price,
-#:  is_pre_vat_price) — 14 dòng chuẩn, sửa sẵn chia-cho-0 như patch v28_13.
+#:  is_pre_vat_price, unit) — 14 dòng chuẩn, sửa sẵn chia-cho-0 như patch
+#: v28_13. `unit` để trống = hiển thị VNĐ; dòng diện tích ghi `m2`.
 COST_TEMPLATE_LINES = (
     ("TONG_VL", "Tổng vật liệu",
-     "VL_NHOM + VL_KINH + VL_VTP + VL_PK", "TONG_VL", 1, 0, 0),
+     "VL_NHOM + VL_KINH + VL_VTP + VL_PK", "TONG_VL", 1, 0, 0, ""),
     ("TONG_M2", "Tổng diện tích",
-     "(W_mm/1000)*(H_mm/1000)", "", 0, 0, 0),
+     "(W_mm/1000)*(H_mm/1000)", "", 0, 0, 0, "m2"),
     ("NC_SX", "Nhân công sản xuất",
-     "NC_SX_PCT * TONG_VL", "NC_SX", 0, 0, 0),
+     "NC_SX_PCT * TONG_VL", "NC_SX", 0, 0, 0, ""),
     ("NC_LD", "Nhân công lắp đặt",
      "NC_LD_PCT * TONG_VL * lookup_rule('RULE-HEIGHT-MULT', "
-     "installation_height_m)", "NC_LD", 0, 0, 0),
+     "installation_height_m)", "NC_LD", 0, 0, 0, ""),
     ("TONG_NC", "Tổng nhân công",
-     "NC_SX + NC_LD", "TONG_NC", 1, 0, 0),
+     "NC_SX + NC_LD", "TONG_NC", 1, 0, 0, ""),
     ("OH_VC", "Overhead vận chuyển",
-     "OH_VC_PCT * TONG_VL", "OH_VC", 0, 0, 0),
+     "OH_VC_PCT * TONG_VL", "OH_VC", 0, 0, 0, ""),
     ("OH_QLY", "Overhead quản lý",
-     "OH_QLY_PCT * (TONG_VL + TONG_NC)", "OH_QLY", 0, 0, 0),
+     "OH_QLY_PCT * (TONG_VL + TONG_NC)", "OH_QLY", 0, 0, 0, ""),
     ("TONG_OH", "Tổng overhead",
-     "OH_VC + OH_QLY", "TONG_OH", 1, 0, 0),
+     "OH_VC + OH_QLY", "TONG_OH", 1, 0, 0, ""),
     ("GIA_THANH", "Giá thành",
-     "TONG_VL + TONG_NC + TONG_OH", "GIA_THANH", 1, 0, 0),
+     "TONG_VL + TONG_NC + TONG_OH", "GIA_THANH", 1, 0, 0, ""),
     ("PROFIT", "Lợi nhuận",
-     "PROFIT_MARGIN * GIA_THANH", "", 0, 0, 0),
+     "PROFIT_MARGIN * GIA_THANH", "", 0, 0, 0, ""),
     ("GIA_BAN", "Giá bán chưa VAT",
-     "GIA_THANH + PROFIT", "GIA_BAN", 1, 0, 1),
+     "GIA_THANH + PROFIT", "GIA_BAN", 1, 0, 1, ""),
     ("DON_GIA_M2", "Đơn giá m2",
-     "safe_div(GIA_BAN, TONG_M2, 0)", "", 0, 0, 0),
+     "safe_div(GIA_BAN, TONG_M2, 0)", "", 0, 0, 0, ""),
     ("VAT", "Thuế VAT",
-     "VAT_RATE * GIA_BAN", "", 0, 0, 0),
+     "VAT_RATE * GIA_BAN", "", 0, 0, 0, ""),
     ("GIA_VAT", "Giá bán có VAT",
-     "GIA_BAN + VAT", "GIA_VAT", 1, 1, 0),
+     "GIA_BAN + VAT", "GIA_VAT", 1, 1, 0, ""),
 )
 
 HEIGHT_RULE_THRESHOLDS = (
@@ -1309,10 +1310,11 @@ def _ensure_cost_template(stats):
         "is_active": 1,
     })
     for (line_code, label, formula, cost_bucket, is_subtotal,
-         is_final_price, is_pre_vat_price) in COST_TEMPLATE_LINES:
+         is_final_price, is_pre_vat_price, unit) in COST_TEMPLATE_LINES:
         doc.append("items", {
             "line_code": line_code,
             "line_label": label,
+            "unit": unit or None,
             "calc_formula": formula,
             "cost_bucket": cost_bucket or None,
             "is_subtotal": is_subtotal,

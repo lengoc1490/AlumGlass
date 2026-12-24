@@ -328,6 +328,7 @@ def ensure_accessory_set():
             "qty": qty,
             "selection_group": group,
             "selection_value": value,
+            "is_required": 0,
         })
     doc.insert(ignore_permissions=True)
     return True

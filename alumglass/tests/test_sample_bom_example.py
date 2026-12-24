@@ -618,6 +618,10 @@ class TestDataStructure(unittest.TestCase):
         self.assertIn("safe_div(", formula_map["DON_GIA_M2"])
         self.assertIn("lookup_rule('RULE-HEIGHT-MULT'",
                       formula_map["NC_LD"])
+        unit_map = {line[0]: line[7] for line in mod.COST_TEMPLATE_LINES}
+        self.assertEqual(unit_map["TONG_M2"], "m2",
+                         "dòng diện tích phải có ĐVT m2")
+        self.assertEqual(unit_map["GIA_VAT"], "")
 
 
 # ══════════════════════════════════════════════════════════════════════

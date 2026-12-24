@@ -290,6 +290,156 @@ def test_variable_set_khong_params_van_doc_db_nhu_cu():
     assert STUB.set_value_calls == []
 
 
+def test_variable_set_bien_lua_chon_bam_bo_phu_kien_dang_chon():
+    """Đổi Bộ phụ kiện ⇒ option + cờ bắt buộc của biến lựa chọn đổi theo."""
+    _setup()
+    # Bộ stub nền chưa có các tiện ích frappe.utils mà pricing_center dùng.
+    STUB.utils.cint = lambda value=0: int(value or 0)
+    STUB.utils.escape_html = lambda value: str(value or "")
+    STUB.utils.getdate = lambda value: value
+    STUB.utils.today = lambda: "2026-12-24"
+    STUB.set_doc("AL Variable Library", "loai_khoa", {
+        "var_name": "loai_khoa", "var_label": "Loại khóa",
+        "var_type": "Select", "select_options": "Cũ 1\nCũ 2",
+        "default_value": "Cũ 1", "usage": "Người dùng nhập",
+        "is_system": 0, "is_input": 1, "group_label": "Phụ kiện",
+        "link_doctype": "", "description": "",
+    })
+    STUB.set_doc("AL Variable Set", "VS-1", {
+        "set_code": "VS-1", "set_name": "Bộ biến",
+        "items": [base.FakeDoc({
+            "variable": "loai_khoa", "var_label": "Loại khóa",
+            "var_type": "Select", "is_required": 1,
+            "link_doctype": "", "default_value": "",
+            "select_options": "Cũ 1\nCũ 2", "sort_order": 10})],
+    })
+    STUB.set_doc("AL Accessory Set", "ACC-A", {
+        "set_code": "ACC-A", "set_name": "Bộ A",
+        "items": [
+            {"selection_group": "loai_khoa", "selection_value": "Khóa A",
+             "is_required": 1},
+            {"selection_group": "loai_khoa", "selection_value": "Khóa B",
+             "is_required": 0},
+        ],
+    })
+    STUB.set_doc("AL Accessory Set", "ACC-B", {
+        "set_code": "ACC-B", "set_name": "Bộ B",
+        "items": [
+            {"selection_group": "loai_khoa", "selection_value": "Khóa B",
+             "is_required": 0},
+        ],
+    })
+    bom_doc = STUB.docs[("AL BOM", "BOM-1")]
+    bom_doc._data["default_accessory_set"] = ""
+    bom_doc._data["variable_set"] = "VS-1"
+
+    res_a = api.get_variable_set_for_bom(
+        "BOM-1", None,
+        params=json.dumps(_params(vars_dict={"_accessory_set": "ACC-A"})))
+    var_a = [v for v in res_a["variables"] if v["var_name"] == "loai_khoa"][0]
+    assert var_a["select_options"] == "Khóa A\nKhóa B", var_a
+    assert var_a["is_required"] == 1, var_a
+    assert var_a["default_value"] == "", var_a
+
+    res_b = api.get_variable_set_for_bom(
+        "BOM-1", None,
+        params=json.dumps(_params(vars_dict={"accessory_set": "ACC-B"})))
+    var_b = [v for v in res_b["variables"] if v["var_name"] == "loai_khoa"][0]
+    assert var_b["select_options"] == "Khóa B", var_b
+    assert var_b["is_required"] == 0, var_b
+
+
+def test_variable_set_loc_bien_phu_kien_cu_khi_doi_bo():
+    """Đổi bộ phụ kiện ⇒ biến vùng phụ kiện cũ của VS-CDMQ biến mất; bộ
+    Draho ⇒ còn đúng nhóm lựa chọn với options/is_required theo bộ."""
+    _setup()
+    STUB.utils.cint = lambda value=0: int(value or 0)
+    STUB.utils.escape_html = lambda value: str(value or "")
+    STUB.utils.getdate = lambda value: value
+    STUB.utils.today = lambda: "2026-12-24"
+    for name, label, options in (
+        ("loai_khoa", "Loại khóa", "Cũ 1\nCũ 2"),
+        ("loai_ban_le", "Loại bản lề", "Cũ 3\nCũ 4"),
+        ("loai_tay_nam", "Loại tay nắm", "Cũ 5\nCũ 6"),
+        ("W_mm", "Rộng", ""),
+    ):
+        STUB.set_doc("AL Variable Library", name, {
+            "var_name": name, "var_label": label,
+            "var_type": "Select" if options else "Float",
+            "select_options": options, "default_value": "",
+            "usage": "Người dùng nhập", "is_system": 0, "is_input": 1,
+            "group_label": "Phụ kiện" if options else "Kích thước",
+            "link_doctype": "", "description": "",
+        })
+    STUB.set_doc("AL Variable Set", "VS-CDMQ", {
+        "set_code": "VS-CDMQ", "set_name": "Bộ biến CDMQ",
+        "items": [
+            base.FakeDoc({
+                "variable": name, "var_label": label,
+                "var_type": "Select" if options else "Float",
+                "is_required": 1 if options else 0, "link_doctype": "",
+                "default_value": "Cũ 1" if name == "loai_khoa" else "",
+                "select_options": options, "sort_order": idx * 10,
+            })
+            for idx, (name, label, options) in enumerate((
+                ("loai_khoa", "Loại khóa", "Cũ 1\nCũ 2"),
+                ("loai_ban_le", "Loại bản lề", "Cũ 3\nCũ 4"),
+                ("loai_tay_nam", "Loại tay nắm", "Cũ 5\nCũ 6"),
+                ("W_mm", "Rộng", ""),
+            ))
+        ],
+    })
+    STUB.set_doc("AL Accessory Set", "ACC-TRONG", {
+        "set_code": "ACC-TRONG", "set_name": "Bộ không khai nhóm",
+        "items": [{"slug": "luon", "item_code": "PK-01"}],
+    })
+    STUB.set_doc("AL Accessory Set", "ACC-DRAHO", {
+        "set_code": "ACC-DRAHO", "set_name": "Bộ Draho",
+        "items": [
+            {"selection_group": "loai_khoa", "selection_value": "Khóa đơn điểm",
+             "is_required": 1},
+            {"selection_group": "loai_khoa", "selection_value": "Khóa đa điểm",
+             "is_required": 0},
+            {"selection_group": "loai_ban_le", "selection_value": "Bản lề Cối",
+             "is_required": 0},
+            {"selection_group": "loai_ban_le", "selection_value": "Bản lề 3D",
+             "is_required": 0},
+            {"selection_group": "loai_tay_nam", "selection_value": "Tay nắm cửa đi",
+             "is_required": 1},
+        ],
+    })
+    bom_doc = STUB.docs[("AL BOM", "BOM-1")]
+    bom_doc._data["variable_set"] = "VS-CDMQ"
+    bom_doc._data["default_accessory_set"] = "ACC-TRONG"
+    names_old = {"loai_khoa", "loai_ban_le", "loai_tay_nam"}
+
+    res_empty = api.get_variable_set_for_bom("BOM-1", "QI-0001")
+    names_empty = {v["var_name"] for v in res_empty["variables"]}
+    assert not (names_empty & names_old), res_empty["variables"]
+    assert "W_mm" in names_empty, names_empty
+
+    # Đổi sang bộ Draho qua override trong params.al_bom_vars.
+    res_draho = api.get_variable_set_for_bom(
+        "BOM-1", "QI-0001",
+        params=json.dumps(_params(vars_dict={"_accessory_set": "ACC-DRAHO"})))
+    by_name = {v["var_name"]: v for v in res_draho["variables"]}
+    assert set(by_name) == names_old | {"W_mm"}, by_name
+    assert by_name["loai_khoa"]["select_options"] == "Khóa đơn điểm\nKhóa đa điểm"
+    assert by_name["loai_khoa"]["is_required"] == 1
+    assert by_name["loai_khoa"]["default_value"] == ""
+    assert by_name["loai_ban_le"]["select_options"] == "Bản lề Cối\nBản lề 3D"
+    assert by_name["loai_ban_le"]["is_required"] == 0
+    assert by_name["loai_tay_nam"]["select_options"] == "Tay nắm cửa đi"
+    assert by_name["loai_tay_nam"]["is_required"] == 1
+
+    # Bộ không tồn tại ⇒ không resolve được bộ nào ⇒ giữ nguyên hành vi cũ.
+    res_missing = api.get_variable_set_for_bom(
+        "BOM-1", "QI-0001",
+        params=json.dumps(_params(vars_dict={"_accessory_set": "ACC-KHONG-CO"})))
+    names_missing = {v["var_name"] for v in res_missing["variables"]}
+    assert names_old <= names_missing, names_missing
+
+
 def test_variable_set_dong_moi_dung_params():
     """Dòng MỚI chưa có trong DB: có params ⇒ vẫn dựng đúng nhóm kính + giá.
 
@@ -474,6 +624,34 @@ def test_explain_dong_moi_khong_co_ten_van_giai_thich_duoc():
     empty = api.explain_bom_line("", "kinh_tren", parent="QTN-1")
     assert empty["success"] is False, empty
     assert "Preview tính giá" in empty["message"], empty
+
+
+def test_explain_pricing_center_parent_new_pricing_center():
+    """Pricing Center: dòng mới `parent="new-pricing-center"` giải thích được.
+
+    Cổng quyền vẫn chặt: chỉ cần `create` trên Quotation (như `new-…`),
+    ⛔ mở cho user không có quyền tạo báo giá.
+    """
+    _setup()
+    result = api.explain_bom_line(
+        "", "kinh_tren", result_json=json.dumps(DIALOG_RESULT),
+        parent="new-pricing-center")
+    assert result["success"] is True, result
+    assert result["line_total"] == 222000.0, result
+    assert set(result) >= {"success", "slug", "label", "item_code",
+                           "line_total", "steps", "missing"}
+
+    STUB.denied = {("Quotation", "create", None)}
+    try:
+        api.explain_bom_line(
+            "", "kinh_tren", result_json=json.dumps(DIALOG_RESULT),
+            parent="new-pricing-center")
+    except base.FakeFrappe.PermissionError as exc:
+        assert "quyền tạo báo giá" in str(exc), str(exc)
+    else:
+        raise AssertionError("không có quyền tạo báo giá mà vẫn giải thích được")
+    finally:
+        STUB.denied = set()
 
 
 def test_explain_dong_moi_thieu_quyen_cha_bi_chan():

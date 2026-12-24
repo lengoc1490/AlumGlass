@@ -170,6 +170,10 @@ class ALBOMVersion(Document):
                 "items": [{
                     "line_code": i.line_code,
                     "line_label": i.line_label,
+                    # ĐVT hiển thị của khoản mục (để trống = VNĐ; diện tích
+                    # ghi m2). Snapshot cũ thiếu khoá này ⇒ get_bom_config
+                    # tra bù từ AL Cost Template Item hiện tại theo line_code.
+                    "unit": i.get("unit") or "",
                     "calc_formula": i.calc_formula,
                     "cost_bucket": i.cost_bucket,
                     # V6 P10: chụp cờ is_final_price — BomOrchestrator dùng

@@ -1,7 +1,7 @@
 # Bộ phụ kiện theo lựa chọn (Loại khóa · Loại bản lề · Loại tay nắm)
 
 > **Dành cho:** người cấu hình báo giá (BOM Manager).
-> **Ngày:** 2026-12-15 · **Phạm vi:** app `alumglass` (bộ phụ kiện AL Accessory Set, dialog Tham số BOM).
+> **Ngày:** 2026-12-15 (cập nhật 2026-12-24: bỏ kiểm tra lúc lưu, thêm cờ `is_required`, sửa chọn lựa chọn ngay trên lưới) · **Phạm vi:** app `alumglass` (bộ phụ kiện AL Accessory Set, dialog Tham số BOM).
 > **Trạng thái kiểm chứng:** viết từ mã trong working tree; đã chạy test tự động, **chưa mở trên site**
 > (máy soạn không có site cài `alumglass`). Ghi chú kỹ thuật cho quản trị nằm ở mục 6 cuối tài liệu.
 
@@ -14,20 +14,24 @@ Draho có 2 dòng khóa (đơn điểm / đa điểm), 3 dòng bản lề (cối
 Người báo giá chọn ở **dialog Tham số BOM** (mục **Tham số phụ kiện**) — chỉ những dòng khớp lựa
 chọn mới được tính tiền.
 
-Hai cột trên **AL Accessory Item** điều khiển việc này:
+Các cột trên **AL Accessory Item** điều khiển việc này:
 
 | Cột | Nghĩa |
 |---|---|
 | **Nhóm lựa chọn** | Biến kiểu **Danh sách chọn** dùng để nhóm dòng (chỉ chọn được biến kiểu này) |
 | **Lựa chọn** | Dòng thuộc nhóm được tính khi người dùng chọn đúng giá trị này |
+| **Bắt buộc** (`is_required`) | Tích nếu loại phụ kiện này là **bắt buộc**; để trống = tùy chọn (mặc định) |
 
 Quy tắc:
 
-- **Cả hai cột trống** ⇒ dòng **luôn** được tính (phụ kiện cố định: miếng khóa, lõi khóa, chốt cánh
-  phụ, hàm chốt…).
-- **Cả hai cột điền** ⇒ dòng chỉ được tính khi giá trị người dùng chọn **bằng** ô Lựa chọn.
-- **Chỉ một cột được điền** ⇒ dữ liệu lỗi — hệ thống không cho lưu (báo kèm dòng); khi tính giá cũng
-  bị chặn.
+- **Cả hai cột lựa chọn trống** ⇒ dòng **luôn** được tính (phụ kiện cố định: miếng khóa, lõi khóa,
+  chốt cánh phụ, hàm chốt…).
+- **Cả hai cột lựa chọn điền** ⇒ dòng chỉ được tính khi giá trị người dùng chọn **bằng** ô Lựa chọn.
+- **Nhóm lựa chọn chỉ bắt buộc chọn** khi trong bộ có ít nhất một dòng cùng nhóm được tích **Bắt
+  buộc** (`is_required=1`). Nhóm không có dòng nào bắt buộc mà để trống lựa chọn ⇒ bỏ các dòng của
+  nhóm đó, vẫn tính các dòng cố định/nhóm khác và **không chặn** tính giá.
+- **Chỉ một cột lựa chọn được điền** ⇒ dữ liệu lỗi — bộ phụ kiện **vẫn lưu được** (xem mục 3); khi
+  tính giá dòng bị bỏ và báo lỗi.
 - Số lượng vẫn dùng cột Số lượng / Công thức số lượng như cũ. Thứ tự dòng giữ đúng thứ tự khai báo
   trong bảng (hệ thống không tự sắp xếp lại theo nhóm).
 
@@ -48,8 +52,10 @@ Quy tắc:
 2. Gắn biến vào **Bộ biến** đang dùng của sản phẩm → thêm dòng mới, tick **Bắt buộc?**,
    **Giá trị mặc định** để trống.
 
-Khi chọn **Nhóm lựa chọn** trên dòng phụ kiện, ô **Lựa chọn** tự nạp danh sách từ biến —
-**không gõ tay**. Các trường hợp hệ thống báo bằng thông báo màu cam:
+Khi chọn **Nhóm lựa chọn** trên dòng phụ kiện (kể cả chọn ngay trên lưới, không cần mở form dòng),
+ô **Lựa chọn** tự nạp danh sách từ biến — **không gõ tay**. Mở lại bộ phụ kiện thì các dòng cũ
+cũng tự nạp danh sách theo đúng **Nhóm lựa chọn** đã lưu; dòng mới thêm/chép cũng nạp ngay khi dựng.
+Các trường hợp hệ thống báo bằng thông báo màu cam khi chọn biến:
 
 | Tình huống | Hệ thống làm gì |
 |---|---|
@@ -67,22 +73,12 @@ Khi chọn **Nhóm lựa chọn** trên dòng phụ kiện, ô **Lựa chọn** 
    - Dòng cố định: để trống cả **Nhóm lựa chọn** và **Lựa chọn**.
    - Dòng theo lựa chọn: chọn **Nhóm lựa chọn** (chỉ mời các biến Danh sách chọn) → chọn **Lựa chọn**
      từ danh sách tự nạp.
-3. Bấm **Lưu**. Hệ thống kiểm:
-
-**Hệ thống không cho lưu**
-
-- **Nhóm lựa chọn** không còn trong Thư viện biến, hoặc biến không phải kiểu Danh sách chọn.
-- **Lựa chọn** không nằm trong danh sách lựa chọn của biến.
-- Chỉ điền một trong hai cột (báo kèm số dòng).
-
-**Cảnh báo (màu cam, vẫn lưu được, gom một lần)**
-
-- Biến đang dùng có lựa chọn chưa có dòng nào trong bộ (ví dụ biến «Loại bản lề» có «Bản lề 3D»
-  nhưng bộ chưa có dòng nào) — kèm lối xử lý: thêm dòng cho lựa chọn này hoặc bỏ lựa chọn khỏi biến.
-- Biến nhóm chưa khai lựa chọn nào — mở Thư viện biến thêm Lựa chọn rồi lưu lại bộ.
-- Bộ có dòng lựa chọn nhưng chưa gắn **Bộ biến**, hoặc **Bộ BOM** đang dùng bộ này chưa chọn
-  **Bộ biến** / thiếu biến lựa chọn đó — kèm việc cần làm: mở «Bộ BOM» chọn «Bộ biến» có biến này.
-- Mã dòng bị trùng trong bộ.
+3. Bấm **Lưu** — **không có kiểm tra hay cảnh báo nào**: `AL Accessory Set` chỉ là danh sách cấu
+   hình phụ kiện, mọi dữ liệu (kể cả khi biến lựa chọn chưa có dòng cho một lựa chọn, biến chưa
+   khai lựa chọn, chưa gắn **Bộ biến**, hay mã dòng trùng) đều lưu được, không thông báo.
+   Cấu hình lựa chọn sai/thiếu sẽ được báo lúc tính giá trong báo giá (mục 4).
+4. Trên lưới **Phụ kiện**: chọn **Nhóm lựa chọn** xong là chọn được **Lựa chọn** ngay trên lưới
+   (không phải mở form từng dòng); ô **Bắt buộc** tick trực tiếp trong lưới.
 
 ---
 
@@ -129,7 +125,8 @@ Người dùng mở dialog **Tham số BOM** → vùng **Tham số phụ kiện*
 
 ## 5. Bộ mẫu Draho `ACC-CDMQ-2C-DRAHO`
 
-- **1 sản phẩm · 1 hãng:** loại sản phẩm `DOOR` · hãng `DRAHO` · bộ biến `VS-CDMQ` · 14 dòng.
+- **1 sản phẩm · 1 hãng:** loại sản phẩm `DOOR` · hãng `DRAHO` · bộ biến `VS-CDMQ` · 14 dòng
+  (tất cả để mặc định **tùy chọn**, chưa dòng nào tick **Bắt buộc**).
 - Gắn làm bộ phụ kiện mặc định của `BOM-CDMQ-2C` (bộ cũ `ACC-CDMQ-2C` giữ nguyên, không đổi tên).
 
 ### 14 dòng mẫu
@@ -204,20 +201,33 @@ không có giá nào tự bịa ngoài các tổng đó:
 ### Dữ liệu, tệp và cơ chế nội bộ
 
 - Trường trên `AL Accessory Item`: `selection_group` (Link `AL Variable Library`), `selection_value`
-  (Select). Form lọc `selection_group` theo `var_type = "Select"` trong
-  `alumglass/public/js/al_accessory_item.js` (`frm.set_query` cho bảng `items`, cả handler form cha
-  `AL Accessory Set`); asset bump `?v=1.0.4` trong `alumglass/hooks.py`.
+  (Select), `is_required` (Check, nhãn «Bắt buộc», mặc định `0`, `in_list_view`). Form lọc
+  `selection_group` theo `var_type = "Select"` trong `alumglass/public/js/al_accessory_item.js`
+  (`frm.set_query` cho bảng `items`, cả handler form cha `AL Accessory Set`); asset
+  `al_accessory_item.js?v=1.0.4` trong `alumglass/hooks.py`.
+- Ô **Lựa chọn** trên lưới (và form dòng): `_al_accessory_selection_apply_options` cập nhật metadata
+  docfield, docfield/cột riêng của hàng lưới (`grid_row.docfields`, `grid_row.columns`), ô trong form
+  dòng (`grid_form`) và control Select đang sửa trực tiếp (`on_grid_fields_dict`), rồi vẽ lại control —
+  vì Frappe dựng control một lần và giữ df riêng theo hàng/cột. Form cha `AL Accessory Set` khi
+  `refresh` nạp options cho mọi dòng đã có; `items_add` và sự kiện `grid-row-render` lo dòng mới /
+  hàng lưới dựng muộn. Nhiều dòng cùng nhóm đang chờ API chỉ gọi máy chủ một lần (gộp theo tên biến);
+  lỗi API giữ nguyên nhóm/giá trị/options.
 - API whitelist `alumglass.api.get_accessory_selection_variable` trả
   `{var_name, var_label, var_type, select_options}`; thiếu quyền đọc biến ⇒ `PermissionError` với câu
   thân thiện; biến không tồn tại ⇒ `{}`.
-- Kiểm dữ liệu/cảnh báo khi lưu: `alumglass/al_bom_engine/doctype/al_accessory_set/al_accessory_set.py`
-  (`_validate_selection_columns`, `_warn_selection_configuration`, đọc `select_option_rows` ưu tiên
-  rồi `select_options`, tên Bộ biến qua `set_name`).
+- Không kiểm tra/cảnh báo khi lưu: `ALAccessorySet.validate` trong
+  `alumglass/al_bom_engine/doctype/al_accessory_set/al_accessory_set.py` cố ý rỗng (Owner 2026-12-24) —
+  bộ phụ kiện chỉ là danh sách cấu hình; mọi lỗi cấu hình do engine báo lúc tính giá.
 - Lọc phụ kiện lúc tính giá: `BomOrchestrator._load_accessories` trong
-  `alumglass/engine/bom_orchestrator.py` — đọc lựa chọn từ `self.inputs` theo tên biến; thiếu lựa chọn
-  gom một lỗi `phu_kien_thieu_lua_chon:<mã bộ>`; dòng bị loại/thiếu ghi
-  `accessory_selection_trace` + log `alumglass`. `prepare_price_context` chỉ tra giá kính, không gọi
-  hàm này; `preview_bom` chạy trọn engine nên lọc/báo lỗi giống tính thật.
+  `alumglass/engine/bom_orchestrator.py` — đọc lựa chọn từ `self.inputs` theo tên biến; nhóm chỉ bắt
+  buộc khi trong bộ có dòng cùng nhóm `is_required=1`, thiếu lựa chọn của nhóm bắt buộc gom một lỗi
+  `phu_kien_thieu_lua_chon:<mã bộ>`; nhóm tuỳ chọn thiếu lựa chọn chỉ bỏ dòng, không ghi lỗi; dòng bị
+  loại/thiếu ghi `accessory_selection_trace` + log `alumglass`. `prepare_price_context` chỉ tra giá
+  kính, không gọi hàm này; `preview_bom` chạy trọn engine nên lọc/báo lỗi giống tính thật.
+- `get_variable_set_for_bom` lọc bỏ biến vùng phụ kiện (`zone="accessory"`) không còn nhóm lựa chọn
+  trong bộ phụ kiện đang dùng (bộ mới không khai nhóm nào ⇒ bỏ hết biến phụ kiện cũ); biến trùng nhóm
+  còn lại được đồng bộ `select_options`/`is_required` theo bộ đang chọn. Không resolve được bộ nào ⇒
+  giữ nguyên hành vi cũ.
 - Nhận diện lỗi phụ kiện dùng chung: `_accessory_selection_issue` /
   `_accessory_selection_block_message` / `_accessory_selection_row_error` trong
   `alumglass/public/js/quotation_dialog_core.js`; phân nhánh `phu_kien_thieu_lua_chon` (báo chọn ở
@@ -255,7 +265,8 @@ không có giá nào tự bịa ngoài các tổng đó:
   cho site cũ (idempotent; chỉ trỏ `BOM-CDMQ-2C` sang bộ Draho nếu đang trống hoặc đang trỏ bộ cũ
   `ACC-CDMQ-2C`; không ghi đè bộ người dùng đã tự chọn).
 - Kiểm tự động:
-  - `python3 standalone_tests/test_accessory_selection.py` (validate, cảnh báo, engine, seed, patch, giá mẫu)
-  - `node alumglass/tests/js/test_accessory_selection.js` (ô chọn, lỗi mạng/quyền/biến rỗng, lọc biến Select, cache)
+  - `python3 standalone_tests/test_accessory_selection.py` (validate rỗng không chặn/cảnh báo, engine, seed, patch, giá mẫu)
+  - `python3 alumglass/tests/test_accessory_cross_row_known_fields.py` (validate im lặng, `is_required` đủ metadata)
+  - `node alumglass/tests/js/test_accessory_selection.js` (ô chọn trên lưới/form dòng, form refresh nạp dòng cũ, dòng mới/grid-row-render, lỗi mạng/quyền/biến rỗng, lọc biến Select, cache, gộp lượt gọi API)
   - `node alumglass/tests/js/test_quotation_glass_pick.js` (chặn áp dụng khi thiếu lựa chọn, câu lỗi cấu hình, 4 đường preview/bulk không ghi giá, cho phép khi đủ)
   - `node alumglass/tests/js/test_quotation_open_no_accessory_warn.js` (mở dialog Tham số BOM và Kết quả tính giá không tự cảnh báo/không auto-preview khi thiếu lựa chọn, fallback nhận «Loại khóa» không cần `group_label`, panel nhắc trung tính, vẫn chặn Áp dụng, lỗi cấu hình và «Tính giá» toàn bộ vẫn báo lỗi)

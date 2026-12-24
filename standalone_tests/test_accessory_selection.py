@@ -4,9 +4,9 @@ Phủ:
   (1) Dữ liệu mẫu Draho: 14 dòng, 3 biến Select, 4 tổng tiền §12.5 + ràng buộc
       §12.7 (LHD63-L x 3 = 352.230; Đa điểm + 3D trừ LHD63-L = 820.710), giá seed
       dùng chung một nguồn.
-  (2) Validate `AL Accessory Set`: thiếu 1 cột / biến không Select / giá trị
-      ngoài danh sách ⇒ throw; cảnh báo option chưa có dòng, bộ/Bộ BOM chưa
-      gắn bộ biến hoặc thiếu biến, slug trùng ⇒ một msgprint cam.
+  (2) `AL Accessory Set` chỉ là setting list phụ kiện (Owner 2026-12-24):
+      `validate()` không throw, không msgprint dù cấu hình lựa chọn thiếu/sai;
+      các hàm kiểm tra/cảnh báo cũ đã bỏ hẳn.
   (3) Engine `_load_accessories`: lọc khớp/không khớp, thiếu lựa chọn (chặn
       tính bằng lỗi structured + báo đúng câu), một cột trống, ghi trace.
   (4) Seed (`seed_demo_data`) tạo biến Select trong VS-CDMQ + bộ Draho 14 dòng
@@ -106,7 +106,7 @@ def test_draho_bang_gia_thoa_tong_tien_12_5_va_12_7():
 
 
 # ═══════════════════════════════════════════════════════════════════
-# (2) Validate AL Accessory Set
+# (2) AL Accessory Set — không kiểm tra/cảnh báo khi lưu
 # ═══════════════════════════════════════════════════════════════════
 class _SetDoc:
     def __init__(self, rows, name="ACC-TEST", variable_set="VS-TEST"):
@@ -119,11 +119,13 @@ class _SetDoc:
         return default if value is None else value
 
 
-def _row(idx, slug, item_code, group="", value=""):
-    return {
+def _row(idx, slug, item_code, group="", value="", **extra):
+    row = {
         "idx": idx, "slug": slug, "item_code": item_code,
         "selection_group": group, "selection_value": value,
     }
+    row.update(extra)
+    return row
 
 
 def _setup_validation():
@@ -134,234 +136,54 @@ def _setup_validation():
     STUB.set_doc("AL Variable Library", "loai_khoa", {
         "var_name": "loai_khoa", "var_label": "Loại khóa",
         "var_type": "Select", "select_options": "Khóa đơn điểm\nKhóa đa điểm",
-        "select_option_rows": [
-            {"option_value": "Khóa đơn điểm", "sort_order": 10},
-            {"option_value": "Khóa đa điểm", "sort_order": 20},
-        ],
     })
     STUB.set_doc("AL Variable Library", "loai_ban_le", {
         "var_name": "loai_ban_le", "var_label": "Loại bản lề",
         "var_type": "Select", "select_options": "Bản lề Cối\nBản lề 3D",
     })
-    STUB.set_doc("AL Variable Library", "loai_tay_nam", {
-        "var_name": "loai_tay_nam", "var_label": "Loại tay nắm",
-        "var_type": "Select",
-        "select_options": "Tay nắm cửa đi\nTay nắm chữ D",
-    })
     STUB.set_doc("AL Variable Library", "chieu_cao", {
         "var_name": "chieu_cao", "var_label": "Chiều cao",
         "var_type": "Float", "select_options": "",
     })
-    STUB.set_doc("AL Variable Set", "VS-TEST", {
-        "set_code": "VS-TEST",
-        "items": [
-            {"variable": "loai_khoa"},
-            {"variable": "loai_ban_le"},
-            {"variable": "loai_tay_nam"},
-        ],
-    })
-    STUB.set_get_all("AL BOM", [
-        {"name": "BS-1", "bom_code": "BS-1", "bom_name": "Bộ BOM 1",
-         "default_accessory_set": "ACC-TEST", "variable_set": "VS-TEST"},
-    ])
     return STUB
 
 
 MESSAGES = []
 
 
-def _assert_throw(fn, *needles):
-    try:
-        fn()
-    except Exception as exc:
-        message = str(exc)
-        for needle in needles:
-            assert needle in message, (needle, message)
-        return message
-    raise AssertionError("phải throw nhưng không throw")
-
-
-def test_validate_thieu_mot_cot_throw_kem_dong():
-    _setup_validation()
-    doc = _SetDoc([_row(1, "tay_nam", "MZS20", "loai_khoa", "")])
-    _assert_throw(lambda: ALAccessorySet._validate_selection_columns(doc),
-                  "Dòng 1", "Lựa chọn", "cùng trống hoặc cùng điền")
-    doc2 = _SetDoc([_row(2, "tay_nam", "MZS20", "", "Khóa đơn điểm")])
-    _assert_throw(lambda: ALAccessorySet._validate_selection_columns(doc2),
-                  "Dòng 2", "Nhóm lựa chọn")
-
-
-def test_validate_bien_khong_ton_tai_hoac_khong_phai_select():
-    _setup_validation()
-    doc = _SetDoc([_row(1, "x", "MZS20", "khong_co", "A")])
-    message = _assert_throw(
-        lambda: ALAccessorySet._validate_selection_columns(doc),
-        "Dòng 1", "MZS20", "biến ở ô «Nhóm lựa chọn» không còn trong Thư "
-                           "viện biến", "mở bộ phụ kiện chọn lại biến")
-    assert "khong_co" not in message, message
-    doc2 = _SetDoc([_row(1, "x", "MZS20", "chieu_cao", "100")])
-    message2 = _assert_throw(
-        lambda: ALAccessorySet._validate_selection_columns(doc2),
-        "Dòng 1", "biến «Chiều cao» không phải kiểu Danh sách chọn")
-    assert "chieu_cao" not in message2, message2
-    # Biến tồn tại nhưng thiếu nhãn: dùng câu chung, ⛔ phơi mã biến.
-    doc3 = _SetDoc([_row(1, "x", "MZS20", "khong_nhan", "100")])
-    STUB.set_doc("AL Variable Library", "khong_nhan", {
-        "var_name": "khong_nhan", "var_label": "", "var_type": "Float",
-        "select_options": "",
-    })
-    message3 = _assert_throw(
-        lambda: ALAccessorySet._validate_selection_columns(doc3),
-        "Dòng 1", "biến ở ô «Nhóm lựa chọn» không phải kiểu Danh sách chọn")
-    assert "khong_nhan" not in message3, message3
-
-
-def test_validate_gia_tri_ngoai_danh_sach_throw():
-    _setup_validation()
-    doc = _SetDoc([_row(1, "x", "MZS20", "loai_khoa", "Khóa ba điểm")])
-    _assert_throw(
-        lambda: ALAccessorySet._validate_selection_columns(doc),
-        "Dòng 1", "Khóa ba điểm", "không nằm trong danh sách lựa chọn")
-
-
-def test_validate_hop_le_khong_throw_va_khong_canh_bao():
+def test_validate_khong_throw_khong_canh_bao_du_cau_hinh_thieu():
+    """Owner 2026-12-24: chỉ là setting list phụ kiện — lưu không kiểm gì."""
     _setup_validation()
     MESSAGES.clear()
     doc = _SetDoc([
-        _row(1, "k1", "MSC28/II", "loai_khoa", "Khóa đơn điểm"),
-        _row(2, "k2", "MSC28/I", "loai_khoa", "Khóa đa điểm"),
-        _row(3, "b1", "T-MJ06", "loai_ban_le", "Bản lề Cối"),
-        _row(4, "b2", "LHD63-R", "loai_ban_le", "Bản lề 3D"),
-        _row(5, "t1", "MZS20", "loai_tay_nam", "Tay nắm cửa đi"),
-        _row(6, "t2", "T-MLS03-L\\LCNH02", "loai_tay_nam", "Tay nắm chữ D"),
-        _row(7, "luon", "AMS26-9A"),
-    ])
-    ALAccessorySet._validate_selection_columns(doc)
-    ALAccessorySet._warn_selection_configuration(doc)
+        _row(1, "thieu_value", "MSC28/II", "loai_khoa", ""),
+        _row(2, "thieu_group", "MSC28/I", "", "Khóa đa điểm"),
+        _row(3, "bien_la", "T-MJ06", "khong_ton_tai", "A"),
+        _row(4, "bien_khong_select", "LHD63-R", "chieu_cao", "100"),
+        _row(5, "ngoai_ds", "MZS20", "loai_khoa", "Khóa ba điểm"),
+        _row(6, "trung", "AMS26-9A"),
+        _row(7, "trung", "KIL3247/T",
+             qty_formula="lookup_rule('RULE-TAT', H_mm) * bien_chua_khai"),
+    ], variable_set="")
+    ALAccessorySet.validate(doc)
     assert MESSAGES == [], MESSAGES
 
 
-def test_canh_bao_lua_chon_chua_co_dong():
+def test_validate_rong_khong_throw_khong_canh_bao():
     _setup_validation()
     MESSAGES.clear()
-    doc = _SetDoc([
-        _row(1, "b1", "T-MJ06", "loai_ban_le", "Bản lề Cối"),
-    ])
-    ALAccessorySet._warn_selection_configuration(doc)
-    assert len(MESSAGES) == 1, MESSAGES
-    args, kwargs = MESSAGES[0]
-    text = args[0]
-    assert kwargs.get("indicator") == "orange", kwargs
-    assert kwargs.get("title") == "Bộ phụ kiện — Cảnh báo lựa chọn phụ kiện", kwargs
-    assert (
-        "Biến «Loại bản lề» có lựa chọn «Bản lề 3D» nhưng bộ chưa có dòng nào "
-        "— thêm dòng cho lựa chọn này hoặc bỏ lựa chọn khỏi biến."
-    ) in text, text
+    ALAccessorySet.validate(_SetDoc([]))
+    assert MESSAGES == [], MESSAGES
 
 
-def test_canh_bao_bien_select_chua_khai_lua_chon():
-    _setup_validation()
-    STUB.set_doc("AL Variable Library", "loai_khoa", {
-        "var_name": "loai_khoa", "var_label": "Loại khóa",
-        "var_type": "Select", "select_options": "",
-    })
-    MESSAGES.clear()
-    doc = _SetDoc([_row(1, "k1", "MSC28/II", "loai_khoa", "")])
-    ALAccessorySet._warn_selection_configuration(doc)
-    assert len(MESSAGES) == 1, MESSAGES
-    text = MESSAGES[0][0][0]
-    assert (
-        "Biến «Loại khóa» chưa khai lựa chọn nào — mở Thư viện biến thêm "
-        "Lựa chọn rồi lưu lại bộ."
-    ) in text, text
-
-
-def test_canh_bao_khong_phoi_ma_bien_va_bo_bien():
-    _setup_validation()
-    STUB.set_doc("AL Variable Set", "VS-TEST", {
-        "set_code": "VS-TEST", "set_name": "Bộ biến thử",
-        "items": [{"variable": "loai_khoa"}],
-    })
-    MESSAGES.clear()
-    doc = _SetDoc([_row(1, "b1", "T-MJ06", "loai_ban_le", "Bản lề Cối")],
-                  variable_set="")
-    ALAccessorySet._warn_selection_configuration(doc)
-    text = MESSAGES[0][0][0]
-    # Lỗi: biến lựa chọn chưa có dòng? Ở đây chỉ kiểm câu cảnh báo Bộ BOM.
-    assert "loai_ban_le" not in text and "VS-TEST" not in text, text
-    assert "Bộ BOM «Bộ BOM 1»" in text and "Mở Bộ BOM «Bộ BOM 1» chọn «Bộ biến» có biến này" in text, text
-    assert "Bộ biến thử" in text, text
-
-
-def test_canh_bao_bo_va_bom_set_thieu_bo_bien_hoac_thieu_bien():
-    _setup_validation()
-    MESSAGES.clear()
-    doc = _SetDoc([_row(1, "k1", "MSC28/II", "loai_khoa", "Khóa đơn điểm")],
-                  variable_set="")
-    ALAccessorySet._warn_selection_configuration(doc)
-    assert len(MESSAGES) == 1, MESSAGES
-    text = MESSAGES[0][0][0]
-    assert "chưa gắn «Bộ biến»" in text, text
-    assert "Mở bộ phụ kiện chọn «Bộ biến»." in text, text
-    assert MESSAGES[0][1].get("title") == "Bộ phụ kiện — Cảnh báo lựa chọn phụ kiện", MESSAGES[0][1]
-
-    # Bộ BOM đang gắn bộ này nhưng variable_set trống / thiếu biến.
-    _setup_validation()
-    MESSAGES.clear()
-    STUB.set_get_all("AL BOM", [
-        {"name": "BS-1", "bom_code": "BS-1", "bom_name": "Bộ BOM 1",
-         "default_accessory_set": "ACC-TEST", "variable_set": ""},
-    ])
-    doc = _SetDoc([_row(1, "k1", "MSC28/II", "loai_khoa", "Khóa đơn điểm")])
-    ALAccessorySet._warn_selection_configuration(doc)
-    text = MESSAGES[0][0][0]
-    assert "Bộ BOM «Bộ BOM 1»" in text and "chưa chọn «Bộ biến»" in text, text
-    assert "Mở Bộ BOM «Bộ BOM 1» chọn «Bộ biến» có biến này." in text, text
-
-    _setup_validation()
-    MESSAGES.clear()
-    STUB.set_doc("AL Variable Set", "VS-TEST", {
-        "set_code": "VS-TEST", "set_name": "Bộ biến thử",
-        "items": [{"variable": "loai_khoa"}],
-    })
-    doc = _SetDoc([
-        _row(1, "k1", "MSC28/II", "loai_khoa", "Khóa đơn điểm"),
-        _row(2, "b1", "T-MJ06", "loai_ban_le", "Bản lề Cối"),
-        _row(3, "b2", "LHD63-R", "loai_ban_le", "Bản lề 3D"),
-    ])
-    ALAccessorySet._warn_selection_configuration(doc)
-    text = MESSAGES[0][0][0]
-    assert "thiếu biến lựa chọn" in text and "Loại bản lề" in text, text
-    assert "«Bộ biến thử»" in text and "VS-TEST" not in text, text
-    assert "Mở Bộ BOM «Bộ BOM 1» chọn «Bộ biến» có biến này" in text, text
-
-
-def test_canh_bao_slug_trung():
-    _setup_validation()
-    MESSAGES.clear()
-    doc = _SetDoc([
-        _row(1, "trung", "MSC28/II"),
-        _row(2, "trung", "MSC28/I"),
-    ])
-    ALAccessorySet._warn_selection_configuration(doc)
-    text = MESSAGES[0][0][0]
-    assert "Mã dòng «trung» bị trùng" in text, text
-    assert MESSAGES[0][1].get("indicator") == "orange", MESSAGES[0][1]
-
-
-def test_validate_goi_ca_hai_buoc_kiem_lua_chon():
-    called = []
-    doc = ALAccessorySet.__new__(ALAccessorySet)
-    object.__setattr__(doc, "_validate_item_formulas",
-                       lambda: called.append("formula"))
-    object.__setattr__(doc, "_validate_selection_columns",
-                       lambda: called.append("selection"))
-    object.__setattr__(doc, "_warn_selection_configuration",
-                       lambda: called.append("warn"))
-    object.__setattr__(doc, "_warn_lookup_rule_codes",
-                       lambda: called.append("lookup"))
-    ALAccessorySet.validate(doc)
-    assert called == ["formula", "selection", "warn", "lookup"], called
+def test_khong_con_cac_ham_kiem_tra_cu():
+    for name in (
+        "_validate_selection_columns",
+        "_warn_selection_configuration",
+        "_validate_item_formulas",
+        "_warn_lookup_rule_codes",
+    ):
+        assert not hasattr(ALAccessorySet, name), name
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -396,12 +218,15 @@ def _load_accessories(rows, inputs):
     return orch
 
 
-def _acc_row(slug, item_code, group="", value="", qty=1):
-    return {
+def _acc_row(slug, item_code, group="", value="", qty=1, is_required=None):
+    row = {
         "slug": slug, "item_code": item_code, "qty": qty,
         "qty_formula": "", "selection_group": group,
         "selection_value": value,
     }
+    if is_required is not None:
+        row["is_required"] = is_required
+    return row
 
 
 def test_engine_loc_khop_va_ghi_trace_dong_bi_bo():
@@ -429,8 +254,10 @@ def test_engine_loc_khop_va_ghi_trace_dong_bi_bo():
 def test_engine_thieu_lua_chon_chan_tinh_va_khong_append():
     rows = [
         _acc_row("luon", "AMS26-9A"),
-        _acc_row("khoa_don", "MSC28/II", "loai_khoa", "Khóa đơn điểm"),
-        _acc_row("khoa_da", "MSC28/I", "loai_khoa", "Khóa đa điểm"),
+        _acc_row("khoa_don", "MSC28/II", "loai_khoa", "Khóa đơn điểm",
+                 is_required=1),
+        _acc_row("khoa_da", "MSC28/I", "loai_khoa", "Khóa đa điểm",
+                 is_required=0),
     ]
     orch = _load_accessories(rows, {})
     slugs = [item["slug"] for item in orch.bom_items]
@@ -444,9 +271,12 @@ def test_engine_thieu_lua_chon_chan_tinh_va_khong_append():
 
 def test_engine_gop_nhieu_nhom_thieu_thanh_mot_cau():
     rows = [
-        _acc_row("khoa_don", "MSC28/II", "loai_khoa", "Khóa đơn điểm"),
-        _acc_row("ban_le_coi", "T-MJ06", "loai_ban_le", "Bản lề Cối"),
-        _acc_row("tay_nam", "MZS20", "loai_tay_nam", "Tay nắm cửa đi"),
+        _acc_row("khoa_don", "MSC28/II", "loai_khoa", "Khóa đơn điểm",
+                 is_required=1),
+        _acc_row("ban_le_coi", "T-MJ06", "loai_ban_le", "Bản lề Cối",
+                 is_required=1),
+        _acc_row("tay_nam", "MZS20", "loai_tay_nam", "Tay nắm cửa đi",
+                 is_required=1),
     ]
     orch = _load_accessories(rows, {})
     assert orch.bom_items == []
@@ -457,13 +287,51 @@ def test_engine_gop_nhieu_nhom_thieu_thanh_mot_cau():
         "Bộ phụ kiện «Bộ PK thử» cần chọn «Loại khóa», «Loại bản lề» (và "
         "«Loại tay nắm») ở mục «Tham số phụ kiện» trước khi tính giá."), message
     orch2 = _load_accessories([
-        _acc_row("khoa_don", "MSC28/II", "loai_khoa", "Khóa đơn điểm"),
-        _acc_row("ban_le_coi", "T-MJ06", "loai_ban_le", "Bản lề Cối"),
+        _acc_row("khoa_don", "MSC28/II", "loai_khoa", "Khóa đơn điểm",
+                 is_required=1),
+        _acc_row("ban_le_coi", "T-MJ06", "loai_ban_le", "Bản lề Cối",
+                 is_required=1),
     ], {})
     message2 = orch2.bom_engine_errors["phu_kien_thieu_lua_chon:ACC-SEL"]
     assert message2 == (
         "Bộ phụ kiện «Bộ PK thử» cần chọn «Loại khóa» (và «Loại bản lề») ở "
         "mục «Tham số phụ kiện» trước khi tính giá."), message2
+
+
+def test_engine_nhom_tuy_chon_de_trong_khong_loi_chi_tinh_dong_co_dinh():
+    """Nhóm không có dòng is_required=1 (kể cả thiếu field ⇒ 0) để trống ⇒
+    không lỗi, chỉ bỏ dòng của nhóm, vẫn tính dòng cố định + nhóm đã chọn."""
+    rows = [
+        _acc_row("luon", "AMS26-9A"),
+        # Nhóm tuỳ chọn: một dòng khai is_required=0, một dòng thiếu field.
+        _acc_row("tay_chu_d", r"T-MLS03-L\LCNH02", "loai_tay_nam",
+                 "Tay nắm chữ D", is_required=0),
+        _acc_row("tay_cua_di", "MZS20", "loai_tay_nam", "Tay nắm cửa đi"),
+        # Nhóm bắt buộc khác đã chọn ⇒ vẫn lấy.
+        _acc_row("khoa_don", "MSC28/II", "loai_khoa", "Khóa đơn điểm",
+                 is_required=0),
+    ]
+    orch = _load_accessories(rows, {"loai_khoa": "Khóa đơn điểm"})
+    slugs = [item["slug"] for item in orch.bom_items]
+    assert slugs == ["luon", "khoa_don"], slugs
+    assert orch.bom_engine_errors == {}, orch.bom_engine_errors
+    trace = " | ".join(getattr(orch, "accessory_selection_trace", []))
+    assert "tay_chu_d" in trace and "tay_cua_di" in trace, trace
+    assert "không bắt buộc" in trace, trace
+
+
+def test_engine_nhom_tuy_chon_chon_gia_tri_chi_lay_dong_khop():
+    rows = [
+        _acc_row("luon", "AMS26-9A"),
+        _acc_row("tay_chu_d", r"T-MLS03-L\LCNH02", "loai_tay_nam",
+                 "Tay nắm chữ D", is_required=0),
+        _acc_row("tay_cua_di", "MZS20", "loai_tay_nam", "Tay nắm cửa đi",
+                 is_required=0),
+    ]
+    orch = _load_accessories(rows, {"loai_tay_nam": "Tay nắm cửa đi"})
+    slugs = [item["slug"] for item in orch.bom_items]
+    assert slugs == ["luon", "tay_cua_di"], slugs
+    assert orch.bom_engine_errors == {}, orch.bom_engine_errors
 
 
 def test_engine_bien_khong_ton_tai_bao_theo_dong_hang():
@@ -687,6 +555,7 @@ def test_patch_tao_du_lieu_draho_va_idempotent():
     assert acc["variable_set"] == "VS-CDMQ"
     assert len(acc["items"]) == 14
     assert acc["items"][0]["selection_group"] == "loai_khoa"
+    assert acc["items"][0]["is_required"] == 0
     assert store["AL BOM"]["BOM-CDMQ-2C"]["default_accessory_set"] == (
         "ACC-CDMQ-2C-DRAHO")
 
@@ -759,6 +628,7 @@ def test_seed_tao_bien_select_va_bo_draho():
 
     acc = store["AL Accessory Set"]["ACC-CDMQ-2C-DRAHO"]
     assert len(acc["items"]) == 14, len(acc["items"])
+    assert all(item.get("is_required") == 0 for item in acc["items"])
     assert store["AL BOM"]["BOM-CDMQ-2C"]["default_accessory_set"] == (
         "ACC-CDMQ-2C-DRAHO")
     prices = {rec["item_code"]: rec["price_list_rate"]

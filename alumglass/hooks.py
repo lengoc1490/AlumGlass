@@ -58,7 +58,8 @@ app_include_js = [
     # rỗng — bump để trình duyệt nạp asset mới.
     # v1.0.4 (2026-12-15d): hiện câu lỗi máy chủ (ưu tiên quyền) + không cache
     # biến Select chưa khai lựa chọn.
-    "/assets/alumglass/js/al_accessory_item.js?v=1.0.4",
+    # v1.0.5 (2026-12-24): chọn được «Lựa chọn» ngay trên lưới dòng con.
+    "/assets/alumglass/js/al_accessory_item.js?v=1.0.5",
     # 2026-11-27 (Owner): ô giá trị trong bảng con `AL Variable Set Item` phải
     # hiện ĐÚNG KIỂU của biến (Select / Link / Float / Int / Data) — cùng lý do
     # trên (doctype con không tự eval JS). Tệp chỉ đổi kiểu ô trên bản meta

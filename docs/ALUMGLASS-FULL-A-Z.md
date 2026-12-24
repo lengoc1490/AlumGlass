@@ -334,7 +334,7 @@ Quyền: `_require_quotation_item_permission` (:79) là cổng duy nhất của 
 | AL BOM | doc | Định nghĩa BOM, version hiện hành | validate, create_bom_version, get_bom_structure | Engine B0/B2, API |
 | AL BOM (+ Item) | doc + child | Bộ dòng BOM chuẩn | validate, clone, cross-row checks | B2/B3, dialog |
 | AL BOM Version (+ Change Log) | doc + child | Snapshot bất biến | before_insert, validate, on_update, snapshot | B0/B2/B6, submit |
-| AL Accessory Set (+ Item) | doc + child | Bộ phụ kiện | validate, `_cross_row_fields` | B2, adapter |
+| AL Accessory Set (+ Item) | doc + child | Bộ phụ kiện (chỉ lưu cấu hình, `validate` rỗng) | không kiểm tra khi lưu | B2, adapter |
 | AL Cost Template (+ Item) | doc + child | Dòng công thức giá | validate, preview | B6, JS |
 | AL Cost Bucket | doc | Bucket chi phí | validate source_config | B5, adapter |
 | AL Design Revision | doc | Yêu cầu sửa thiết kế | on_update | Workflow khai nhưng **chưa cài** (`hooks.py:191`) |
@@ -382,8 +382,9 @@ Quyền: `_require_quotation_item_permission` (:79) là cổng duy nhất của 
 
 ### 5.6 Bất thường cấu trúc
 
-- **43/68 controller rỗng** (`pass`): phần lớn DocType danh mục/bảng con — bình thường; nhưng
-  `AL Accessory Item` rỗng trong khi `AL Bom Item` cùng vai trò có validate.
+- **43/68 controller rỗng** (`pass`): phần lớn DocType danh mục/bảng con — bình thường;
+  `AL Accessory Set`/`AL Accessory Item` là danh sách cấu hình phụ kiện nên cố ý không validate
+  khi lưu (Owner 2026-12-24), khác `AL Bom Item` cùng vai trò có validate.
 - **17 DocType không có consumer ngoài form/sidebar** (danh sách đầy đủ ở mục 6.5).
 - **Trùng vai:** `AL BOM`/`AL BOM`/`AL BOM Version`; `AL Calculation Rule`/`AL Dynamic Item
   Rule`; `AL Cutting Plan Aluminum`/`Glass`; `AL Installation Progress`/`Task`; 4 nơi khai biến.
@@ -1212,14 +1213,18 @@ universe validate thì bật profile là chặn oan các công thức đang ch�
 
 ---
 
-#### AL Accessory Item — bảng con, 11 field
+#### AL Accessory Item — bảng con, 12 field
 
 **Vai trò:** Một dòng phụ kiện (tay nắm, khoá, bản lề…) trong bộ phụ kiện. Do người cấu hình
 nhập trên form `AL Accessory Set`.
 **Ai dùng:** Engine B2 — `_load_accessories()` biến mỗi dòng thành một dòng BOM giả
 (`alumglass/engine/bom_orchestrator.py:856-888`), sau đó B3/B4/B5 xử lý y như dòng vật tư thường.
-**Tổng kết:** 11 field · 8 field vào engine · 3 field chỉ hiển thị · 0 field không tham chiếu ·
+**Tổng kết:** 12 field · 8 field vào engine · 4 field chỉ hiển thị · 0 field không tham chiếu ·
 **đề xuất:** giữ nguyên.
+
+Ngoài các field tính toán, hai cột `selection_group`/`selection_value` lọc dòng theo lựa chọn người
+báo giá và cờ `is_required` («Bắt buộc», Check, mặc định 0, hiện trong lưới) đánh dấu loại phụ kiện
+bắt buộc — cả ba chỉ dùng ở cấu hình/dialog, không vào công thức của engine.
 
 | Field | Nhãn | Kiểu | Mục đích | Vào tính toán thế nào | Đánh giá |
 |---|---|---|---|---|---|

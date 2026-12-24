@@ -789,6 +789,33 @@ def _parse_json_obj(value):
     return data if isinstance(data, dict) else {}
 
 
+_LINE_EDITS_MAX_BYTES = 128 * 1024
+
+
+def _normalize_line_edits(value):
+    """Chuẩn hoá `line_edits` của dòng vật tư: dict (hoặc chuỗi JSON) → dict.
+
+    Chỉ nhận dict hợp lệ, JSON tối đa 128 KB. Rỗng/hỏng/không phải dict/quá
+    lớn ⇒ `{}` — ⛔ làm lỗi thao tác lưu báo giá.
+    """
+    if isinstance(value, str):
+        if not value.strip():
+            return {}
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            return {}
+    if not isinstance(value, dict) or not value:
+        return {}
+    try:
+        encoded = json.dumps(value, ensure_ascii=False).encode("utf-8")
+    except (TypeError, ValueError):
+        return {}
+    if len(encoded) > _LINE_EDITS_MAX_BYTES:
+        return {}
+    return value
+
+
 def _effective_customer_code(row):
     """Mã SP KH hiển thị: ưu tiên mã người dùng nhập; trống ⇒ Mã SP."""
     r = row if isinstance(row, dict) else {}
@@ -1580,13 +1607,128 @@ def _load_cost_template_snapshot_for(bom_code, version_name):
         rows = frappe.get_all(
             "AL Cost Template Item",
             filters={"parent": template, "parenttype": "AL Cost Template"},
-            fields=["line_code", "line_label", "calc_formula", "cost_bucket", "sort_order"],
+            fields=["line_code", "line_label", "unit", "calc_formula",
+                    "cost_bucket", "sort_order"],
             order_by="sort_order asc, idx asc",
             limit_page_length=300,
         )
         return rows or []
     except Exception:
         return []
+
+
+_CURRENCY_UNIT_TOKENS = frozenset({"", "vnđ", "vnd", "đ", "dong", "đồng"})
+
+
+def _normalize_cost_template_unit(raw_unit, line_label=""):
+    """Chuẩn hoá ĐVT khoản mục chi phí thành `(unit, is_currency)`.
+
+    - Có `unit` khai tường minh ⇒ giữ đúng chuỗi người dùng khai (vd `m2`,
+      `VNĐ/m2`, `kg`).
+    - `unit` trống mà nhãn khoản mục là diện tích («diện tích» / «area»,
+      không phân biệt hoa thường/dấu) ⇒ `m2`, `is_currency=0`.
+    - Còn lại để trống = tiền Việt Nam (hiển thị `VNĐ`, `is_currency=1`).
+    """
+    text = str(raw_unit or "").strip()
+    is_currency = 1 if text.casefold() in _CURRENCY_UNIT_TOKENS else 0
+    if is_currency:
+        label = unicodedata.normalize("NFD", str(line_label or ""))
+        label = "".join(ch for ch in label
+                        if unicodedata.category(ch) != "Mn").casefold()
+        label = label.replace("đ", "d")
+        if not text and ("dien tich" in label or "area" in label):
+            return "m2", 0
+        return "VNĐ", 1
+    return text, 0
+
+
+def _cost_template_unit_map(template_ref):
+    """`line_code → unit` của `AL Cost Template Item` hiện tại (cache 1 request).
+
+    Dùng để bù `unit` cho snapshot cũ thiếu khoá này. Chịu được site chưa
+    migrate field `unit` / chưa có doctype (trả `{}`). Cache key gồm tên
+    template nên ⛔ lẫn giữa các template.
+    """
+    template_ref = str(template_ref or "").strip()
+    if not template_ref:
+        return {}
+
+    def _build():
+        try:
+            rows = frappe.get_all(
+                "AL Cost Template Item",
+                filters={"parent": template_ref, "parenttype": "AL Cost Template"},
+                fields=["line_code", "unit"],
+                limit_page_length=500,
+            ) or []
+        except Exception:
+            return {}
+        out = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            code = str(row.get("line_code") or "").strip()
+            unit = str(row.get("unit") or "").strip()
+            if code and unit and code not in out:
+                out[code] = unit
+        return out
+
+    return _request_cache_get("cost_template_units", template_ref, _build)
+
+
+def _accessory_row_value(row, fieldname, default=""):
+    """Đọc 1 field từ dòng con `AL Accessory Item` (dict hoặc Document)."""
+    if row is None:
+        return default
+    value = default
+    if isinstance(row, dict):
+        value = row.get(fieldname, default)
+    else:
+        try:
+            value = row.get(fieldname, default)
+        except Exception:
+            value = getattr(row, fieldname, default)
+    return default if value is None else value
+
+
+def _resolve_accessory_set_doc(ref):
+    """Tìm `AL Accessory Set` theo tên doc, `set_code` hoặc `set_name`."""
+    ref = str(ref or "").strip()
+    if not ref:
+        return None
+    perm_error = getattr(frappe, "PermissionError", PermissionError)
+    try:
+        doc = frappe.get_doc("AL Accessory Set", ref)
+        if doc:
+            return doc
+    except perm_error:
+        raise
+    except Exception:
+        pass
+    for fieldname in ("set_code", "set_name"):
+        try:
+            rows = frappe.get_all(
+                "AL Accessory Set",
+                filters={fieldname: ref},
+                fields=["name"],
+                limit_page_length=1,
+            ) or []
+        except Exception:
+            rows = []
+        for row in rows:
+            name = (row.get("name") if isinstance(row, dict)
+                    else getattr(row, "name", None))
+            if not name:
+                continue
+            try:
+                doc = frappe.get_doc("AL Accessory Set", name)
+            except perm_error:
+                raise
+            except Exception:
+                doc = None
+            if doc:
+                return doc
+    return None
 
 
 def _bom_current_version_map(bom_names):
@@ -1698,6 +1840,7 @@ def _quotation_item_to_row(item, index, prepared_field="", version_names=None,
     """
     result = _parse_json_obj(item.get("al_bom_result"))
     vars_dict = _parse_json_obj(item.get("al_bom_vars"))
+    line_edits = _normalize_line_edits(item.get("al_line_edits"))
     raw_desc = item.get("description") or ""
     desc_text, params_text = _split_description_and_params(raw_desc)
     item_name = str(item.get("item_name") or "").strip()
@@ -1785,6 +1928,9 @@ def _quotation_item_to_row(item, index, prepared_field="", version_names=None,
         "al_bom_vars": json.dumps(vars_dict, ensure_ascii=False),
         "vars": vars_dict,
         "al_bom_result": result_json,
+        "al_line_edits": json.dumps(line_edits, ensure_ascii=False) if line_edits else "",
+        # Sửa tay dòng vật tư đã lưu — trả dict để lần tính lại sau giữ đúng.
+        "line_edits": line_edits,
         "result": result or None,
         "weight_kg": _as_number(totals.get("weight_kg")) or 0.0,
         "item_image": image,
@@ -2651,6 +2797,10 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
 
     Trả thông tin sản phẩm/BOM + dòng công thức chi phí (từ snapshot version
     hoặc AL Cost Template) để màn hình hiển thị bảng «Cấu trúc chi phí».
+    `selection_variables` bám bộ phụ kiện đang chọn (options lấy từ các dòng
+    của bộ, `required` theo `AL Accessory Item.is_required`); mỗi dòng
+    `cost_template_items` có `unit` (ĐVT đã chuẩn hoá, mặc định `VNĐ`) và
+    `unit_is_currency` (1/0).
     """
     bom_code = str(bom_code or "").strip()
     if not bom_code:
@@ -2752,7 +2902,15 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
     accessory_name = ""
     accessory_brand_value = str(accessory_brand or "").strip()
     selection_variables = []
-    acc_ref = str(accessory_set or "").strip() or str(bom.get("default_accessory_set") or "").strip()
+    explicit_acc_ref = str(accessory_set or "").strip()
+    default_acc_ref = str(
+        bom.get("default_accessory_set") or bom.get("pk_set") or ""
+    ).strip()
+    # Bộ phụ kiện đang chọn (client truyền tên/mã đều resolve được) ưu tiên
+    # hơn bộ mặc định của BOM; chỉ rơi về bộ mặc định khi client không chọn.
+    acc_doc = (_resolve_accessory_set_doc(explicit_acc_ref)
+               if explicit_acc_ref else _resolve_accessory_set_doc(default_acc_ref))
+    acc_ref = (acc_doc.get("name") if acc_doc else "") or explicit_acc_ref or default_acc_ref
     has_acc_brand = False
     try:
         _acc_meta = frappe.get_meta("AL Accessory Set")
@@ -2761,33 +2919,51 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
     except Exception:
         has_acc_brand = False
 
-    def _collect_selection_groups(acc_items):
-        groups = []
-        for acc_item in (acc_items or []):
-            group = str((acc_item.get("selection_group") if isinstance(acc_item, dict)
-                         else getattr(acc_item, "selection_group", "")) or "").strip()
-            if group and group not in groups:
-                groups.append(group)
-        return groups
+    group_order = []
+    group_info = {}
 
-    seen_groups = []
-    if acc_ref:
+    def _ingest_accessory_rows(acc_items):
+        for acc_item in (acc_items or []):
+            group = str(_accessory_row_value(
+                acc_item, "selection_group", "") or "").strip()
+            if not group:
+                continue
+            info = group_info.get(group)
+            if info is None:
+                info = {"values": [], "required": 0}
+                group_info[group] = info
+                group_order.append(group)
+            value = str(_accessory_row_value(
+                acc_item, "selection_value", "") or "").strip()
+            if value and value not in info["values"]:
+                info["values"].append(value)
+            if cint(_accessory_row_value(acc_item, "is_required", 0) or 0):
+                info["required"] = 1
+
+    use_brand_groups = False
+    if acc_doc:
         try:
-            acc = frappe.get_doc("AL Accessory Set", acc_ref)
-            accessory_code = acc.get("set_code") or acc_ref
-            accessory_name = acc.get("set_name") or ""
-            acc_brand = str(acc.get("brand") or "").strip() if has_acc_brand else ""
+            accessory_code = acc_doc.get("set_code") or acc_ref
+            accessory_name = acc_doc.get("set_name") or ""
+            acc_brand = (str(acc_doc.get("brand") or "").strip()
+                         if has_acc_brand else "")
             if acc_brand and not accessory_brand_value:
                 accessory_brand_value = acc_brand
-            # Bộ phụ kiện đang chọn khớp hãng (hoặc chưa lọc hãng) ⇒ lấy biến
-            # lựa chọn từ chính bộ đó; lệch hãng ⇒ lấy từ các bộ cùng hãng.
-            if not accessory_brand_value or not acc_brand or acc_brand == accessory_brand_value:
-                seen_groups = _collect_selection_groups(acc.get("items") or [])
+            # Chọn tường minh một bộ ⇒ biến lựa chọn bám đúng bộ đó. Dùng bộ
+            # mặc định của BOM mà lệch hãng đang lọc ⇒ lấy theo các bộ cùng hãng.
+            if (not explicit_acc_ref and accessory_brand_value and acc_brand
+                    and acc_brand != accessory_brand_value):
+                use_brand_groups = True
             else:
-                acc_ref = acc_ref  # giữ lựa chọn người dùng, chỉ đổi nguồn biến
+                _ingest_accessory_rows(acc_doc.get("items") or [])
         except Exception:
             accessory_code = acc_ref
-    if has_acc_brand and accessory_brand_value and not seen_groups:
+    else:
+        accessory_code = acc_ref
+        if accessory_brand_value:
+            use_brand_groups = True
+
+    if use_brand_groups and has_acc_brand and accessory_brand_value:
         try:
             brand_sets = frappe.get_all(
                 "AL Accessory Set",
@@ -2796,28 +2972,44 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
                 limit_page_length=200,
             ) or []
             if brand_sets:
+                item_fields = ["selection_group", "selection_value"]
+                try:
+                    if _meta_has_field("AL Accessory Item", "is_required"):
+                        item_fields.append("is_required")
+                except Exception:
+                    pass
                 acc_rows = frappe.get_all(
                     "AL Accessory Item",
                     filters={"parent": ["in", brand_sets],
                              "parenttype": "AL Accessory Set"},
-                    fields=["selection_group"],
+                    fields=item_fields,
                     limit_page_length=2000,
                 ) or []
-                seen_groups = _collect_selection_groups(acc_rows)
+                _ingest_accessory_rows(acc_rows)
         except Exception:
-            seen_groups = []
-    if seen_groups:
+            pass
+
+    if group_order:
         lib_rows = frappe.get_all(
             "AL Variable Library",
-            filters={"name": ["in", seen_groups]},
+            filters={"name": ["in", group_order]},
             fields=["name", "var_label", "var_type", "select_options", "default_value",
                     "group_label", "link_doctype", "is_system", "is_input"],
-            limit_page_length=len(seen_groups),
+            limit_page_length=len(group_order),
         ) or []
         lib_map = {r["name"]: r for r in lib_rows}
         config_links = _config_link_doctypes()
-        for group in seen_groups:
+        for group in group_order:
             lib = lib_map.get(group) or {}
+            info = group_info.get(group) or {}
+            values = info.get("values") or []
+            # Lựa chọn đi theo đúng các giá trị có trong bộ phụ kiện đang
+            # chọn (đổi bộ ⇒ đổi danh sách lựa chọn), ⛔ cứng theo thư viện.
+            select_options = ("\n".join(values) if values
+                              else (lib.get("select_options") or ""))
+            default_value = lib.get("default_value") or ""
+            if values and default_value and default_value not in values:
+                default_value = ""
             flags = variable_ui_flags(
                 group,
                 link_doctype=lib.get("link_doctype") or "",
@@ -2832,10 +3024,12 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
                 "var_name": group,
                 "var_label": lib.get("var_label") or group,
                 "var_type": lib.get("var_type") or "Select",
-                "select_options": lib.get("select_options") or "",
-                "default_value": lib.get("default_value") or "",
+                "select_options": select_options,
+                "default_value": default_value,
                 "group_label": lib.get("group_label") or _("Phụ kiện"),
-                "required": 1,
+                # Bắt buộc chỉ khi bộ phụ kiện đang chọn có ít nhất 1 dòng
+                # cùng nhóm lựa chọn được đánh dấu is_required=1.
+                "required": 1 if info.get("required") else 0,
                 **flags,
             })
     vs_code = ""
@@ -2852,6 +3046,7 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
     ct_items = []
     ct_code = ""
     ct_name = ""
+    ct_unit_ref = ""
     if version:
         _snap_raw = version.get("cost_template_snapshot")
         snap = _request_cache_get(
@@ -2862,12 +3057,15 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
         if isinstance(snap, dict):
             ct_code = snap.get("template_code") or ""
             ct_name = snap.get("template_name") or ""
+            ct_unit_ref = (str(snap.get("template_code") or "").strip()
+                           or str(bom.get("default_cost_template") or "").strip())
             snap_items = [x for x in (snap.get("items") or []) if isinstance(x, dict)]
             snap_items.sort(key=lambda x: _as_number(x.get("sort_order")) or 0)
             for item_row in snap_items:
                 ct_items.append({
                     "line_code": item_row.get("line_code") or "",
                     "line_label": item_row.get("line_label") or "",
+                    "unit": item_row.get("unit") or "",
                     "calc_formula": item_row.get("calc_formula") or "",
                     "cost_bucket": item_row.get("cost_bucket") or "",
                     "sort_order": cint(item_row.get("sort_order") or len(ct_items) + 1),
@@ -2884,6 +3082,7 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
                 lambda: frappe.get_doc("AL Cost Template", _ct_name))
             ct_code = ct.get("template_code") or ""
             ct_name = ct.get("template_name") or ""
+            ct_unit_ref = str(_ct_name or "").strip()
             buckets = _bucket_names()
             rows = sorted(
                 list(ct.get("items") or []),
@@ -2894,6 +3093,7 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
                 ct_items.append({
                     "line_code": r.get("line_code") or "",
                     "line_label": r.get("line_label") or "",
+                    "unit": r.get("unit") or "",
                     "calc_formula": r.get("calc_formula") or "",
                     "cost_bucket": bucket,
                     "cost_bucket_label": buckets.get(bucket, ""),
@@ -2937,6 +3137,25 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
             bool(item_row.get("is_final_price")), bool(item_row.get("is_pre_vat_price")),
             bucket_meta_map,
         )
+
+    # Snapshot cũ thiếu `unit` ⇒ bù từ AL Cost Template Item hiện tại theo
+    # line_code; vẫn trống thì suy theo nhãn khoản mục (dòng diện tích ⇒ m2),
+    # còn lại coi là tiền (VNĐ). Chuẩn hoá SAU khi đã có nhãn để dùng được
+    # nhãn suy từ metadata cho snapshot thiếu cả unit lẫn line_label.
+    unit_map = {}
+    if any(not str(item.get("unit") or "").strip() for item in ct_items):
+        unit_map = _cost_template_unit_map(ct_unit_ref)
+    for item_row in ct_items:
+        if not isinstance(item_row, dict):
+            continue
+        raw_unit = str(item_row.get("unit") or "").strip()
+        if not raw_unit:
+            raw_unit = str(unit_map.get(
+                str(item_row.get("line_code") or "").strip()) or "").strip()
+        unit_value, unit_is_currency = _normalize_cost_template_unit(
+            raw_unit, item_row.get("line_label") or "")
+        item_row["unit"] = unit_value
+        item_row["unit_is_currency"] = unit_is_currency
 
     return {
         "bom": bom.name,
@@ -3699,7 +3918,6 @@ def get_pricing_rows_meta(rows=None):
                 vars_obj = {}
         if not isinstance(vars_obj, dict):
             vars_obj = {}
-        vars_json = json.dumps(vars_obj, sort_keys=True, ensure_ascii=False, default=str)
         profile = str(
             spec.get("profile_system")
             or vars_obj.get(VARIABLE_KEYS.get("profile_system", ""))
@@ -3708,6 +3926,7 @@ def get_pricing_rows_meta(rows=None):
         accessory_set = str(
             spec.get("accessory_set")
             or vars_obj.get(VARIABLE_KEYS.get("accessory_set", ""))
+            or vars_obj.get("accessory_set")
             or ""
         ).strip()[:140]
         accessory_brand = str(
@@ -3715,9 +3934,19 @@ def get_pricing_rows_meta(rows=None):
             or vars_obj.get(VARIABLE_KEYS.get("accessory_brand", ""))
             or ""
         ).strip()[:140]
+        if accessory_set:
+            # Metadata biến phụ thuộc bộ phụ kiện đang chọn ⇒ đưa vào cả
+            # al_bom_vars gửi nạp metadata lẫn khoá cache để bộ A/B ⛔ dùng
+            # chung một bản meta.
+            vars_obj = dict(vars_obj)
+            acc_key = VARIABLE_KEYS.get("accessory_set") or "_accessory_set"
+            if not vars_obj.get(acc_key) and not vars_obj.get("accessory_set"):
+                vars_obj[acc_key] = accessory_set
+        vars_json = json.dumps(vars_obj, sort_keys=True, ensure_ascii=False, default=str)
 
         meta_sig = json.dumps(
-            [bom, version, vars_json, item_code, item_name], ensure_ascii=False)
+            [bom, version, vars_json, item_code, item_name, accessory_set],
+            ensure_ascii=False)
         if meta_sig in meta_errors:
             items.append({"key": key, "error": meta_errors[meta_sig]})
             continue
@@ -4776,6 +5005,10 @@ def _save_quotation_from_rows(quotation=None, customer=None, transaction_date=No
         if not al_bom:
             frappe.throw(_("Dòng {0} chưa chọn BOM. Mở «Chọn tham số & tính giá» chọn BOM rồi áp dụng lại.").format(index))
         al_bom_vars = row.get("al_bom_vars")
+        if al_bom_vars in (None, ""):
+            # Dòng tải lại từ Pricing Center có thể chỉ giữ object `vars`;
+            # ưu tiên `al_bom_vars` nhưng vẫn nhận `vars` để ⛔ mất tham số.
+            al_bom_vars = row.get("vars")
         if isinstance(al_bom_vars, (dict, list)):
             al_bom_vars = json.dumps(al_bom_vars, ensure_ascii=False)
         al_bom_vars = str(al_bom_vars or "{}")
@@ -4787,6 +5020,12 @@ def _save_quotation_from_rows(quotation=None, customer=None, transaction_date=No
             frappe.throw(_("Dòng {0}: tham số BOM bị hỏng. Mở lại «Chọn tham số & tính giá» rồi áp dụng lại.").format(index))
         if len(al_bom_vars) > 512 * 1024:
             frappe.throw(_("Dòng {0}: tham số BOM quá lớn để lưu. Rút gọn biến mở rộng rồi thử lại.").format(index))
+        # Sửa tay dòng vật tư: nhận dict hoặc chuỗi JSON (kể cả `al_line_edits`);
+        # dữ liệu hỏng/quá lớn bị bỏ an toàn, ⛔ chặn lưu báo giá.
+        if row.get("line_edits") not in (None, ""):
+            line_edits = _normalize_line_edits(row.get("line_edits"))
+        else:
+            line_edits = _normalize_line_edits(row.get("al_line_edits"))
 
         totals = _preview_totals(result)
         unit_price = _as_number(row.get("price_before_vat"))
@@ -4870,6 +5109,7 @@ def _save_quotation_from_rows(quotation=None, customer=None, transaction_date=No
             "al_bom_version": bom_version,
             "al_bom_vars": al_bom_vars,
             "al_bom_result": json.dumps(result, ensure_ascii=False),
+            "al_line_edits": json.dumps(line_edits, ensure_ascii=False),
             "al_calc_status": "Success",
             "al_calc_error": "",
             "al_gia_ban": totals["gia_ban"],

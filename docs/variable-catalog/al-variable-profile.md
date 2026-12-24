@@ -542,13 +542,12 @@ Bảng nên và không nên khai:
 con — gồm cả field engine không nạp. Chuỗi JSON hỏng cũng rơi về trường hợp này, vì bảng Cross Row
 **không có controller kiểm JSON** (khác `only_fields` của rule). Luôn khai danh sách tường minh.
 
-**Ghi chú riêng cho `AL Accessory Set` (đã vá trong bản working tree, test thuần 9/9 PASS):**
-validate của doctype này dựng superset `{slug}__{field}` từ **meta** của `AL Accessory Item`, **hợp**
-với `ENGINE_SYNTHETIC_FIELDS` (`unit_qty`, `total_qty`, `line_total`). Ba field tổng hợp không nằm
-trong meta nhưng engine B3 luôn tạo cho mọi dòng, nên trước bản vá `items.<slug>.total_qty` chạy
-đúng vẫn bị chặn oan khi Lưu. Nay superset đã gồm chúng; đối chứng âm trong test xác nhận field
-**không tồn tại** vẫn bị chặn. Lưu ý: superset chỉ nới **validate**, ⛔ không làm field lạ có giá trị
-lúc chạy — field engine không nạp vẫn ra 0.
+**Ghi chú riêng cho `AL Accessory Set`:** từ Owner 2026-12-24 doctype này **không validate** khi
+lưu (chỉ là danh sách cấu hình phụ kiện): `validate()` cố ý rỗng, không chặn, không cảnh báo kể cả
+khi `qty_formula` dùng biến lạ hoặc cấu hình lựa chọn còn thiếu. Profile `P_ACCESSORY_DEFAULT` vẫn
+dùng cho autocomplete (`items.<slug>.<field>`), nhưng không còn bước chặn lưu để đối chiếu superset
+validate. Lúc chạy, engine B3 vẫn chỉ tạo các khoá `{slug}__<field>` mà nó thật sự nạp
+(`unit_qty`, `total_qty`, `line_total`…) — field không được nạp vẫn ra 0 như trước.
 
 ### 7.4 Dạng `items[n]` chỉ để tra
 
@@ -934,7 +933,7 @@ Ghi lại để người sau không mất thời gian chẩn đoán những th�
 | 12 | `explain_variable` không nhận tham số `profile` | Không giải thích được profile chưa gán | Dùng preview cho profile chưa gán |
 | 13 | Hồ sơ `is_default` áp cho **cả bốn** doctype có field Link | Một default chuyên biệt có thể lan sang doctype khác | Để trống default, gán theo bản ghi |
 | 14 | Rule Include có `source_kind` rỗng (dữ liệu hỏng) | Không đóng góp nguồn nào vào tập adapter, và với `EXCLUDE_ALL` có thể làm kết quả rỗng | Sửa dữ liệu; UI bắt buộc chọn nguồn nên bình thường không xảy ra |
-| 15 | Superset validate **khác nhau theo doctype**: `AL Accessory Set` = field vô hướng của meta ∪ 3 field tổng hợp; `AL BOM` = `FORMULA_FIELDS` ∪ 3 field tổng hợp ∪ **tên row literal đang bật**. Đây là permissive có chủ đích | Field nằm trong superset nhưng engine không tạo `{slug}__<field>` vẫn **qua validate** rồi ra 0 lúc chạy (ví dụ `items.x.max_area_m2` trên Bom Set, `items.x.supplier_location` trên Accessory). Ngược lại, `qty_formula` là Small Text nên **không** thuộc superset ⇒ bị **chặn lưu** | Chỉ khai **đại lượng** engine thật sự nạp; đừng suy "validate qua = có giá trị", cũng đừng suy "có trong form = qua validate" |
+| 15 | Superset validate **khác nhau theo doctype**: `AL Accessory Set` **không validate** khi lưu (Owner 2026-12-24); `AL BOM` = `FORMULA_FIELDS` ∪ 3 field tổng hợp ∪ **tên row literal đang bật**. Đây là permissive có chủ đích | Field nằm trong superset nhưng engine không tạo `{slug}__<field>` vẫn **qua validate** rồi ra 0 lúc chạy (ví dụ `items.x.max_area_m2` trên Bom Set). **Không** còn bước chặn `qty_formula` trên `AL Accessory Set` | Chỉ khai **đại lượng** engine thật sự nạp; đừng suy "validate qua = có giá trị", cũng đừng suy "có trong form = qua validate" |
 
 ---
 

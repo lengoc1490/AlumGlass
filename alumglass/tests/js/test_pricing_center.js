@@ -2401,6 +2401,712 @@ test("2026-12-22: 4 dòng kính BOM-CDMQ-4C đủ kích thước ⇒ area, khôn
 	});
 });
 
+// ── Đợt 2026-12-24: phụ kiện động, sửa dòng, nhóm NVL, giải thích giá ──
+test("2026-12-24: đổi bộ phụ kiện — biến lựa chọn theo bộ mới, bỏ biến cũ/giá trị không hợp lệ", function () {
+	// Cấu hình bộ phụ kiện mới: bỏ biến cũ, thêm biến mới, một biến bắt buộc
+	// theo AL Accessory Item.is_required, một biến tuỳ chọn.
+	const metaRes = { variables: [
+		{ var_name: "W_mm", var_label: "Rộng", var_type: "Float", default_value: 1000, is_required: 1 },
+		{ var_name: "share_overlap", var_label: "Biến dùng chung", var_type: "Select",
+			select_options: "A\nB", is_required: 0 },
+	] };
+	const newConfig = { selection_variables: [
+		{ var_name: "hand_type", var_label: "Loại tay nắm", var_type: "Select",
+			zone: "accessory", group_label: "Phụ kiện",
+			select_options: "Tay ngang\nTay dọc", required: 1 },
+		{ var_name: "lock_opt", var_label: "Loại khoá", var_type: "Select",
+			zone: "accessory", group_label: "Phụ kiện",
+			select_options: "Khoá A\nKhoá B", required: 0 },
+		{ var_name: "share_overlap", var_label: "Biến dùng chung", var_type: "Select",
+			zone: "size", group_label: "Kích thước",
+			select_options: "A\nB", required: 0 },
+	] };
+	const merged = logic.merge_config_into_meta(metaRes, newConfig);
+	const byName = {};
+	(merged.variables || []).forEach((v) => { byName[v.var_name] = v; });
+	assert.strictEqual(byName.hand_type.is_required, 1, "required=1 từ bộ phụ kiện phải bắt buộc");
+	assert.strictEqual(byName.lock_opt.is_required, 0, "required=0 ⛔ chặn tính");
+	assert.strictEqual(byName.share_overlap.is_required, 0, "biến trùng ⛔ tự thành bắt buộc");
+	assert.strictEqual(byName.old_group, undefined, "biến của bộ cũ không còn trong metadata mới");
+
+	const vars = logic.vars_with_config_defaults({
+		old_group: "Lựa chọn cũ",
+		lock_opt: "Khoá B",
+		share_overlap: "A",
+		W_mm: 1200,
+	}, merged, newConfig);
+	assert.strictEqual(vars.old_group, undefined, "giá trị của biến bộ cũ phải bị bỏ");
+	assert.strictEqual(vars.lock_opt, "Khoá B", "giá trị còn hợp lệ được giữ");
+	assert.strictEqual(vars.hand_type, "Tay ngang", "biến mới nhận mặc định");
+	assert.strictEqual(vars.W_mm, 1200, "biến BOM giữ giá trị người dùng");
+
+	// Phụ kiện không bắt buộc: giá trị cũ không còn hợp lệ bị bỏ và ⛔ tự điền
+	// lại option đầu tiên; giá trị cũ còn hợp lệ vẫn giữ.
+	const staleSelect = logic.vars_with_config_defaults(
+		{ lock_opt: "Loại cũ không còn" }, merged, newConfig
+	);
+	assert.strictEqual(staleSelect.lock_opt, undefined,
+		"phụ kiện tuỳ chọn: giá trị cũ không hợp lệ phải bỏ, ⛔ tự điền mặc định");
+	const keepSelect = logic.vars_with_config_defaults(
+		{ lock_opt: "Khoá B" }, merged, newConfig
+	);
+	assert.strictEqual(keepSelect.lock_opt, "Khoá B");
+
+	// is_required=0 không được chặn tính; is_required=1 còn trống mới chặn.
+	assert.strictEqual(logic.vars_ready([
+		{ var_name: "acc_note", var_type: "Data", is_required: 0 },
+		{ var_name: "hand_type", var_type: "Select", is_required: 0 },
+	], {}), true, "field tuỳ chọn (is_required=0) ⛔ chặn tính");
+	assert.strictEqual(logic.vars_ready([
+		{ var_name: "hand_type", var_type: "Select", is_required: 1 },
+	], {}), false, "field bắt buộc còn trống phải chờ");
+	assert.strictEqual(logic.vars_ready([
+		{ var_name: "hand_type", var_type: "Select", is_required: 1 },
+	], { hand_type: "Tay dọc" }), true);
+
+	// Nguồn: mọi đường nạp meta gửi accessory_set theo bộ đang chọn (kể cả
+	// khi `state.meta` đang rỗng lúc nạp lại).
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const helperStart = src.indexOf("function accessory_set_arg(");
+	assert(helperStart !== -1, "thiếu helper accessory_set_arg");
+	const helperBody = src.slice(helperStart, src.indexOf("function sync_tile_input(", helperStart));
+	assert(helperBody.indexOf("row.accessory_set") !== -1, "helper phải đọc bộ phụ kiện lưu trên dòng");
+	assert(helperBody.indexOf("vv[key]") !== -1, "helper phải ưu tiên biến override vừa chọn");
+	const accCalls = src.split("accessory_set: accessory_set_arg(state, row)").length - 1;
+	assert(accCalls >= 3, "ensure_row_meta/fetch_row_meta/row_meta_request_spec đều phải gửi đúng bộ (" + accCalls + ")");
+	assert(src.indexOf("(accSetKey && rowVarsNow[accSetKey])") === -1,
+		"còn lấy accessory_set cũ làm mất lựa chọn vừa đổi");
+	assert(src.indexOf('row.accessory_set = val || meta.accessory_set_name || accBase') === -1);
+});
+
+test("2026-12-24: đổi bộ phụ kiện — biến đã có trong meta bị ghi đè options/is_required", function () {
+	// Biến Loại khoá đã có sẵn trong Bộ biến BOM (options tĩnh cũ, is_required cũ 1,
+	// default cũ). Bộ phụ kiện mới khai options khác + required 0 ⇒ phải theo bộ mới.
+	const metaRes = { variables: [
+		{ var_name: "W_mm", var_label: "Rộng", var_type: "Float", default_value: 1000, is_required: 1 },
+		{ var_name: "Loai_khoa", var_label: "Loại khoá", var_type: "Select",
+			select_options: "Khóa A\nKhóa B", default_value: "Khóa A", is_required: 1 },
+		{ var_name: "hand_type", var_label: "Loại tay nắm", var_type: "Select",
+			select_options: "Tay cũ", default_value: "Tay cũ", is_required: 0 },
+	] };
+	const newConfig = { selection_variables: [
+		{ var_name: "Loai_khoa", var_label: "Loại khoá", var_type: "Select",
+			select_options: "Khóa C\nKhóa D", required: 0 },
+		// Bộ mới không khai select_options ⇒ giữ options cũ, nhưng is_required vẫn theo bộ.
+		{ var_name: "hand_type", var_label: "Loại tay nắm", var_type: "Select", required: 1 },
+	] };
+	const merged = logic.merge_config_into_meta(metaRes, newConfig);
+	const byName = {};
+	(merged.variables || []).forEach((v) => { byName[v.var_name] = v; });
+	assert.strictEqual(byName.Loai_khoa.select_options, "Khóa C\nKhóa D",
+		"options phải đổi theo bộ phụ kiện mới, ⛔ giữ danh sách cũ");
+	assert.strictEqual(byName.Loai_khoa.is_required, 0,
+		"is_required=0 của bộ phụ kiện phải ghi đè cờ cũ 1");
+	assert.strictEqual(byName.Loai_khoa.default_value, "",
+		"default không còn trong options mới thì để rỗng");
+	assert.strictEqual(byName.hand_type.select_options, "Tay cũ", "không khai options thì giữ cũ");
+	assert.strictEqual(byName.hand_type.default_value, "Tay cũ", "default còn hợp lệ thì giữ");
+	assert.strictEqual(byName.hand_type.is_required, 1, "required=1 ghi đè cờ cũ 0");
+	assert.strictEqual(byName.W_mm.is_required, 1, "biến BOM không thuộc bộ phụ kiện giữ nguyên");
+
+	// Bộ mới khai select_options rỗng ⇒ bỏ hẳn danh sách cũ.
+	const cleared = logic.merge_config_into_meta(metaRes, { selection_variables: [
+		{ var_name: "Loai_khoa", select_options: "", required: 0 },
+	] });
+	const clearedKhoa = (cleared.variables || []).filter((v) => v.var_name === "Loai_khoa")[0];
+	assert.strictEqual(clearedKhoa.select_options, "", "chuỗi rỗng phải ghi đè danh sách cũ");
+	assert.strictEqual(clearedKhoa.default_value, "", "bỏ danh sách thì default cũ cũng rỗng");
+});
+
+test("2026-12-24: bỏ khối diễn giải cfg_info ở tab Chọn BOM & cấu hình", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	assert(src.indexOf('data-role="cfg_info"') === -1, "còn markup cfg_info");
+	assert(src.indexOf("const infoRows = [") === -1, "còn đoạn render diễn giải cfg_info");
+	assert(src.indexOf('data-role="cfg_fields"') !== -1, "vẫn giữ các trường cấu hình");
+});
+
+test("2026-12-24: sửa dòng — chỉ SL mới tính lại; màu và 4 trường thông tin chỉ cập nhật dữ liệu", function () {
+	assert.strictEqual(logic.line_edit_needs_recalc("qty"), true);
+	// Màu sửa tay trên dòng chỉ cập nhật dữ liệu (vẫn ghi line_edits cho lần
+	// tính lại sau), không tự kích hoạt tính lại riêng.
+	assert.strictEqual(logic.line_edit_needs_recalc("color"), false);
+	["supplier_location", "install_position", "cut_angle", "note"].forEach(function (f) {
+		assert.strictEqual(logic.line_edit_needs_recalc(f), false, f + " ⛔ được kích hoạt tính lại");
+	});
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const start = src.indexOf("function on_line_edit(");
+	const body = src.slice(start, src.indexOf("function delete_row(", start));
+	const branch = body.indexOf("if (logic.line_edit_needs_recalc(field))");
+	const stale = body.indexOf("mark_row_stale(state, updated)");
+	assert(branch !== -1 && stale > branch, "chỉ nhánh cần tính lại mới đánh dấu stale/tính lại");
+	assert(body.indexOf("recalc_row(") === -1, "sửa dòng không gọi tính lại trực tiếp");
+	// Nhánh 4 trường thông tin vẫn vẽ lại mọi nơi hiển thị kết quả.
+	const tail = body.slice(body.indexOf("render_detail_tabs(state)", branch + 1));
+	["render_detail_tabs(state)", "render_detail_header(state)", "render_tiles(state)",
+		"render_summary(state)", "render_totals_bar(state)", "render_header(state)"].forEach(function (tok) {
+		assert(tail.indexOf(tok) !== -1, "thiếu cập nhật đồng bộ: " + tok);
+	});
+	// Không còn đường auto recalc nào khác gắn với 4 trường trên.
+	assert(src.indexOf('data-line-edit="supplier_location"') !== -1);
+	assert(src.indexOf('data-line-edit="install_position"') !== -1);
+	assert(src.indexOf('data-line-edit="cut_angle"') !== -1);
+	assert(src.indexOf('data-line-edit="note"') !== -1);
+});
+
+test("2026-12-24: sửa tay dòng vật tư được giữ khi tính lại; ⛔ cộng lại buckets ở client", function () {
+	const lines = [
+		{ slug: "khung", cost_bucket: "VL_NHOM", qty: 2, unit_qty: 2, total_qty: 4, unit_price: 10, line_total: 40 },
+		{ slug: "kinh", cost_bucket: "VL_KINH", qty: 1, unit_qty: 1, total_qty: 1, unit_price: 100, line_total: 100 },
+	];
+	let edits = {};
+	edits = logic.record_line_edit(edits, lines[0], 0, "supplier_location", "NM");
+	edits = logic.record_line_edit(edits, lines[0], 0, "install_position", " Tầng 2 ");
+	edits = logic.record_line_edit(edits, lines[1], 1, "note", "Ghi chú");
+	edits = logic.record_line_edit(edits, lines[0], 0, "qty", 3);
+	const fresh = {
+		lines: lines.map(function (ln) { return Object.assign({}, ln); }),
+		buckets: { VL_NHOM: 40, VL_KINH: 100 },
+		cost_template: { TONG_VL: 140 },
+	};
+	const merged = logic.apply_line_overrides(fresh, edits);
+	assert.strictEqual(merged.lines[0].supplier_location, "NM");
+	assert.strictEqual(merged.lines[0].install_position, "Tầng 2");
+	assert.strictEqual(merged.lines[1].note, "Ghi chú");
+	assert.strictEqual(merged.lines[0].qty, 3, "giữ SL người dùng sửa");
+	assert.strictEqual(merged.lines[0].total_qty, 6);
+	assert.strictEqual(merged.lines[0].line_total, 60);
+	// Sửa tay chỉ để hiển thị tạm; buckets/cost_template do máy chủ tính lại
+	// theo line_edits — ⛔ tự cộng lại buckets ở client.
+	assert.strictEqual(merged.buckets.VL_NHOM, 40, "⛔ ghi đè buckets bằng tổng tự cộng ở client");
+	assert.strictEqual(merged.buckets.VL_KINH, 100);
+	// ⛔ đổi dữ liệu gốc.
+	assert.strictEqual(lines[0].supplier_location, undefined);
+	// Chữ ký tính giá đổi theo sửa tay để không bỏ qua lần tính lại sau.
+	const base = { al_bom: "BOM-1", al_bom_version: "V1", al_bom_vars: "{}", qty: 1, item_code: "SP" };
+	assert.notStrictEqual(
+		logic.calc_signature(Object.assign({}, base, { line_edits: edits })),
+		logic.calc_signature(base)
+	);
+	// Nguồn: kết quả máy chủ tính lại là nguồn cuối (đã áp line_edits trước khi
+	// cộng buckets) — ⛔ áp lại sửa tay/qty lần nữa; hộp thoại vẫn giữ sửa tay
+	// tạm thời tới khi tính lại nền lấy kết quả máy chủ.
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const previewStart = src.indexOf("function row_with_preview_result(");
+	const previewEnd = src.indexOf("function recalc_row(", previewStart);
+	const previewBody = src.slice(previewStart, previewEnd);
+	assert(previewBody.indexOf("apply_line_overrides") === -1,
+		"kết quả máy chủ phải là nguồn cuối, ⛔ áp qty 2 lần");
+	assert(previewBody.indexOf("logic.row_with_result(current, result") !== -1,
+		"phải dùng đúng result máy chủ trả");
+	// Áp dụng hộp thoại: giữ sửa tay nhưng ⛔ ghi kết quả đã áp override của
+	// client thành kết quả cuối — đánh dấu cần tính lại và để máy chủ tính lại.
+	const applyStart = src.indexOf("function apply_dialog_payload(");
+	const applyBody = src.slice(applyStart, src.indexOf("function select_row(", applyStart));
+	assert(applyBody.indexOf("apply_line_overrides") === -1,
+		"⛔ áp sửa tay lên kết quả hộp thoại thành kết quả cuối");
+	assert(applyBody.indexOf("next.stale = true") !== -1,
+		"còn sửa tay phải đánh dấu cần tính lại để chặn lưu kết quả lệch");
+	assert(applyBody.indexOf("Đang tính lại theo số lượng đã sửa…") !== -1,
+		"phải báo rõ đang tính lại theo số lượng đã sửa");
+	// Params gửi preview mang line_edits; báo giá gửi result/line_edits mới nhất.
+	const ppStart = src.indexOf("function preview_params_for(");
+	const ppBody = src.slice(ppStart, src.indexOf("function row_with_preview_result(", ppStart));
+	assert(ppBody.indexOf("line_edits: JSON.stringify(line_edits)") !== -1,
+		"preview_params_for phải gửi line_edits");
+	assert(ppBody.indexOf("line_edits: JSON.stringify(line_edits),") !== -1,
+		"params preview phải mang line_edits");
+	const payload = logic.build_create_payload({ rows: [{
+		item_code: "SP-1", qty: 1, line_edits: edits,
+		result: { lines: lines, buckets: { VL_NHOM: 60 }, cost_template: { GIA_BAN: 10 } },
+		al_bom_result: JSON.stringify({ cost_template: { GIA_BAN: 10 } }),
+	}] });
+	assert.deepStrictEqual(payload.rows[0].line_edits, edits, "payload báo giá phải gửi line_edits mới nhất");
+	assert(payload.rows[0].al_bom_result.indexOf("GIA_BAN") !== -1, "payload báo giá gửi result mới nhất");
+});
+
+test("2026-12-24: nhóm vật tư động theo cost_bucket + tổng tiền nhóm", function () {
+	const lines = [
+		{ slug: "a", cost_bucket: "VL_NHOM", qty: 2, unit_qty: 2, total_qty: 4, unit_price: 10, line_total: 40 },
+		{ slug: "b", cost_bucket: "VL_NHOM", qty: 1, unit_qty: 1, total_qty: 1, unit_price: 30, line_total: 30 },
+		{ slug: "c", cost_bucket: "VL_THEP", qty: 1, unit_qty: 1, total_qty: 1, unit_price: 5, line_total: 5 },
+		{ slug: "d", cost_bucket: "", qty: 1, unit_qty: 1, total_qty: 1, unit_price: 7, line_total: 7 },
+	];
+	const groups = logic.detail_line_groups(lines, 1, { line_opts: function () { return {}; } });
+	assert.deepStrictEqual(groups.map(function (g) { return g.code; }), ["VL_NHOM", "VL_THEP", ""]);
+	assert.strictEqual(groups[0].total, 70, "tổng nhóm = cộng Thành tiền các dòng");
+	assert.strictEqual(groups[1].total, 5, "nhóm mới theo BOM tự hiện, ⛔ danh sách cứng");
+	assert.strictEqual(groups[1].label, "VL_THEP");
+	assert.strictEqual(groups[2].label, "Chưa phân nhóm", "thiếu mã dùng nhãn trung tính");
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const start = src.indexOf("function detail_lines_panel(");
+	const body = src.slice(start, src.indexOf("function mount_line_color_controls(", start));
+	assert(body.indexOf("logic.detail_line_groups(lines, rowQty") !== -1);
+	assert(body.indexOf("const groupText = grp.code || __(\"Chưa phân nhóm\")") !== -1,
+		"cột Nhóm + tiêu đề nhóm dùng mã cost_bucket");
+	assert(body.indexOf('class="num al-pc-lines-group-total"') !== -1,
+		"tổng nhóm phải nằm dưới cột Thành tiền");
+	assert(body.indexOf("${collapse_button_html(\"data-lines-group-toggle\", grp.key, isCollapsed, \"al-pc-lines-group-toggle\")}") <
+		body.indexOf("al-pc-lines-group-title"), "nút thu gọn chuyển sang trái tiêu đề");
+});
+
+test("2026-12-24: bấm Mã vật tư mở dialog giải thích quy luật, ⛔ nút «?»", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const start = src.indexOf("function detail_lines_panel(");
+	const body = src.slice(start, src.indexOf("function mount_line_color_controls(", start));
+	assert(body.indexOf('data-line-explain="${idx}"') !== -1, "Mã vật tư phải bấm được");
+	assert(body.indexOf("al-pc-line-code-link") !== -1, "cột Mã vật tư phải có kiểu link/click");
+	assert(body.indexOf("al-bom-explain-btn") === -1 && body.indexOf(">?</") === -1,
+		"⛔ thêm nút «?» riêng trong bảng");
+	const expStart = src.indexOf("function line_explain_request(");
+	const expEnd = src.indexOf("function open_bom_detail(", expStart);
+	const expBody = src.slice(expStart, expEnd);
+	assert(expBody.indexOf("JSON.stringify(result)") !== -1, "gửi đúng kết quả dòng đang thấy");
+	assert(expBody.indexOf("explain_bom_line_dialog") !== -1);
+	assert(expBody.indexOf("slug: req.slug") !== -1);
+	assert(expBody.indexOf("result_json: req.result_json") !== -1);
+	assert(expBody.indexOf("state.loaded_quotation") !== -1 && expBody.indexOf('"new-pricing-center"') !== -1,
+		"parent phải là báo giá đã lưu hoặc new-pricing-center");
+	assert(expBody.indexOf("alumglass.api.explain_bom_line") !== -1, "phải có đường lùi gọi API giải thích");
+	assert(expBody.indexOf("recalc_row") === -1 && expBody.indexOf("preview_bom_pricing") === -1,
+		"dialog giải thích ⛔ tự tính lại");
+	assert(src.indexOf('$main.on("click.alpc", "[data-line-explain]"') !== -1);
+});
+
+test("2026-12-24: Cấu trúc chi phí tách cột ĐVT; TONG_M2 hiện số + m2, ⛔ VND trong ô", function () {
+	assert.strictEqual(logic.cost_item_unit({ unit: "m2", line_code: "X" }, "X"), "m2");
+	assert.strictEqual(logic.cost_item_unit({ unit: "VNĐ", line_code: "Y" }, "Y"), "VNĐ");
+	assert.strictEqual(logic.cost_item_unit({ unit: "", line_label: "Tổng diện tích" }, "AREA_LINE"), "m2");
+	assert.strictEqual(logic.cost_item_unit({ unit: "" }, "MONEY_LINE"), "VNĐ", "thiếu unit ⇒ VNĐ");
+	assert.strictEqual(logic.format_cost_value(14.72, "m2"), "14,72");
+	const moneyText = logic.format_cost_value(1250000, "VNĐ");
+	assert(moneyText.indexOf("VND") === -1 && moneyText.indexOf("đ") === -1, moneyText);
+	assert.strictEqual(logic.format_cost_value(null, "VNĐ"), "—");
+	const rows = logic.cost_structure_rows(
+		{ cost_template: { AREA_LINE: 14.72, MONEY_LINE: 1250000 } },
+		{ cost_template_items: [
+			{ line_code: "AREA_LINE", line_label: "Tổng diện tích", unit: "m2", calc_formula: "W*H" },
+			{ line_code: "MONEY_LINE", line_label: "Tổng vật liệu", unit: "", calc_formula: "A+B" },
+		] },
+		{ cost_labels: { AREA_LINE: "Tổng diện tích", MONEY_LINE: "Tổng vật liệu" } }
+	);
+	assert.strictEqual(rows[0].unit, "m2");
+	assert.strictEqual(rows[0].label, "Tổng diện tích");
+	assert.strictEqual(rows[1].unit, "VNĐ");
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const panel = src.slice(src.indexOf("function detail_cost_panel("), src.indexOf("function detail_analysis_panel("));
+	assert(panel.indexOf('${esc(__("ĐVT"))}') !== -1, "bảng Cấu trúc chi phí thiếu cột ĐVT");
+	assert(panel.indexOf("logic.format_cost_value(item.value, item.unit)") !== -1,
+		"giá trị phải hiện số, ĐVT ở cột riêng");
+});
+
+test("2026-12-24: Phân tích chi phí — 3 khối, nhóm NVL động, bỏ diện tích khỏi %, ⛔ cộng trùng", function () {
+	const meta = {
+		bucket_meta: [
+			{ code: "VL_NHOM", label: "Vật liệu nhôm", summary_role: "material", sort_order: 1, role: "LEAF" },
+			{ code: "VL_KINH", label: "Vật liệu kính", summary_role: "material", sort_order: 2, role: "LEAF" },
+			{ code: "VL_THEP", label: "Vật liệu thép", summary_role: "material", sort_order: 3, role: "LEAF" },
+			{ code: "NC_SX", label: "Nhân công SX", summary_role: "labor", role: "LEAF" },
+			{ code: "OH_VC", label: "Overhead VC", summary_role: "overhead", role: "LEAF" },
+			{ code: "MAY_CAT", label: "Máy cắt", summary_role: "machine", role: "LEAF" },
+			{ code: "TONG_NC", label: "Tổng nhân công", summary_role: "labor", role: "AGGREGATE" },
+			{ code: "TONG_VL", label: "Tổng vật liệu", summary_role: "material", role: "AGGREGATE" },
+		],
+		bucket_labels: {},
+		cost_labels: {},
+		cost_template_items: [
+			{ line_code: "TONG_VL", line_label: "Tổng vật liệu", cost_bucket: "TONG_VL", summary_role: "material", is_subtotal: 1 },
+			{ line_code: "NC_SX", line_label: "Nhân công sản xuất", cost_bucket: "NC_SX", summary_role: "labor" },
+			{ line_code: "OH_VC", line_label: "Overhead vận chuyển", cost_bucket: "OH_VC", summary_role: "overhead" },
+			{ line_code: "TONG_NC", line_label: "Tổng nhân công", cost_bucket: "TONG_NC", summary_role: "labor", is_subtotal: 1 },
+			{ line_code: "AREA_LINE", line_label: "Tổng diện tích", unit: "m2" },
+			{ line_code: "UNIT_PRICE_M2", line_label: "Đơn giá m2", unit: "VNĐ" },
+			{ line_code: "SELL_LINE", line_label: "Giá bán chưa VAT", unit: "VNĐ", is_pre_vat_price: 1 },
+		],
+	};
+	const result = {
+		buckets: {
+			VL_NHOM: 100, VL_KINH: 50, VL_THEP: 25,
+			NC_SX: 40, OH_VC: 10, MAY_CAT: 30, TONG_VL: 175,
+		},
+		lines: [
+			{ cost_bucket: "VL_NHOM" }, { cost_bucket: "VL_KINH" }, { cost_bucket: "VL_THEP" },
+		],
+		cost_template: { NC_SX: 40, OH_VC: 10, AREA_LINE: 14.72, TONG_NC: 40, TONG_VL: 175 },
+	};
+	const groups = logic.analysis_cost_groups(result, meta);
+	assert.deepStrictEqual(groups.material_rows.map(function (r) { return r.code; }),
+		["VL_NHOM", "VL_KINH", "VL_THEP"], "nhóm NVL động theo BOM (có nhóm mới)");
+	assert.strictEqual(groups.material_rows[0].label, "Vật liệu nhôm");
+	assert.strictEqual(groups.material_total, 175);
+	assert(Math.abs(groups.material_rows[0].share - 100 / 175 * 100) < 0.01);
+	assert.strictEqual(groups.material_rows[0].unit, "VNĐ");
+	assert.deepStrictEqual(groups.other_rows.map(function (r) { return r.code; }),
+		["NC_SX", "OH_VC", "AREA_LINE", "MAY_CAT"],
+		"bỏ dòng tổng hợp/giá bán/đơn giá; giữ dòng diện tích; hợp bucket chi phí mới mẫu chưa khai (⛔ cộng trùng)");
+	const nc = groups.other_rows.find(function (r) { return r.code === "NC_SX"; });
+	const oh = groups.other_rows.find(function (r) { return r.code === "OH_VC"; });
+	const area = groups.other_rows.find(function (r) { return r.code === "AREA_LINE"; });
+	const may = groups.other_rows.find(function (r) { return r.code === "MAY_CAT"; });
+	assert.strictEqual(groups.other_rows.filter(function (r) { return r.code === "NC_SX"; }).length, 1,
+		"bucket đã có dòng mẫu NC_SX ⛔ thêm trùng");
+	assert.strictEqual(groups.other_rows.filter(function (r) { return r.code === "TONG_VL"; }).length, 0,
+		"bucket tổng hợp ⛔ đưa vào nhóm chi phí khác");
+	assert.strictEqual(groups.other_total, 80, "mẫu số chỉ gồm khoản cùng đơn vị tiền (gồm bucket mới)");
+	assert(Math.abs(nc.share - 50) < 0.01);
+	assert(Math.abs(oh.share - 12.5) < 0.01);
+	assert(Math.abs(may.share - 37.5) < 0.01);
+	assert.strictEqual(may.label, "Máy cắt");
+	assert.strictEqual(may.value, 30);
+	assert.strictEqual(area.share, null, "diện tích ⛔ tính %");
+	assert.strictEqual(area.unit, "m2");
+
+	const summary = logic.analysis_summary_rows(
+		{ cost_template: { AREA_LINE: 14.72 }, tong_chi_phi: 100, gia_ban: 150, loi_nhuan: 50 },
+		meta,
+		{ qty: 2, uom: "Bộ", amount: 300 },
+		10
+	);
+	const byKey = {};
+	summary.rows.forEach(function (r) { byKey[r.key] = r; });
+	assert.strictEqual(byKey.cost.value, 100);
+	assert.strictEqual(byKey.cost.unit, "VNĐ");
+	assert.strictEqual(byKey.area.value, 14.72);
+	assert.strictEqual(byKey.area.unit, "m2");
+	assert.strictEqual(byKey.qty.value, 2);
+	assert.strictEqual(byKey.qty.unit, "Bộ");
+	assert.strictEqual(byKey.total_area.value, 29.44);
+	assert.strictEqual(byKey.total_area.unit, "m2");
+	assert.strictEqual(byKey.total_amount.value, 300);
+	assert.strictEqual(byKey.total_amount.unit, "VNĐ");
+	assert.strictEqual(byKey.vat.value, 15);
+	assert.strictEqual(byKey.total_vat.value, 330);
+
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const panel = src.slice(src.indexOf("function detail_analysis_panel("), src.indexOf("function render_summary("));
+	["analysis_materials", "analysis_other", "analysis_summary"].forEach(function (key) {
+		assert(panel.indexOf('"' + key + '"') !== -1, "thiếu khối Phân tích: " + key);
+	});
+	assert(panel.indexOf("analysis_buckets") === -1 && panel.indexOf("analysis_template") === -1,
+		"còn khối Phân tích cũ");
+	assert(panel.indexOf("logic.analysis_cost_groups(result, meta)") !== -1);
+	assert(panel.indexOf("logic.analysis_summary_rows(result, meta, row, state.vat_rate)") !== -1);
+	assert(panel.indexOf("logic.format_cost_value") !== -1, "phải tách giá trị + ĐVT ở cả 3 khối");
+});
+
+test("2026-12-24 UX1-1: đổi bộ phụ kiện rỗng ⇒ bỏ biến phụ kiện cũ khỏi meta/vars; chọn lại bộ ⇒ biến trở lại đúng options/required", function () {
+	const meta = {
+		accessory_set_code: "ACC-OLD",
+		variables: [
+			{ var_name: "W_mm", var_label: "Rộng", var_type: "Float", zone: "size", is_required: 1 },
+			{ var_name: "lock_type", var_label: "Loại khoá", var_type: "Select", zone: "accessory",
+				group_label: "Phụ kiện", select_options: "Khoá cũ", default_value: "Khoá cũ", is_required: 1 },
+			{ var_name: "hinge_type", var_label: "Loại bản lề", var_type: "Select", zone: "accessory",
+				group_label: "Phụ kiện", select_options: "Bản lề cũ", default_value: "Bản lề cũ", is_required: 1 },
+			{ var_name: "handle_type", var_label: "Loại tay nắm", var_type: "Select", zone: "accessory",
+				group_label: "Phụ kiện", select_options: "Tay cũ", default_value: "Tay cũ", is_required: 1 },
+			{ var_name: "_profile_system", var_type: "Link", zone: "system" },
+		],
+	};
+	// Bộ mới không khai nhóm lựa chọn (selection_variables rỗng) ⇒ 3 biến phụ
+	// kiện cũ phải bị loại khỏi meta; biến kích thước/hệ thống giữ nguyên.
+	const cfgEmpty = { accessory_set: "ACC-CDMQ-2C", selection_variables: [] };
+	const merged = logic.merge_config_into_meta(meta, cfgEmpty);
+	assert.deepStrictEqual(merged.variables.map(function (v) { return v.var_name; }),
+		["W_mm", "_profile_system"], "còn sót biến phụ kiện cũ của bộ trước");
+	assert.deepStrictEqual(merged._dropped_vars.slice().sort(),
+		["handle_type", "hinge_type", "lock_type"]);
+	const before = {
+		W_mm: 1200, lock_type: "Khoá cũ", hinge_type: "Bản lề cũ", handle_type: "Tay cũ",
+		extra_vars: { note_acc: "x" }, _profile_system: "P1",
+	};
+	const vars = logic.vars_with_config_defaults(before, merged, cfgEmpty);
+	["lock_type", "hinge_type", "handle_type"].forEach(function (n) {
+		assert.strictEqual(vars[n], undefined, n + ": khoá biến phụ kiện cũ phải bị xoá");
+	});
+	assert.strictEqual(vars.W_mm, 1200, "biến khác giữ nguyên");
+	assert.deepStrictEqual(vars.extra_vars, { note_acc: "x" }, "⛔ xoá extra_vars người dùng");
+	assert.strictEqual(vars._profile_system, "P1", "khoá hệ thống giữ nguyên");
+
+	// Chọn lại bộ Draho ⇒ 3 biến trở lại đúng options và cờ bắt buộc của bộ.
+	const cfgDraho = { accessory_set: "ACC-DRAHO", selection_variables: [
+		{ var_name: "lock_type", var_label: "Loại khoá", var_type: "Select", zone: "accessory",
+			group_label: "Phụ kiện", select_options: "Khoá 1\nKhoá 2", required: 1 },
+		{ var_name: "hinge_type", var_label: "Loại bản lề", var_type: "Select", zone: "accessory",
+			group_label: "Phụ kiện", select_options: "Bản lề 3D\nBản lề 2D", required: 0 },
+		{ var_name: "handle_type", var_label: "Loại tay nắm", var_type: "Select", zone: "accessory",
+			group_label: "Phụ kiện", select_options: "Tay dọc\nTay ngang", required: 1 },
+	] };
+	const merged2 = logic.merge_config_into_meta(meta, cfgDraho);
+	const byName = {};
+	merged2.variables.forEach(function (v) { byName[v.var_name] = v; });
+	assert.strictEqual(byName.lock_type.select_options, "Khoá 1\nKhoá 2");
+	assert.strictEqual(byName.lock_type.is_required, 1);
+	assert.strictEqual(byName.hinge_type.select_options, "Bản lề 3D\nBản lề 2D");
+	assert.strictEqual(byName.hinge_type.is_required, 0);
+	assert.strictEqual(byName.handle_type.is_required, 1);
+	assert.strictEqual(byName.W_mm.is_required, 1, "biến ngoài phụ kiện không đổi");
+	assert.deepStrictEqual(merged2._dropped_vars, []);
+	const fresh = logic.vars_with_config_defaults({ W_mm: 1000 }, merged2, cfgDraho);
+	assert.strictEqual(fresh.lock_type, "Khoá 1", "phụ kiện bắt buộc nhận mặc định như cũ");
+	assert.strictEqual(fresh.handle_type, "Tay dọc");
+	assert.strictEqual(fresh.hinge_type, undefined, "phụ kiện tuỳ chọn ⛔ tự điền");
+	// Nguồn: nạp lại meta (apply_row_var_defaults) dùng đúng đường xoá khoá cũ.
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const arStart = src.indexOf("function apply_row_var_defaults(");
+	const arBody = src.slice(arStart, src.indexOf("function sync_row_bom_version(", arStart));
+	assert(arBody.indexOf("logic.vars_with_config_defaults(row_vars(row), meta, config)") !== -1);
+});
+
+test("2026-12-24 UX1-3: Select phụ kiện tuỳ chọn có «—» đầu danh sách, ⛔ tự điền; bắt buộc giữ như cũ", function () {
+	const opt = {
+		var_name: "lock_type", var_type: "Select", zone: "accessory", group_label: "Phụ kiện",
+		is_required: 0, select_options: "Lock A\nLock B", default_value: "Lock A",
+	};
+	assert.strictEqual(logic.is_optional_accessory_select(opt), true);
+	const sel = logic.select_display_config(opt, "", {});
+	const opts = sel.options.split("\n");
+	assert.strictEqual(opts[0], "—", "phải có lựa chọn trống đầu danh sách");
+	assert.strictEqual(sel.toCode("—"), "", "chọn «—» nghĩa là bỏ trống");
+	assert.strictEqual(sel.toLabel(""), "—");
+	assert.strictEqual(sel.toLabel("Lock B"), "Lock B");
+	// Không tự điền first option/mặc định khi chưa chọn; giữ giá trị cũ còn hợp lệ.
+	assert.strictEqual(logic.merge_variable_defaults({}, [opt], { lock_type: "Lock A" }).lock_type, undefined);
+	assert.strictEqual(logic.merge_variable_defaults({ lock_type: "Lock B" }, [opt], {}).lock_type, "Lock B");
+	assert.strictEqual(logic.merge_variable_defaults({ lock_type: "Cũ" }, [opt], {}).lock_type, undefined);
+	// Bắt buộc: giữ hành vi điền option đầu như hiện tại; ⛔ thêm «—».
+	const req = Object.assign({}, opt, { is_required: 1 });
+	assert.strictEqual(logic.is_optional_accessory_select(req), false);
+	assert.notStrictEqual(logic.select_display_config(req, "", {}).options.split("\n")[0], "—");
+	assert.strictEqual(logic.merge_variable_defaults({}, [req], {}).lock_type, "Lock A");
+	// Select ngoài vùng phụ kiện không đổi.
+	const other = Object.assign({}, opt, { zone: "size", group_label: "Kích thước" });
+	assert.strictEqual(logic.is_optional_accessory_select(other), false);
+	assert.notStrictEqual(logic.select_display_config(other, "", {}).options.split("\n")[0], "—");
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const ccStart = src.indexOf("function create_var_control(");
+	const ccBody = src.slice(ccStart, src.indexOf("function var_field_df(", ccStart));
+	assert(ccBody.indexOf("!_is_optional_accessory_select(v)") !== -1,
+		"create_var_control ⛔ tự điền option đầu cho phụ kiện tuỳ chọn");
+	assert(ccBody.indexOf("select_display_config(v, val, state)") !== -1);
+});
+
+test("2026-12-24 UX1-2: preview gửi line_edits; kết quả máy chủ là nguồn cuối (⛔ áp qty 2 lần)", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const ppStart = src.indexOf("function preview_params_for(");
+	const ppBody = src.slice(ppStart, src.indexOf("function row_with_preview_result(", ppStart));
+	const ppCount = (ppBody.match(/line_edits: JSON\.stringify\(line_edits\)/g) || []).length;
+	assert(ppCount >= 2, "preview_params_for phải gửi line_edits (built + params), đang có " + ppCount);
+	const recalcStart = src.indexOf("function recalc_row(");
+	const recalcBody = src.slice(recalcStart, src.indexOf("function recalc_active_row(", recalcStart));
+	assert(recalcBody.indexOf("preview_params_for(state, row)") !== -1);
+	assert(recalcBody.indexOf("params: JSON.stringify(built.params)") !== -1);
+	const autoStart = src.indexOf("function maybe_auto_recalc_all(");
+	const autoBody = src.slice(autoStart, src.indexOf("function apply_auto_batch_outcomes(", autoStart));
+	assert(autoBody.indexOf("line_edits: c.built.line_edits") !== -1,
+		"request batch phải gửi line_edits theo dòng");
+	const allStart = src.indexOf("function recalc_all_rows(");
+	const allBody = src.slice(allStart, src.indexOf("function on_line_edit(", allStart));
+	assert(allBody.indexOf("line_edits: job.built.line_edits") !== -1,
+		"tính lại tất cả phải gửi line_edits theo dòng");
+	const previewStart = src.indexOf("function row_with_preview_result(");
+	const previewBody = src.slice(previewStart, src.indexOf("function recalc_row(", previewStart));
+	assert(previewBody.indexOf("apply_line_overrides") === -1,
+		"⛔ cộng lại SL/buckets ở client sau khi máy chủ trả kết quả");
+	// Kết quả máy chủ (đã áp line_edits) giữ nguyên buckets/cost_template mới.
+	const edits = logic.record_line_edit({}, { slug: "frame", qty: 2 }, 0, "qty", 5);
+	const oldResult = {
+		lines: [{ slug: "frame", cost_bucket: "VL_NHOM", qty: 2, total_qty: 2, unit_price: 10, line_total: 20 }],
+		buckets: { VL_NHOM: 20, VL_KINH: 20 },
+		cost_template: { GIA_BAN: 100 },
+	};
+	const serverResult = {
+		lines: [{ slug: "frame", cost_bucket: "VL_NHOM", qty: 5, total_qty: 5, unit_price: 10, line_total: 50 }],
+		buckets: { VL_NHOM: 50, VL_KINH: 20 },
+		cost_template: { GIA_BAN: 999, TONG_M2: 14.72 },
+		gia_ban: 999,
+		errors: {},
+	};
+	const row = { id: "r1", qty: 2, line_edits: edits, result: oldResult, al_bom_result: JSON.stringify(oldResult) };
+	const next = logic.row_with_result(row, serverResult, { vars: {}, params_text: "" });
+	assert.strictEqual(next.result.buckets.VL_NHOM, 50);
+	assert.strictEqual(next.result.buckets.VL_KINH, 20, "⛔ cộng lại buckets từ dòng ở client");
+	assert.strictEqual(next.result.cost_template.GIA_BAN, 999);
+	assert.strictEqual(next.result.cost_template.TONG_M2, 14.72);
+	assert.deepStrictEqual(next.line_edits, edits, "line_edits được giữ để lần tính sau gửi tiếp");
+	assert.strictEqual(logic.line_manual_qty({ slug: "frame" }, 0, edits), true);
+	assert.strictEqual(logic.line_manual_qty({ slug: "glass" }, 1, edits), false);
+	// Badge «SL sửa tay» có trong bảng Chi tiết vật tư.
+	const linesStart = src.indexOf("function detail_lines_panel(");
+	const linesBody = src.slice(linesStart, src.indexOf("function mount_line_color_controls(", linesStart));
+	assert(linesBody.indexOf("logic.line_manual_qty(line, idx, lineEdits)") !== -1);
+	assert(linesBody.indexOf("al-pc-line-manual-badge") !== -1);
+});
+
+test("2026-12-24 UX1-4: format theo ĐVT (SL nguyên bỏ ,00; diện tích giữ 2 số) + bucket lạ hiện đúng mã", function () {
+	const orig = global.format_number;
+	global.format_number = function (v, fmt, d) {
+		if (d === 0) return String(Math.round(Number(v)));
+		return Number(v).toFixed(d).replace(".", ",");
+	};
+	try {
+		assert.strictEqual(logic.format_cost_value(2, "Bộ"), "2", "SL nguyên ⛔ 2,00");
+		assert.strictEqual(logic.format_cost_value(2, "VNĐ"), "2", "tiền nguyên bỏ ,00");
+		assert.strictEqual(logic.format_cost_value(2.5, "Bộ"), "2,50", "SL lẻ giữ 2 số");
+		assert.strictEqual(logic.format_cost_value(1250000, "VNĐ"), "1250000");
+		assert.strictEqual(logic.format_cost_value(14, "m2"), "14,00", "diện tích giữ 2 số");
+		assert.strictEqual(logic.format_cost_value(14.72, "m2"), "14,72");
+		assert.strictEqual(logic.format_cost_value(10, "%"), "10,00", "tỷ lệ giữ 2 số");
+		assert.strictEqual(logic.format_cost_value(null, "VNĐ"), "—");
+	} finally {
+		if (orig === undefined) delete global.format_number; else global.format_number = orig;
+	}
+	const summary = logic.analysis_summary_rows(
+		{ cost_template: {} }, {}, { qty: 2, uom: "Bộ" }, 10
+	);
+	const qtyRow = summary.rows.find(function (r) { return r.key === "qty"; });
+	assert.strictEqual(qtyRow.value, 2);
+	assert.strictEqual(qtyRow.unit, "Bộ");
+	// Mã bucket lạ chưa có AL Cost Bucket ⇒ hiện chính mã, ⛔ «Nhóm khác».
+	const state = {
+		bucket_meta: [{ code: "VL_NHOM", label: "Vật liệu nhôm" }],
+		bucket_labels: {},
+	};
+	assert.strictEqual(logic.bucket_label_for(state, "VL_NHOM"), "Vật liệu nhôm");
+	assert.strictEqual(logic.bucket_label_for(state, "VL_THEP_MOI"), "VL_THEP_MOI");
+	assert.strictEqual(logic.bucket_label_for(state, ""), "Nhóm khác");
+	const groups = logic.analysis_cost_groups(
+		{ buckets: { VL_NHOM: 100, VL_MOI: 40 }, cost_template: {} },
+		{ bucket_meta: state.bucket_meta, cost_template_items: [] }
+	);
+	const unknown = groups.material_rows.find(function (r) { return r.code === "VL_MOI"; });
+	assert(unknown, "nhóm lạ phải có trong kết quả");
+	assert.strictEqual(unknown.label, "VL_MOI", "nhóm lạ ⛔ gộp thành «Nhóm khác»");
+});
+
+test("2026-12-24 UX1-2: nạp lại báo giá đọc line_edits từ al_line_edits/line_edits", function () {
+	const edits = { "slug:frame": { qty: 5, note: "ghi chú" } };
+	const result = {
+		lines: [{ slug: "frame", qty: 5, unit_price: 10, line_total: 50 }],
+		cost_template: { GIA_BAN: 100 },
+	};
+	const base = {
+		product_name: "Cửa", al_bom: "BOM-1", qty: 1,
+		al_bom_result: JSON.stringify(result),
+	};
+	const fromJson = logic.normalize_loaded_row(Object.assign({}, base, {
+		al_line_edits: JSON.stringify(edits),
+	}));
+	assert.deepStrictEqual(fromJson.line_edits, edits, "phải parse al_line_edits thành dict");
+	assert.strictEqual(logic.line_manual_qty(fromJson.result.lines[0], 0, fromJson.line_edits), true,
+		"nhãn «SL sửa tay» vẫn hiện sau khi tải lại");
+	assert.strictEqual(JSON.stringify(logic.line_edits_from_row(fromJson)), JSON.stringify(edits),
+		"params gửi line_edits đúng sau khi tải lại");
+	const fromDict = logic.normalize_loaded_row(Object.assign({}, base, { line_edits: edits }));
+	assert.deepStrictEqual(fromDict.line_edits, edits, "đọc được cả dạng dict line_edits");
+	const fromRow = logic.normalize_loaded_row(Object.assign({}, base, {
+		line_edits: {}, al_line_edits: JSON.stringify(edits),
+	}));
+	assert.deepStrictEqual(fromRow.line_edits, edits, "line_edits rỗng vẫn đọc al_line_edits");
+	// Dữ liệu hỏng/kiểu sai ⇒ {} và ⛔ ném lỗi.
+	const bad = logic.normalize_loaded_row(Object.assign({}, base, {
+		al_line_edits: "{hỏng", line_edits: null,
+	}));
+	assert.deepStrictEqual(bad.line_edits, {});
+	const bad2 = logic.normalize_loaded_row(Object.assign({}, base, { al_line_edits: "[1,2]" }));
+	assert.deepStrictEqual(bad2.line_edits, {});
+	assert.deepStrictEqual(logic.parse_line_edits("null"), {});
+	assert.deepStrictEqual(logic.parse_line_edits(42), {});
+	// preview_params_for lấy line_edits qua helper (đủ 2 nguồn) và gửi JSON đúng.
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const ppStart = src.indexOf("function preview_params_for(");
+	const ppBody = src.slice(ppStart, src.indexOf("function row_with_preview_result(", ppStart));
+	assert(ppBody.indexOf("logic.line_edits_from_row(row)") !== -1);
+	assert(ppBody.indexOf("line_edits: JSON.stringify(line_edits)") !== -1);
+	const linesStart = src.indexOf("function detail_lines_panel(");
+	const linesBody = src.slice(linesStart, src.indexOf("function mount_line_color_controls(", linesStart));
+	assert(linesBody.indexOf("logic.line_edits_from_row(row)") !== -1,
+		"bảng Chi tiết vật tư đọc cả 2 nguồn line_edits");
+	const loadStart = src.indexOf("function normalize_loaded_row(");
+	const loadBody = src.slice(loadStart, src.indexOf("function restore_draft(", loadStart));
+	assert(loadBody.indexOf("logic.line_edits_from_row(r)") !== -1);
+});
+
+test("2026-12-24 UX1-2: apply_dialog_payload ⛔ ghi kết quả override, luôn tính lại nền khi còn sửa tay", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const start = src.indexOf("function apply_dialog_payload(");
+	const body = src.slice(start, src.indexOf("function select_row(", start));
+	assert(body.indexOf("merged_result") === -1, "⛔ ghi đè result bằng kết quả cộng tay ở client");
+	assert(body.indexOf("apply_line_overrides") === -1, "⛔ áp sửa tay thành kết quả cuối");
+	assert(body.indexOf("al_bom_result = JSON.stringify") === -1, "⛔ ghi kết quả lệch vào al_bom_result");
+	assert(body.indexOf("if (has_line_edits && next.result)") !== -1);
+	assert(body.indexOf("next.stale = true") !== -1,
+		"còn sửa tay phải đánh dấu cần tính lại để chặn lưu kết quả lệch");
+	const calls = body.match(/recalc_row\(state, next\.id, \{ quiet: true, background: true \}\)/g) || [];
+	assert(calls.length >= 3, "cả nhánh priced và cần kiểm tra đều tính lại nền khi còn sửa tay");
+	assert(body.indexOf("else if (has_line_edits && next.result)") !== -1,
+		"nhánh cần kiểm tra còn sửa tay cũng tính lại nền");
+	assert(body.indexOf("Đang tính lại theo số lượng đã sửa…") !== -1,
+		"phải báo rõ đang tính lại theo số lượng đã sửa");
+	// Không có sửa tay: giữ nguyên hành vi/thông báo cũ.
+	assert(body.indexOf("Đã cập nhật sản phẩm với tham số và giá mới.") !== -1);
+	assert(body.indexOf("Đã cập nhật sản phẩm nhưng cần kiểm tra: {0}") !== -1);
+});
+
+test("2026-12-24 UX1-2: SL sửa tay ô trống/0 bị chặn, giữ dữ liệu cũ; tooltip đúng hành vi", function () {
+	const line = { slug: "frame" };
+	const edits = logic.record_line_edit({}, line, 0, "qty", 5);
+	assert.strictEqual(edits["slug:frame"].qty, 5);
+	assert.deepStrictEqual(logic.record_line_edit(edits, line, 0, "qty", ""), edits,
+		"ô trống ⛔ ghi đè thành 0");
+	assert.deepStrictEqual(logic.record_line_edit(edits, line, 0, "qty", 0), edits, "SL 0 ⛔ ghi đè");
+	assert.deepStrictEqual(logic.record_line_edit(edits, line, 0, "qty", -3), edits, "SL âm ⛔ ghi đè");
+	assert.deepStrictEqual(logic.record_line_edit({}, line, 0, "qty", 0), {},
+		"chưa có sửa tay ⇒ ⛔ tạo khoá qty 0");
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const linesStart = src.indexOf("function detail_lines_panel(");
+	const linesBody = src.slice(linesStart, src.indexOf("function mount_line_color_controls(", linesStart));
+	assert(linesBody.indexOf("bỏ số trong ô để nhập lại theo BOM") === -1,
+		"tooltip cũ hứa xoá ô trả BOM trong khi server áp qty 0");
+	assert(linesBody.indexOf("Dòng này đã sửa SL tay — máy chủ tính lại theo số lượng này; nhập lại số lượng khác nếu cần.") !== -1,
+		"tooltip phải đúng hành vi SL sửa tay");
+	const oeStart = src.indexOf("function on_line_edit(");
+	const oeBody = src.slice(oeStart, src.indexOf("function delete_row(", oeStart));
+	assert(oeBody.indexOf("Số lượng phải lớn hơn 0 — giữ nguyên số lượng cũ của dòng.") !== -1,
+		"ô SL trống/0 phải báo rõ và giữ số cũ");
+	assert(oeBody.indexOf("render_detail_tabs(state)") !== -1, "vẽ lại ô để trả giá trị cũ");
+});
+
+test("2026-12-24 UX1-2: đổi Bảng giá / Loại tiền đánh dấu dòng có kết quả stale và tự tính lại", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const plStart = src.indexOf('fieldname: "price_list"');
+	const plBody = src.slice(plStart, src.indexOf('fieldname: "currency"', plStart));
+	assert((plBody.match(/mark_rows_stale_for_pricing_change\(state\)/g) || []).length >= 2,
+		"đổi Bảng giá (cả lúc điền tiền tệ theo bảng giá) phải đánh dấu dòng stale");
+	const curStart = src.indexOf('fieldname: "currency"');
+	const curBody = src.slice(curStart, src.indexOf('fieldname: "taxes_and_charges"', curStart));
+	assert(curBody.indexOf("mark_rows_stale_for_pricing_change(state)") !== -1,
+		"đổi Loại tiền phải đánh dấu dòng stale");
+	const hStart = src.indexOf("function mark_rows_stale_for_pricing_change(");
+	const hBody = src.slice(hStart, src.indexOf("function schedule_auto_recalc(", hStart));
+	assert(hBody.indexOf('row._auto_calc_key = ""') !== -1, "xoá chữ ký tự tính cũ");
+	assert(hBody.indexOf("mark_row_stale(state, row)") !== -1, "dùng cơ chế đánh dấu stale chung");
+	assert(hBody.indexOf("maybe_auto_recalc_all(state)") !== -1, "kích hoạt tự tính lại tất cả");
+	const staleStart = src.indexOf("function mark_row_stale(");
+	const staleBody = src.slice(staleStart, hStart);
+	assert(staleBody.indexOf("calc_attempted = false") !== -1);
+	assert(staleBody.indexOf("row.stale = true") !== -1);
+	// Chữ ký tính giá đổi theo bảng giá / loại tiền ⇒ không bỏ qua lần tính lại.
+	const base = { al_bom: "BOM-1", al_bom_version: "V1", al_bom_vars: "{}", qty: 1, item_code: "SP" };
+	assert.notStrictEqual(
+		logic.calc_signature(base, { price_list: "BG-A", currency: "VNĐ" }),
+		logic.calc_signature(base, { price_list: "BG-B", currency: "VNĐ" })
+	);
+	assert.notStrictEqual(
+		logic.calc_signature(base, { price_list: "BG-A", currency: "VNĐ" }),
+		logic.calc_signature(base, { price_list: "BG-A", currency: "USD" })
+	);
+});
+
 console.log("");
 console.log("TOTAL: " + (passed + failed.length) + "  PASS: " + passed + "  FAIL: " + failed.length);
 if (failed.length) {

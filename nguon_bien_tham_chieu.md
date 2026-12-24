@@ -831,18 +831,15 @@ row literal đang bật     = AL Variable Settings.row_literals    (qua _rule_in
 nhận** vì engine thật sự inject. Trước bản vá, các field này **chạy đúng lúc runtime nhưng bị
 chặn oan khi lưu** ("Biến không khai báo").
 
-**Accessory Set — cùng lỗi, cùng bản vá (2026-11-13):** `al_accessory_set._cross_row_fields()`
-lấy meta `AL Accessory Item` rồi hợp `ENGINE_SYNTHETIC_FIELDS`. Ba field tổng hợp
-`unit_qty/total_qty/line_total` do B3 sinh nên không nằm trong meta; trước vá, gợi ý cross-row
-`total_qty`/`line_total` của `P_ACCESSORY_DEFAULT` chèn được nhưng Lưu bị chặn oan. Test:
-`alumglass/tests/test_accessory_cross_row_known_fields.py` (9 ca, có đối chứng âm).
+**Accessory Set — bỏ validate (Owner 2026-12-24):** trước đây `al_accessory_set.py` có
+`_cross_row_fields`/`_validate_item_formulas` để nới superset cho `unit_qty/total_qty/line_total`;
+nay `ALAccessorySet.validate()` cố ý rỗng — doctype chỉ là danh sách cấu hình phụ kiện, không chặn
+và không cảnh báo khi lưu. Test: `alumglass/tests/test_accessory_cross_row_known_fields.py`
+(validate im lặng với cấu hình sai + metadata `is_required`).
 
-⚠ Superset này **chỉ nới `known_names`**. Nó ⛔ không làm field lạ chạy được: field ngoài tập
-engine inject vẫn ra **0**. Luật "chỉ khai field engine thật sự inject" **không đổi**.
-
-Lưu ý: `AL Accessory Set` validate dùng **toàn bộ field vô hướng** của `AL Accessory Item`
-(`get_scalar_fieldnames`) — permissive có chủ đích để không chặn oan; ⛔ đừng suy ra rằng mọi
-field trong meta đều có giá trị lúc chạy.
+⚠ Profile `P_ACCESSORY_DEFAULT` vẫn gợi ý field cho autocomplete, nhưng không còn bước validate để
+đối chiếu. Lúc chạy, field ngoài tập engine inject vẫn ra **0** — luật "chỉ khai field engine thật
+sự inject" **không đổi**.
 
 ### 8.4 Giới hạn
 
@@ -869,7 +866,7 @@ field trong meta đều có giá trị lúc chạy.
 | Nơi | Cách lấy universe | Mức xử lý |
 |---|---|---|
 | `AL Bom Set.validate` → `_validate_child_formulas` | `build_known_names("AL Bom Set", name, slugs, superset)` | **throw** khi sai |
-| `AL Accessory Set.validate` → `_validate_item_formulas` | `build_known_names("AL Accessory Set", name, slugs, meta fields **∪** `ENGINE_SYNTHETIC_FIELDS`)` | **throw** |
+| `AL Accessory Set.validate` | Không kiểm tra (Owner 2026-12-24: chỉ là setting list phụ kiện) | im lặng |
 | `AL Cost Template.validate` | `_build_known_names()` → `get_formula_context(..., fieldname="calc_formula", include_all_sources=True)` | **msgprint** cảnh báo, ⛔ không chặn |
 | Client `al_cost_template.js:validate` | `cost_template.js:fetchValidationContext` (`include_all_sources: 1`) + `validate_formula` | chặn save (`frappe.validated = false`) |
 | Client `cost_template.js` khi sửa dòng | `fetchContext` (đã lọc profile) | chỉ phản hồi sớm |
@@ -1003,7 +1000,7 @@ JSON, ⛔ đừng giả định đã có.
 | `alumglass/al_bom_engine/system_variable_resolver.py` | `fetch_system_vars`, `resolve_source_record_names`, `resolve_system_variable_values` | Nguồn duy nhất system var |
 | `alumglass/al_bom_engine/doctype/al_bom_item/al_bom_item.py` | `FORMULA_FIELDS`, `ENGINE_SYNTHETIC_FIELDS`, `backfill_input_vars` | Hợp đồng field dòng |
 | `alumglass/al_bom_engine/doctype/al_bom_set/al_bom_set.py` | `_cross_row_known_fields`, `_validate_child_formulas`, `_warn_rule_input_expr` | Validate + cảnh báo |
-| `alumglass/al_bom_engine/doctype/al_accessory_set/al_accessory_set.py` | `_validate_item_formulas`, `_cross_row_fields` | Validate phụ kiện |
+| `alumglass/al_bom_engine/doctype/al_accessory_set/al_accessory_set.py` | `validate` (cố ý rỗng) | Chỉ lưu cấu hình phụ kiện, không validate |
 | `alumglass/al_bom_engine/doctype/al_cost_template/al_cost_template.py` | `validate`, `_build_known_names` | Validate cost template |
 | `alumglass/fb_handlers.py` | `aluminum_price_composite`, `glass_master_data` | 2 source_type của app |
 | `alumglass/public/js/formula_setup.js` | `FormulaContext`, `FormulaFields`, `_patchContextBuilder` | Cache + registry + inject biến |
@@ -1139,7 +1136,7 @@ Xoá 7 DocType chỉ nên làm khi đã backup và chắc chắn không còn rec
 | 🟠 | **Row literal trong Settings ≠ biến engine inject** | Thêm tên vào Settings chỉ đổi gợi ý; `{slug}__<tên>` không tồn tại ⇒ công thức ra 0 âm thầm (§6.4) |
 | 🟠 | **`doctype_field` trả tên field trần cho dòng con** | Với dòng con, namespace lúc tính là `{slug}__{field}`; tên trần không có trong `inputs`. Profile mẫu ⛔ không bật nguồn này, nhưng profile tự tạo có thể bật |
 | 🟠 | **`AL Bom Set.formula_fieldnames` không chứa `qty`** | `qty_formula` của phụ kiện không được biên dịch (§6.4) |
-| 🟡 | Comment `al_accessory_set.py:_validate_item_formulas` nói "KHÔNG có variable_set riêng" | Sai với hiện trạng: doctype **có** field `variable_set` và adapter `variable_set` đọc nó. Chỉ là lệch chú thích, ⛔ không đổi hành vi |
+| 🟡 | `AL Accessory Set` không còn validate khi lưu (Owner 2026-12-24) | Cấu hình lựa chọn/công thức sai vẫn lưu được; lỗi chỉ lộ lúc tính giá. Cố ý — xem `docs/usage/bo-phu-kien-theo-lua-chon.vi.md` |
 | 🟡 | B1 resolve FVB **không gửi `fieldname`** | Mọi binding khớp doctype đều được resolve — đúng thiết kế (một lần cho cả chứng từ) nhưng khác autocomplete; đừng suy ra `applies_to_field` lọc cả runtime |
 | 🟡 | Cùng tên ở nhiều nguồn | Autocomplete và runtime có thể lấy từ nguồn khác nhau; `explain_variable` chỉ giải thích phía catalog, ⛔ **không** giải thích runtime |
 | 🟡 | `$snap.*` / `FS-CODE.var` | ⛔ Không đi qua `VariableResolver` ở B3/B6 ⇒ không resolve trừ khi đã có biến cùng tên trong `inputs` |

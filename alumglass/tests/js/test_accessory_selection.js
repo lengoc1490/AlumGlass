@@ -12,6 +12,10 @@
  *   · API trả {} (biến đã xoá) ⇒ báo rồi mới bỏ nhóm + giá trị
  *   · biến Select chưa khai lựa chọn ⇒ báo, không xoá giá trị cũ im lặng
  *   · dropdown «Nhóm lựa chọn» chỉ lọc biến Select (cả form cha)
+ *   · chọn được ngay trên lưới: cập nhật cột lưới + control Select đang mở
+ *   · mở form có dòng cũ ⇒ refresh form cha nạp options từng dòng theo nhóm
+ *   · thêm dòng mới (items_add) / hàng lưới dựng muộn (grid-row-render)
+ *   · nhiều dòng cùng nhóm đang chờ API ⇒ gộp một lượt gọi máy chủ
  *
  * KHÔNG cần site, KHÔNG cần npm — chạy:
  *     node alumglass/tests/js/test_accessory_selection.js
@@ -53,10 +57,32 @@ function makeJq() {
     return jq;
 }
 
-const meta_df = { options: "" };
+const metaRow1 = { options: "" };
+const metaRow2 = { options: "" };
+const metaMap = { row1: metaRow1, row2: metaRow2 };
+const meta_df = metaRow1;
 const gridField = { df: { options: "" } };
 const gridFormProps = [];
+function makeInlineField() {
+    return {
+        df: { options: "" },
+        refreshCount: 0,
+        refresh() { this.refreshCount += 1; },
+    };
+}
+const inlineField = makeInlineField();
+const inlineField2 = makeInlineField();
+const columnRow1 = { df: { options: "" }, field: inlineField };
+const columnRow2 = { df: { options: "" }, field: inlineField2 };
 const gridRow = {
+    docfields: [{ fieldname: "selection_value", options: "" }],
+    columns: { selection_value: columnRow1 },
+    on_grid_fields_dict: { selection_value: inlineField },
+    gridFormProps,
+    setFieldProps: [],
+    set_field_property(field, prop, value) {
+        this.setFieldProps.push([field, prop, value]);
+    },
     grid_form: {
         fields_dict: { selection_value: gridField },
         set_df_property(field, prop, value) {
@@ -67,12 +93,49 @@ const gridRow = {
     gridRefresh: [],
     refresh_field(field) { this.gridRefresh.push(field); },
 };
+const gridField2 = { df: { options: "" } };
+const gridFormProps2 = [];
+const gridRow2 = {
+    docfields: [{ fieldname: "selection_value", options: "" }],
+    columns: { selection_value: columnRow2 },
+    on_grid_fields_dict: { selection_value: inlineField2 },
+    setFieldProps: [],
+    set_field_property(field, prop, value) {
+        this.setFieldProps.push([field, prop, value]);
+    },
+    grid_form: {
+        fields_dict: { selection_value: gridField2 },
+        set_df_property(field, prop, value) {
+            gridFormProps2.push([field, prop, value]);
+        },
+        refresh_field() {},
+    },
+    gridRefresh: [],
+    refresh_field(field) { this.gridRefresh.push(field); },
+};
 const directField = { df: { options: "" } };
+const wrapperHandlers = {};
+const frmWrapper = {
+    off(name) { delete wrapperHandlers[name]; return frmWrapper; },
+    on(name, fn) { wrapperHandlers[name] = fn; return frmWrapper; },
+    trigger(name, arg) {
+        Object.keys(wrapperHandlers).forEach((key) => {
+            if (key === name || key.split(".")[0] === name) {
+                wrapperHandlers[key]({}, arg);
+            }
+        });
+    },
+};
 const frm = {
     fields_dict: {
-        items: { grid: { grid_rows_by_docname: { row1: gridRow } } },
+        items: {
+            grid: {
+                grid_rows_by_docname: { row1: gridRow, row2: gridRow2 },
+            },
+        },
         selection_value: directField,
     },
+    $wrapper: frmWrapper,
     set_df_property(...args) { formProps.push(args); },
     set_query(field, table, fn) { setQueryCalls.push([field, table, fn]); },
     refresh_field() {},
@@ -97,7 +160,7 @@ const sandbox = {
         },
         meta: {
             get_docfield(doctype, fieldname, cdn) {
-                return meta_df;
+                return metaMap[cdn] || metaRow1;
             },
         },
         model: {
@@ -136,27 +199,72 @@ vm.runInNewContext(require("fs").readFileSync(file, "utf8"), sandbox, {
 const CD = "AL Accessory Item";
 const sync = sandbox._al_accessory_item_sync_selection;
 
-function resetRow(row) {
-    sandbox.locals[CD] = { row1: Object.assign({
-        name: "row1", parentfield: "items",
-        selection_group: "", selection_value: "",
-    }, row || {}) };
+function resetRow(row, extraRows) {
+    const base = Object.assign({
+        name: "row1", doctype: CD, parenttype: "AL Accessory Set",
+        parentfield: "items", selection_group: "", selection_value: "",
+    }, row || {});
+    sandbox.locals[CD] = { row1: base };
+    sandbox.locals[CD].row2 = Object.assign({
+        name: "row2", doctype: CD, parenttype: "AL Accessory Set",
+        parentfield: "items", selection_group: "", selection_value: "",
+    }, (extraRows && extraRows.row2) || {});
+    frm.doc = {
+        items: [
+            sandbox.locals[CD].row1,
+            ...(extraRows && extraRows.row2 ? [sandbox.locals[CD].row2] : []),
+        ],
+    };
     apiCalls.length = 0;
     alerts.length = 0;
     setValueCalls.length = 0;
     formProps.length = 0;
     setQueryCalls.length = 0;
     gridFormProps.length = 0;
+    gridFormProps2.length = 0;
     gridRow.gridRefresh.length = 0;
+    gridRow2.gridRefresh.length = 0;
+    gridRow.setFieldProps.length = 0;
+    gridRow2.setFieldProps.length = 0;
+    gridRow.docfields[0].options = "";
+    gridRow2.docfields[0].options = "";
     pendingCalls = [];
     apiErrors = {};
-    meta_df.options = "";
+    metaRow1.options = "";
+    metaRow2.options = "";
     gridField.df.options = "";
+    gridField2.df.options = "";
     directField.df.options = "";
-    // Xoá cache để mỗi ca gọi API đúng như người dùng thật.
+    inlineField.df.options = "";
+    inlineField2.df.options = "";
+    inlineField.refreshCount = 0;
+    inlineField2.refreshCount = 0;
+    columnRow1.df.options = "";
+    columnRow2.df.options = "";
+    Object.keys(wrapperHandlers).forEach((key) => {
+        delete wrapperHandlers[key];
+    });
+    // Xoá cache/pending để mỗi ca gọi API đúng như người dùng thật.
     Object.keys(sandbox._AL_ACCESSORY_VAR_CACHE).forEach((key) => {
         delete sandbox._AL_ACCESSORY_VAR_CACHE[key];
     });
+    Object.keys(sandbox._AL_ACCESSORY_VAR_PENDING).forEach((key) => {
+        delete sandbox._AL_ACCESSORY_VAR_PENDING[key];
+    });
+    // Dọn bộ gom cảnh báo thụ động của ca trước.
+    if (sandbox._AL_ACCESSORY_PASSIVE_WARN_TIMER) {
+        clearTimeout(sandbox._AL_ACCESSORY_PASSIVE_WARN_TIMER);
+        sandbox._AL_ACCESSORY_PASSIVE_WARN_TIMER = null;
+    }
+    Object.keys(sandbox._AL_ACCESSORY_PASSIVE_WARN).forEach((key) => {
+        delete sandbox._AL_ACCESSORY_PASSIVE_WARN[key];
+    });
+    sandbox._AL_ACCESSORY_PASSIVE_WARN_ORDER.length = 0;
+}
+
+// Xả ngay cảnh báo thụ động đang gom (thay cho hẹn giờ 80ms khi chạy test).
+function flushPassiveWarn() {
+    sandbox._al_accessory_selection_passive_flush();
 }
 
 apiResponses = {
@@ -468,6 +576,320 @@ check("F11 — biến chưa có lựa chọn không cache ⇒ chọn lại gọi
     sync(frm, CD, "row1");
     eq(apiCalls.length, 2);
     eq(meta_df.options, "Khóa đơn điểm\nKhóa đa điểm");
+});
+
+check("lưới sửa trực tiếp — options vào cột lưới + control Select đang mở", () => {
+    resetRow({ selection_group: "loai_khoa", selection_value: "" });
+    sync(frm, CD, "row1");
+    eq(columnRow1.df.options, "Khóa đơn điểm\nKhóa đa điểm");
+    eq(inlineField.df.options, "Khóa đơn điểm\nKhóa đa điểm");
+    eq(gridRow.docfields[0].options, "Khóa đơn điểm\nKhóa đa điểm");
+    if (inlineField.refreshCount < 1) {
+        throw new Error("control Select trong lưới chưa được vẽ lại");
+    }
+    eq(alerts.length, 0);
+    eq(setValueCalls.length, 0);
+});
+
+check("mở form có dòng cũ ⇒ refresh nạp options, giữ giá trị hợp lệ", () => {
+    resetRow({ selection_group: "loai_khoa",
+        selection_value: "Khóa đa điểm" });
+    REGISTERED["AL Accessory Set"].refresh(frm);
+    eq(apiCalls.length, 1);
+    eq(apiCalls[0].args, { variable: "loai_khoa" });
+    eq(metaRow1.options, "Khóa đơn điểm\nKhóa đa điểm");
+    eq(columnRow1.df.options, "Khóa đơn điểm\nKhóa đa điểm");
+    eq(inlineField.df.options, "Khóa đơn điểm\nKhóa đa điểm");
+    eq(sandbox.locals[CD].row1.selection_value, "Khóa đa điểm");
+    eq(setValueCalls.length, 0);
+    eq(alerts.length, 0);
+});
+
+check("refresh nhiều dòng khác nhóm ⇒ options riêng từng dòng, không lẫn", () => {
+    resetRow({ selection_group: "loai_khoa",
+        selection_value: "Khóa đơn điểm" }, {
+        row2: { selection_group: "loai_ban_le",
+            selection_value: "Bản lề 3D" },
+    });
+    REGISTERED["AL Accessory Set"].refresh(frm);
+    eq(apiCalls.length, 2);
+    eq(metaRow1.options, "Khóa đơn điểm\nKhóa đa điểm");
+    eq(metaRow2.options, "Bản lề Cối\nBản lề 3D");
+    eq(inlineField.df.options, "Khóa đơn điểm\nKhóa đa điểm");
+    eq(inlineField2.df.options, "Bản lề Cối\nBản lề 3D");
+    eq(sandbox.locals[CD].row1.selection_value, "Khóa đơn điểm");
+    eq(sandbox.locals[CD].row2.selection_value, "Bản lề 3D");
+    eq(setValueCalls.length, 0);
+    eq(alerts.length, 0);
+});
+
+check("thêm dòng mới (items_add) ⇒ nạp options ngay theo nhóm dòng mới", () => {
+    resetRow({}, { row2: { selection_group: "loai_ban_le",
+        selection_value: "" } });
+    REGISTERED["AL Accessory Set"].items_add(frm, CD, "row2");
+    eq(apiCalls.length, 1);
+    eq(apiCalls[0].args, { variable: "loai_ban_le" });
+    eq(metaRow2.options, "Bản lề Cối\nBản lề 3D");
+    eq(columnRow2.df.options, "Bản lề Cối\nBản lề 3D");
+    eq(inlineField2.df.options, "Bản lề Cối\nBản lề 3D");
+    eq(alerts.length, 0);
+});
+
+check("hàng lưới dựng muộn (grid-row-render) ⇒ nhận options ngay", () => {
+    resetRow({ selection_group: "loai_khoa", selection_value: "" });
+    REGISTERED["AL Accessory Set"].refresh(frm);
+    sandbox.locals[CD].row2.selection_group = "loai_ban_le";
+    frm.$wrapper.trigger("grid-row-render",
+        { doc: sandbox.locals[CD].row2 });
+    eq(apiCalls.length, 2);
+    eq(metaRow2.options, "Bản lề Cối\nBản lề 3D");
+    eq(inlineField2.df.options, "Bản lề Cối\nBản lề 3D");
+    eq(alerts.length, 0);
+});
+
+check("nhiều dòng cùng nhóm đang chờ API ⇒ chỉ gọi máy chủ một lần", () => {
+    resetRow({ selection_group: "loai_khoa", selection_value: "" }, {
+        row2: { selection_group: "loai_khoa", selection_value: "" },
+    });
+    const realCall = sandbox.frappe.call;
+    pendingCalls = [];
+    sandbox.frappe.call = function (opts) {
+        apiCalls.push(opts);
+        pendingCalls.push(opts);
+    };
+    try {
+        sync(frm, CD, "row1");
+        sync(frm, CD, "row2");
+        eq(apiCalls.length, 1);
+        eq(pendingCalls.length, 1);
+        pendingCalls[0].callback({ message: apiResponses.loai_khoa });
+        eq(metaRow1.options, "Khóa đơn điểm\nKhóa đa điểm");
+        eq(metaRow2.options, "Khóa đơn điểm\nKhóa đa điểm");
+        eq(inlineField.df.options, "Khóa đơn điểm\nKhóa đa điểm");
+        eq(inlineField2.df.options, "Khóa đơn điểm\nKhóa đa điểm");
+        eq(alerts.length, 0);
+    } finally {
+        sandbox.frappe.call = realCall;
+    }
+});
+
+check("đăng ký handler form cha: refresh + items_add", () => {
+    const handlers = REGISTERED["AL Accessory Set"];
+    if (!handlers) throw new Error("chưa đăng ký handler cho AL Accessory Set");
+    ["refresh", "items_add"].forEach((name) => {
+        if (typeof handlers[name] !== "function") {
+            throw new Error("thiếu handler " + name);
+        }
+    });
+});
+
+// ── Chế độ THỤ ĐỘNG (UX1 chặn): mở form/lưới vẽ lại/thêm dòng ⛔ được xoá
+//    dữ liệu cũ và ⛔ bật cảnh báo lặp cho từng dòng ──────────────────────
+check("thụ động — mở form dòng cũ có biến đã xoá ⇒ giữ nguyên, gộp cảnh báo nêu tên dòng", () => {
+    resetRow({
+        item_code: "PK-A", selection_group: "bien_xoa",
+        selection_value: "Khóa đơn điểm",
+    }, {
+        row2: {
+            item_code: "PK-B", selection_group: "bien_xoa",
+            selection_value: "Khóa đơn điểm",
+        },
+    });
+    REGISTERED["AL Accessory Set"].refresh(frm);
+    flushPassiveWarn();
+    eq(sandbox.locals[CD].row1.selection_group, "bien_xoa",
+        "⛔ tự xoá nhóm của dòng cũ");
+    eq(sandbox.locals[CD].row1.selection_value, "Khóa đơn điểm",
+        "⛔ tự xoá giá trị của dòng cũ");
+    eq(sandbox.locals[CD].row2.selection_group, "bien_xoa");
+    eq(sandbox.locals[CD].row2.selection_value, "Khóa đơn điểm");
+    eq(setValueCalls.length, 0, "chế độ thụ động ⛔ gọi set_value");
+    eq(alerts.length, 1, "phải gộp thành MỘT cảnh báo cho cả hai dòng");
+    eq(alerts[0].indicator, "orange");
+    if (alerts[0].message.indexOf("PK-A") < 0
+            || alerts[0].message.indexOf("PK-B") < 0) {
+        throw new Error("cảnh báo phải nêu tên dòng: " + alerts[0].message);
+    }
+    if (alerts[0].message.indexOf("không còn trong Thư viện biến") < 0
+            || alerts[0].message.indexOf("giữ nguyên") < 0) {
+        throw new Error("câu cảnh báo chưa rõ: " + alerts[0].message);
+    }
+    if (alerts[0].message.indexOf("bien_xoa") >= 0) {
+        throw new Error("⛔ phơi mã biến thô: " + alerts[0].message);
+    }
+});
+
+check("thụ động — giá trị lạ + biến chưa khai lựa chọn ⇒ giữ nguyên, gộp chung một cảnh báo", () => {
+    resetRow({
+        item_code: "PK-A", selection_group: "loai_khoa",
+        selection_value: "Khóa ba điểm",
+    }, {
+        row2: {
+            item_code: "PK-B", selection_group: "chua_co_lua_chon",
+            selection_value: "Khóa cũ",
+        },
+    });
+    REGISTERED["AL Accessory Set"].refresh(frm);
+    flushPassiveWarn();
+    eq(metaRow1.options, "Khóa đơn điểm\nKhóa đa điểm",
+        "dòng biến Select vẫn phải nạp options");
+    eq(sandbox.locals[CD].row1.selection_value, "Khóa ba điểm",
+        "giá trị lạ phải được giữ nguyên ở chế độ thụ động");
+    eq(sandbox.locals[CD].row1.selection_group, "loai_khoa");
+    eq(sandbox.locals[CD].row2.selection_value, "Khóa cũ");
+    eq(sandbox.locals[CD].row2.selection_group, "chua_co_lua_chon");
+    eq(setValueCalls.length, 0, "chế độ thụ động ⛔ gọi set_value");
+    eq(alerts.length, 1, "hai vấn đề của hai dòng phải gộp một cảnh báo");
+    const msg = alerts[0].message;
+    if (msg.indexOf("PK-A") < 0 || msg.indexOf("PK-B") < 0) {
+        throw new Error("cảnh báo phải nêu tên dòng: " + msg);
+    }
+    if (msg.indexOf("giá trị lựa chọn không còn trong danh sách") < 0
+            || msg.indexOf("chưa khai lựa chọn nào") < 0) {
+        throw new Error("cảnh báo thiếu vấn đề: " + msg);
+    }
+});
+
+check("thụ động — biến không phải Select ⇒ giữ nguyên nhóm/giá trị, ⛔ set_value", () => {
+    resetRow({
+        item_code: "PK-C", selection_group: "chieu_cao",
+        selection_value: "100",
+    });
+    REGISTERED["AL Accessory Set"].refresh(frm);
+    flushPassiveWarn();
+    eq(sandbox.locals[CD].row1.selection_group, "chieu_cao",
+        "⛔ xoá nhóm khi mở form");
+    eq(sandbox.locals[CD].row1.selection_value, "100",
+        "⛔ xoá giá trị khi mở form");
+    eq(setValueCalls.length, 0);
+    eq(alerts.length, 1);
+    if (alerts[0].message.indexOf("PK-C") < 0
+            || alerts[0].message.indexOf("không phải kiểu Danh sách chọn") < 0) {
+        throw new Error("cảnh báo sai: " + alerts[0].message);
+    }
+    if (alerts[0].message.indexOf("chieu_cao") >= 0) {
+        throw new Error("⛔ phơi mã biến thô: " + alerts[0].message);
+    }
+});
+
+check("thụ động — mở form có dòng hợp lệ + dòng lỗi ⇒ dòng hợp lệ vẫn nạp options", () => {
+    resetRow({
+        item_code: "PK-OK", selection_group: "loai_khoa",
+        selection_value: "Khóa đơn điểm",
+    }, {
+        row2: {
+            item_code: "PK-LOI", selection_group: "loai_ban_le",
+            selection_value: "Bản lề lạ",
+        },
+    });
+    REGISTERED["AL Accessory Set"].refresh(frm);
+    flushPassiveWarn();
+    eq(metaRow1.options, "Khóa đơn điểm\nKhóa đa điểm");
+    eq(metaRow2.options, "Bản lề Cối\nBản lề 3D");
+    eq(sandbox.locals[CD].row2.selection_value, "Bản lề lạ",
+        "giá trị lạ phải được giữ nguyên");
+    eq(setValueCalls.length, 0);
+    eq(alerts.length, 1);
+    if (alerts[0].message.indexOf("PK-LOI") < 0
+            || alerts[0].message.indexOf("PK-OK") >= 0) {
+        throw new Error("chỉ dòng lỗi được nêu tên: " + alerts[0].message);
+    }
+});
+
+check("thụ động — items_add dòng chép có biến đã xoá ⇒ giữ dữ liệu dòng chép", () => {
+    resetRow({
+        item_code: "PK-GOC", selection_group: "loai_khoa",
+        selection_value: "Khóa đơn điểm",
+    }, {
+        row2: {
+            item_code: "PK-CHEP", selection_group: "bien_xoa",
+            selection_value: "Khóa đơn điểm",
+        },
+    });
+    REGISTERED["AL Accessory Set"].items_add(frm, CD, "row2");
+    flushPassiveWarn();
+    eq(sandbox.locals[CD].row2.selection_group, "bien_xoa",
+        "⛔ xoá nhóm của dòng chép");
+    eq(sandbox.locals[CD].row2.selection_value, "Khóa đơn điểm",
+        "⛔ xoá giá trị của dòng chép");
+    eq(setValueCalls.length, 0);
+    eq(alerts.length, 1);
+    if (alerts[0].message.indexOf("PK-CHEP") < 0) {
+        throw new Error("cảnh báo phải nêu tên dòng chép: " + alerts[0].message);
+    }
+});
+
+check("thụ động — grid-row-render dòng có giá trị lạ ⇒ giữ nguyên, ⛔ set_value", () => {
+    resetRow({
+        item_code: "PK-GOC", selection_group: "loai_khoa",
+        selection_value: "",
+    });
+    REGISTERED["AL Accessory Set"].refresh(frm);
+    flushPassiveWarn();
+    alerts.length = 0;
+    sandbox.locals[CD].row2.item_code = "PK-VE";
+    sandbox.locals[CD].row2.selection_group = "loai_ban_le";
+    sandbox.locals[CD].row2.selection_value = "Bản lề lạ";
+    frm.$wrapper.trigger("grid-row-render",
+        { doc: sandbox.locals[CD].row2 });
+    flushPassiveWarn();
+    eq(metaRow2.options, "Bản lề Cối\nBản lề 3D");
+    eq(sandbox.locals[CD].row2.selection_value, "Bản lề lạ");
+    eq(setValueCalls.length, 0);
+    eq(alerts.length, 1);
+});
+
+check("chủ động — đổi Nhóm lựa chọn sang biến đã xoá ⇒ vẫn xoá nhóm + giá trị như cũ", () => {
+    resetRow({
+        item_code: "PK-A", selection_group: "loai_khoa",
+        selection_value: "Khóa đơn điểm",
+    });
+    REGISTERED[CD].selection_group(frm, CD, "row1");
+    // Đổi sang nhóm khác: người dùng chủ động ⇒ được phép xoá dữ liệu cũ.
+    sandbox.locals[CD].row1.selection_group = "bien_xoa";
+    REGISTERED[CD].selection_group(frm, CD, "row1");
+    eq(sandbox.locals[CD].row1.selection_group, "");
+    eq(sandbox.locals[CD].row1.selection_value, "");
+    eq(alerts.length, 1);
+    if (alerts[0].message.indexOf("không còn trong Thư viện biến") < 0) {
+        throw new Error("câu báo sai: " + alerts[0].message);
+    }
+    eq(setValueCalls, [
+        [CD, "row1", "selection_value", ""],
+        [CD, "row1", "selection_group", ""],
+    ]);
+});
+
+check("chủ động — đổi sang nhóm khác có giá trị lạ ⇒ xoá giá trị, giữ nhóm; chọn lại nhóm cũ giá trị hợp lệ thì giữ", () => {
+    resetRow({
+        item_code: "PK-A", selection_group: "loai_khoa",
+        selection_value: "Khóa ba điểm",
+    });
+    REGISTERED[CD].selection_group(frm, CD, "row1");
+    eq(sandbox.locals[CD].row1.selection_group, "loai_khoa");
+    eq(sandbox.locals[CD].row1.selection_value, "");
+    eq(setValueCalls, [[CD, "row1", "selection_value", ""]]);
+
+    resetRow({
+        item_code: "PK-B", selection_group: "loai_khoa",
+        selection_value: "Khóa đơn điểm",
+    });
+    REGISTERED[CD].selection_group(frm, CD, "row1");
+    eq(sandbox.locals[CD].row1.selection_value, "Khóa đơn điểm",
+        "chọn lại đúng nhóm cũ, giá trị còn hợp lệ thì ⛔ xoá");
+    eq(setValueCalls.length, 0);
+});
+
+check("chủ động — xoá trống Nhóm lựa chọn ⇒ xoá ô Lựa chọn như cũ", () => {
+    resetRow({
+        item_code: "PK-A", selection_group: "",
+        selection_value: "Khóa đơn điểm",
+    });
+    REGISTERED[CD].selection_group(frm, CD, "row1");
+    eq(apiCalls.length, 0);
+    eq(sandbox.locals[CD].row1.selection_value, "");
+    eq(setValueCalls, [[CD, "row1", "selection_value", ""]]);
+    eq(alerts.length, 0);
 });
 
 console.log("\n" + "=".repeat(60));

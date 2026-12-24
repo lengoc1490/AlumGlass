@@ -1504,7 +1504,8 @@ class _FakeQuotationDoc:
             self._data[key] = value
 
 
-def _setup_update_stubs(module, existing_doc, allow_write=True, item_image=""):
+def _setup_update_stubs(module, existing_doc, allow_write=True, item_image="",
+                        line_edits_field=True):
     frappe_mod = module.frappe
     state = {"new_doc": 0, "list_filters": None, "permissions": []}
 
@@ -1540,8 +1541,14 @@ def _setup_update_stubs(module, existing_doc, allow_write=True, item_image=""):
     frappe_mod.get_all = _get_all
     frappe_mod.get_list = lambda *a, **k: []
     frappe_mod.get_doc = lambda doctype, name: existing_doc if doctype == "Quotation" else None
+    # Site chưa migrate field `al_line_edits` ⇒ giả lập meta chưa có field đó.
+    def _has_field(fieldname):
+        if fieldname == "al_line_edits":
+            return line_edits_field
+        return True
+
     frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
-        has_field=lambda fieldname: True, fields=[])
+        has_field=_has_field, fields=[])
     frappe_mod.db = types.SimpleNamespace(
         exists=_exists, get_value=_get_value, get_single_value=lambda *a, **k: None)
     frappe_mod.has_permission = lambda *a, **k: allow_write
@@ -1767,6 +1774,140 @@ def test_update_quotation_syncs_image_fields_and_clear_flag():
     fallback_item = _update_with(fallback_row, item_image="/files/item.png")
     assert fallback_item["image"] == "/files/item.png", fallback_item
     print("ok - update lưu đúng ảnh (đổi/xoá) + mô tả/số lượng/đơn giá/Mã KH")
+
+
+def test_update_quotation_persists_latest_params_and_line_edits():
+    """Cập nhật báo giá giữ đúng tham số + sửa tay dòng kết quả mới nhất."""
+    module, _ = _load_module()
+    draft = _FakeQuotationDoc("QTN-01", {
+        "docstatus": 0, "company": "CT1", "items": [],
+        "taxes": [{"name": "TAX-OLD"}],
+    })
+    _setup_update_stubs(module, draft)
+    row = _sample_quotation_row()
+    result = {
+        "lines": [{
+            "item_code": "SP-MOI", "item_name": "Cửa mới",
+            "cost_bucket": "VL_PK", "qty": 3, "total_qty": 3,
+            "unit": "Bộ", "unit_price": 100, "line_total": 300,
+            "color": "GREEN", "supplier_location": "NM",
+            "install_position": "Trong nhà", "cut_angle": "45°",
+            "note": "Ghi chú dòng",
+        }],
+        "cost_template": {"GIA_BAN": 1200, "GIA_VAT": 1320},
+        "total_weight": 7.5,
+        "errors": {},
+    }
+    row.update({
+        "qty": 2, "uom": "Bộ", "price_before_vat": 1200,
+        "unit_price": 1200, "amount": 2400,
+        "result": result, "al_bom_result": json.dumps(result),
+        # Một số luồng chỉ gửi object `vars` thay vì chuỗi `al_bom_vars`.
+        "al_bom_vars": "",
+        "vars": {"W_mm": 2400, "accessory_set": "ACC-B"},
+    })
+    module.update_quotation_from_rows(
+        quotation="QTN-01", customer="KH-1",
+        transaction_date="2026-12-21", valid_till="",
+        note="", vat_rate=0, rows=json.dumps([row]),
+        payment_terms="", project="", contact_person="",
+        contact_mobile="", contact_email="", customer_address="",
+        price_list="Standard Selling", currency="VND",
+        prepared_by="tester@example.com", taxes_and_charges="",
+        payment_terms_template="",
+    )
+    item = draft.get("items")[0]
+    assert json.loads(item["al_bom_vars"]) == {
+        "W_mm": 2400, "accessory_set": "ACC-B"}, item["al_bom_vars"]
+    saved = json.loads(item["al_bom_result"])
+    line = saved["lines"][0]
+    assert line["qty"] == 3 and line["color"] == "GREEN", line
+    assert line["supplier_location"] == "NM", line
+    assert line["install_position"] == "Trong nhà", line
+    assert line["cut_angle"] == "45°" and line["note"] == "Ghi chú dòng", line
+    assert saved["total_weight"] == 7.5, saved
+    assert item["al_gia_ban"] == 1200 and item["al_gia_vat"] == 1320, item
+    assert item["rate"] == 1200 and item["qty"] == 2, item
+    assert item["al_calc_status"] == "Success", item
+    print("ok - cập nhật báo giá lưu đủ tham số + kết quả sửa tay mới nhất")
+
+
+def test_quotation_item_to_row_restores_line_edits():
+    """`al_line_edits` đã lưu → `line_edits` dict khi tải lại (dữ liệu cũ ⇒ {})."""
+    module, _ = _load_module()
+    edits = {"slug:khung": {
+        "qty": 3, "color": "WHITE", "supplier_location": "NM",
+        "install_position": "Trong nhà", "cut_angle": "45°", "note": "Ghi chú",
+    }}
+    base = {
+        "name": "QI-1", "item_code": "SP-01", "item_name": "Cửa",
+        "qty": 1, "rate": 100, "al_bom": "BOM-1",
+        "al_bom_result": json.dumps({"lines": [], "cost_template": {"GIA_BAN": 100}}),
+    }
+    row = module._quotation_item_to_row(
+        dict(base, al_line_edits=json.dumps(edits, ensure_ascii=False)), 1)
+    assert row["line_edits"] == edits, row["line_edits"]
+    assert json.loads(row["al_line_edits"]) == edits, row["al_line_edits"]
+    # Nhận cả dict (không chỉ chuỗi JSON).
+    row_dict = module._quotation_item_to_row(dict(base, al_line_edits=edits), 2)
+    assert row_dict["line_edits"] == edits, row_dict["line_edits"]
+    # Dữ liệu cũ (field trống) ⇒ {} không lỗi.
+    row_old = module._quotation_item_to_row(dict(base), 3)
+    assert row_old["line_edits"] == {}, row_old["line_edits"]
+    assert row_old["al_line_edits"] == "", row_old["al_line_edits"]
+    # JSON hỏng / không phải dict / quá 128 KB ⇒ {} an toàn.
+    for bad in ("{hỏng", "[1, 2]", '"chuỗi"', 123,
+                {"x": {"qty": 1}, "lớn": "a" * (128 * 1024)}):
+        row_bad = module._quotation_item_to_row(dict(base, al_line_edits=bad), 4)
+        assert row_bad["line_edits"] == {}, (bad, row_bad["line_edits"])
+    print("ok - _quotation_item_to_row trả line_edits dict, dữ liệu cũ/hỏng/quá lớn ⇒ {}")
+
+
+def test_update_quotation_persists_line_edits_field():
+    """Cập nhật báo giá ghi `al_line_edits` JSON; dữ liệu hỏng/lớn bỏ an toàn."""
+    module, _ = _load_module()
+    edits = {"slug:canh": {"qty": 2, "note": "Sửa tay"}}
+
+    def _save_with(row, line_edits_field=True):
+        draft = _FakeQuotationDoc("QTN-01", {
+            "docstatus": 0, "company": "CT1", "items": [],
+            "taxes": [{"name": "TAX-OLD"}],
+        })
+        _setup_update_stubs(module, draft, line_edits_field=line_edits_field)
+        result = module.update_quotation_from_rows(
+            quotation="QTN-01", customer="KH-1",
+            transaction_date="2026-12-21", valid_till="",
+            note="", vat_rate=0, rows=json.dumps([row]),
+            payment_terms="", project="", contact_person="",
+            contact_mobile="", contact_email="", customer_address="",
+            price_list="Standard Selling", currency="VND",
+            prepared_by="tester@example.com", taxes_and_charges="",
+            payment_terms_template="",
+        )
+        assert result["updated"] is True, result
+        return draft.get("items")[0]
+
+    row = dict(_sample_quotation_row(), line_edits=edits)
+    item = _save_with(row)
+    assert json.loads(item["al_line_edits"]) == edits, item["al_line_edits"]
+    # Nhận chuỗi JSON ở `line_edits` hoặc ở `al_line_edits`.
+    row_json = dict(_sample_quotation_row(),
+                    line_edits=json.dumps(edits, ensure_ascii=False))
+    assert json.loads(_save_with(row_json)["al_line_edits"]) == edits
+    row_alt = dict(_sample_quotation_row())
+    row_alt["al_line_edits"] = json.dumps(edits, ensure_ascii=False)
+    assert json.loads(_save_with(row_alt)["al_line_edits"]) == edits
+    # Rỗng/hỏng/không phải dict/quá lớn ⇒ "{}" (không lỗi lưu).
+    for bad in (None, "", "{hỏng", [1], "chuỗi",
+                {"lớn": "a" * (128 * 1024 + 1)}):
+        row_bad = dict(_sample_quotation_row(), line_edits=bad)
+        assert _save_with(row_bad)["al_line_edits"] == "{}", bad
+    # Site chưa migrate field ⇒ bỏ khoá để ⛔ lỗi insert, vẫn lưu dòng.
+    row_no_field = dict(_sample_quotation_row(), line_edits=edits)
+    item_no_field = _save_with(row_no_field, line_edits_field=False)
+    assert "al_line_edits" not in item_no_field, item_no_field
+    assert item_no_field["item_code"] == "SP-MOI", item_no_field
+    print("ok - lưu báo giá ghi al_line_edits JSON, bỏ an toàn khi hỏng/lớn/chưa có field")
 
 
 def test_load_quotation_reflects_direct_edits_and_bom_version():
@@ -2106,6 +2247,280 @@ def test_batch_preview_results_errors_and_shared_checks():
         raise AssertionError("lần gọi hợp lệ không được ném: %s" % exc)
 
 
+def test_get_bom_config_selection_variables_follow_accessory_set():
+    """Biến lựa chọn + required bám đúng bộ phụ kiện đang chọn (2026-12-24)."""
+    module, frappe_mod = _load_module()
+    bom_state = {
+        "name": "BOM-1", "bom_code": "BOM-1", "bom_name": "Cửa A",
+        "product_type": "", "profile_system": "",
+        "default_accessory_set": "ACC-DEFAULT", "variable_set": "",
+        "default_cost_template": "", "representative_item": "",
+        "current_version": "",
+    }
+    acc_sets = {
+        "ACC-A": _FakeQuotationDoc("ACC-A", {
+            "name": "ACC-A", "set_code": "ACC-A", "set_name": "Bộ A",
+            "brand": "DRAHO",
+            "items": [
+                {"selection_group": "khoa", "selection_value": "Đơn",
+                 "is_required": 1},
+                {"selection_group": "khoa", "selection_value": "Đa",
+                 "is_required": 0},
+                {"selection_group": "ban_le", "selection_value": "Cối"},
+            ],
+        }),
+        "ACC-B": _FakeQuotationDoc("ACC-B", {
+            "name": "ACC-B", "set_code": "ACC-B", "set_name": "Bộ B",
+            "brand": "DRAHO",
+            "items": [
+                {"selection_group": "khoa", "selection_value": "Khác",
+                 "is_required": 0},
+                {"selection_group": "tay_nam", "selection_value": "Chữ D",
+                 "is_required": 1},
+            ],
+        }),
+        "ACC-DEFAULT": _FakeQuotationDoc("ACC-DEFAULT", {
+            "name": "ACC-DEFAULT", "set_code": "ACC-DEFAULT",
+            "set_name": "Bộ mặc định", "brand": "DRAHO",
+            "items": [
+                {"selection_group": "mac_dinh", "selection_value": "Có",
+                 "is_required": 1},
+            ],
+        }),
+    }
+    lib_rows = [
+        {"name": "khoa", "var_label": "Loại khóa", "var_type": "Select",
+         "select_options": "Giá trị cứng A\nGiá trị cứng B",
+         "default_value": "Giá trị cứng A", "group_label": "Phụ kiện",
+         "link_doctype": "", "is_system": 0, "is_input": 0},
+        {"name": "ban_le", "var_label": "Loại bản lề", "var_type": "Select",
+         "select_options": "Cứng C\nCứng D", "default_value": "",
+         "group_label": "Phụ kiện", "link_doctype": "", "is_system": 0,
+         "is_input": 0},
+        {"name": "tay_nam", "var_label": "Loại tay nắm", "var_type": "Select",
+         "select_options": "Cứng E", "default_value": "",
+         "group_label": "Phụ kiện", "link_doctype": "", "is_system": 0,
+         "is_input": 0},
+        {"name": "mac_dinh", "var_label": "Lựa chọn mặc định",
+         "var_type": "Select", "select_options": "Có\nKhông",
+         "default_value": "", "group_label": "Phụ kiện", "link_doctype": "",
+         "is_system": 0, "is_input": 0},
+    ]
+
+    def _get_doc(doctype, name=None, *a, **k):
+        if doctype == "AL BOM":
+            return _FakeQuotationDoc(name or "BOM-1", bom_state)
+        if doctype == "AL Accessory Set":
+            return acc_sets.get(name)
+        return None
+
+    def _get_all(doctype, filters=None, fields=None, **kw):
+        if doctype == "AL Variable Library":
+            wanted = (filters or {}).get("name", ["in", []])
+            names = wanted[1] if isinstance(wanted, list) and len(wanted) > 1 else []
+            return [r for r in lib_rows if r["name"] in names]
+        if doctype == "AL Accessory Set" and filters:
+            for key in ("set_code", "set_name"):
+                if key in filters:
+                    return [{"name": code} for code, d in acc_sets.items()
+                            if d.get(key) == filters[key]]
+        return []
+
+    frappe_mod.get_doc = _get_doc
+    frappe_mod.get_all = _get_all
+    frappe_mod.has_permission = lambda *a, **k: True
+    frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=lambda fieldname: True, fields=[])
+    frappe_mod.db = types.SimpleNamespace(
+        exists=lambda *a, **k: True,
+        get_value=lambda *a, **k: None,
+        get_single_value=lambda *a, **k: None,
+    )
+    module._bucket_meta_by_code = lambda: {}
+    module._bucket_names = lambda: {}
+    module._cost_line_labels = lambda: {}
+    frappe_mod.local = types.SimpleNamespace()
+
+    # Chọn bộ A: 2 nhóm khoa + ban_le; khoa required=1, ban_le thiếu field
+    # is_required ⇒ 0 (không lỗi); options lấy giá trị trong bộ, ⛔ cứng thư viện.
+    cfg_a = module.get_bom_config("BOM-1", accessory_set="ACC-A")
+    by_name_a = {v["var_name"]: v for v in cfg_a["selection_variables"]}
+    assert list(by_name_a) == ["khoa", "ban_le"], by_name_a
+    assert by_name_a["khoa"]["required"] == 1, by_name_a["khoa"]
+    assert by_name_a["khoa"]["select_options"] == "Đơn\nĐa", by_name_a["khoa"]
+    assert by_name_a["khoa"]["default_value"] == "", by_name_a["khoa"]
+    assert by_name_a["ban_le"]["required"] == 0, by_name_a["ban_le"]
+    assert by_name_a["ban_le"]["select_options"] == "Cối", by_name_a["ban_le"]
+    assert cfg_a["accessory_set"] == "ACC-A", cfg_a["accessory_set"]
+
+    # Cùng request, đổi sang bộ B ⇒ danh sách biến/lựa chọn đổi theo, ⛔ cache
+    # bộ A. Truyền tên bộ ("Bộ B") cũng resolve được.
+    cfg_b = module.get_bom_config("BOM-1", accessory_set="Bộ B")
+    by_name_b = {v["var_name"]: v for v in cfg_b["selection_variables"]}
+    assert list(by_name_b) == ["khoa", "tay_nam"], by_name_b
+    assert by_name_b["khoa"]["required"] == 0, by_name_b["khoa"]
+    assert by_name_b["khoa"]["select_options"] == "Khác", by_name_b["khoa"]
+    assert by_name_b["tay_nam"]["required"] == 1, by_name_b["tay_nam"]
+    assert cfg_b["accessory_set"] == "ACC-B", cfg_b["accessory_set"]
+
+    # Không truyền accessory_set ⇒ dùng bộ mặc định của BOM.
+    cfg_default = module.get_bom_config("BOM-1")
+    names_default = [v["var_name"] for v in cfg_default["selection_variables"]]
+    assert names_default == ["mac_dinh"], names_default
+    assert cfg_default["selection_variables"][0]["required"] == 1
+    print("ok - biến lựa chọn phụ kiện bám bộ đang chọn + required theo is_required")
+
+
+def test_get_bom_config_cost_template_unit_snapshot_and_live():
+    """ĐVT khoản mục: snapshot cũ bù theo template, trống ⇒ VNĐ (2026-12-24)."""
+    module, frappe_mod = _load_module()
+    bom_state = {
+        "name": "BOM-1", "bom_code": "BOM-1", "bom_name": "Cửa A",
+        "product_type": "", "profile_system": "",
+        "default_accessory_set": "", "variable_set": "",
+        "default_cost_template": "CT-1", "representative_item": "",
+        "current_version": "V1",
+    }
+    snap = {
+        "template_code": "CT-1", "template_name": "Mẫu chuẩn",
+        "items": [
+            {"line_code": "TONG_VL", "line_label": "Tổng vật liệu",
+             "calc_formula": "VL_NHOM", "sort_order": 1,
+             "is_subtotal": 1},
+            {"line_code": "TONG_M2", "line_label": "Tổng diện tích",
+             "calc_formula": "(W_mm/1000)*(H_mm/1000)", "sort_order": 2},
+        ],
+    }
+    version_state = _FakeQuotationDoc("V1", {
+        "bom": "BOM-1", "version_name": "v1.0",
+        "cost_template_snapshot": json.dumps(snap),
+    })
+
+    def _get_doc(doctype, name=None, *a, **k):
+        if doctype == "AL BOM":
+            return _FakeQuotationDoc(name or "BOM-1", bom_state)
+        if doctype == "AL BOM Version":
+            return version_state
+        if doctype == "AL Cost Template" and name == "CT-LIVE":
+            return _FakeQuotationDoc("CT-LIVE", {
+                "template_code": "CT-LIVE", "template_name": "Mẫu sống",
+                "items": [
+                    {"line_code": "TONG_M2", "line_label": "Tổng diện tích",
+                     "unit": "m2", "calc_formula": "x", "sort_order": 1},
+                    {"line_code": "GIA_VAT", "line_label": "Giá bán có VAT",
+                     "unit": "", "calc_formula": "y", "sort_order": 2},
+                ],
+            })
+        return None
+
+    def _get_all(doctype, filters=None, fields=None, **kw):
+        if doctype == "AL Cost Template Item":
+            return [
+                {"line_code": "TONG_M2", "unit": "m2"},
+                {"line_code": "TONG_VL", "unit": ""},
+            ]
+        return []
+
+    frappe_mod.get_doc = _get_doc
+    frappe_mod.get_all = _get_all
+    frappe_mod.has_permission = lambda *a, **k: True
+    frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=lambda fieldname: True, fields=[])
+    frappe_mod.db = types.SimpleNamespace(
+        exists=lambda *a, **k: True,
+        get_value=lambda *a, **k: None,
+        get_single_value=lambda *a, **k: None,
+    )
+    module._bucket_meta_by_code = lambda: {}
+    module._bucket_names = lambda: {}
+    module._cost_line_labels = lambda: {}
+    module._summary_role_for_cost_line = lambda *a, **k: ""
+
+    cfg = module.get_bom_config("BOM-1")
+    items = {x["line_code"]: x for x in cfg["cost_template_items"]}
+    assert items["TONG_M2"]["unit"] == "m2", items["TONG_M2"]
+    assert items["TONG_M2"]["unit_is_currency"] == 0, items["TONG_M2"]
+    assert items["TONG_VL"]["unit"] == "VNĐ", items["TONG_VL"]
+    assert items["TONG_VL"]["unit_is_currency"] == 1, items["TONG_VL"]
+
+    # Không có version (fallback template sống) ⇒ đọc unit từ chính template.
+    bom_state["default_cost_template"] = "CT-LIVE"
+    bom_state["current_version"] = ""
+    cfg_live = module.get_bom_config("BOM-1")
+    live_items = {x["line_code"]: x for x in cfg_live["cost_template_items"]}
+    assert live_items["TONG_M2"]["unit"] == "m2", live_items["TONG_M2"]
+    assert live_items["TONG_M2"]["unit_is_currency"] == 0, live_items["TONG_M2"]
+    assert live_items["GIA_VAT"]["unit"] == "VNĐ", live_items["GIA_VAT"]
+    assert live_items["GIA_VAT"]["unit_is_currency"] == 1, live_items["GIA_VAT"]
+    print("ok - cost_template_items có ĐVT: snapshot cũ bù theo template, trống ⇒ VNĐ")
+
+
+def test_normalize_cost_template_unit_dien_tich_theo_nhan():
+    """ĐVT: `unit` khai tường minh thắng; trống + nhãn diện tích ⇒ m2, còn lại VNĐ."""
+    module, frappe_mod = _load_module()
+    assert module._normalize_cost_template_unit("") == ("VNĐ", 1)
+    assert module._normalize_cost_template_unit("", "Tổng diện tích") == ("m2", 0)
+    assert module._normalize_cost_template_unit("", "DIỆN TÍCH KÍNH") == ("m2", 0)
+    assert module._normalize_cost_template_unit("", "Total area") == ("m2", 0)
+    assert module._normalize_cost_template_unit("", "Tổng vật liệu") == ("VNĐ", 1)
+    # Khai tường minh thì giữ đúng chuỗi người dùng khai.
+    assert module._normalize_cost_template_unit("m2", "Tổng diện tích") == ("m2", 0)
+    assert module._normalize_cost_template_unit("VNĐ", "Tổng diện tích") == ("VNĐ", 1)
+    assert module._normalize_cost_template_unit("kg", "") == ("kg", 0)
+
+    # get_bom_config: snapshot thiếu unit lẫn line_label ⇒ nhãn lấy từ metadata
+    # vẫn suy được m2 cho dòng diện tích, không thành VNĐ.
+    bom_state = {
+        "name": "BOM-1", "bom_code": "BOM-1", "bom_name": "Cửa A",
+        "product_type": "", "profile_system": "",
+        "default_accessory_set": "", "variable_set": "",
+        "default_cost_template": "CT-1", "representative_item": "",
+        "current_version": "V1",
+    }
+    snap = {
+        "template_code": "CT-1", "template_name": "Mẫu chuẩn",
+        "items": [
+            {"line_code": "DT_KHAC", "line_label": "",
+             "calc_formula": "x", "sort_order": 1},
+            {"line_code": "TONG_VL", "line_label": "Tổng vật liệu",
+             "calc_formula": "y", "sort_order": 2},
+        ],
+    }
+    version_state = _FakeQuotationDoc("V1", {
+        "bom": "BOM-1", "version_name": "v1.0",
+        "cost_template_snapshot": json.dumps(snap),
+    })
+
+    def _get_doc(doctype, name=None, *a, **k):
+        if doctype == "AL BOM":
+            return _FakeQuotationDoc(name or "BOM-1", bom_state)
+        if doctype == "AL BOM Version":
+            return version_state
+        return None
+
+    frappe_mod.get_doc = _get_doc
+    frappe_mod.get_all = lambda *a, **k: []
+    frappe_mod.has_permission = lambda *a, **k: True
+    frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=lambda fieldname: True, fields=[])
+    frappe_mod.db = types.SimpleNamespace(
+        exists=lambda *a, **k: True,
+        get_value=lambda *a, **k: None,
+        get_single_value=lambda *a, **k: None,
+    )
+    module._bucket_meta_by_code = lambda: {}
+    module._bucket_names = lambda: {}
+    module._cost_line_labels = lambda: {"DT_KHAC": "Diện tích khác"}
+    module._summary_role_for_cost_line = lambda *a, **k: ""
+    cfg = module.get_bom_config("BOM-1")
+    items = {x["line_code"]: x for x in cfg["cost_template_items"]}
+    assert items["DT_KHAC"]["unit"] == "m2", items["DT_KHAC"]
+    assert items["DT_KHAC"]["unit_is_currency"] == 0, items["DT_KHAC"]
+    assert items["TONG_VL"]["unit"] == "VNĐ", items["TONG_VL"]
+    assert items["TONG_VL"]["unit_is_currency"] == 1, items["TONG_VL"]
+    print("ok - ĐVT dòng diện tích suy từ nhãn khoản mục, không thành VNĐ")
+
+
 def test_request_cache_per_request_and_no_mutation_leak():
     """Cache metadata treo ở frappe.local: dùng lại trong 1 request, tách request, trả bản sao."""
     module, frappe_mod = _load_module()
@@ -2184,10 +2599,16 @@ def main():
         test_load_quotation_for_pricing_flags,
         test_update_quotation_guard_submitted_and_update_items,
         test_update_quotation_syncs_image_fields_and_clear_flag,
+        test_update_quotation_persists_latest_params_and_line_edits,
+        test_quotation_item_to_row_restores_line_edits,
+        test_update_quotation_persists_line_edits_field,
         test_load_quotation_reflects_direct_edits_and_bom_version,
         test_get_bom_config_doc_reads_current_data_each_call,
+        test_get_bom_config_selection_variables_follow_accessory_set,
+        test_get_bom_config_cost_template_unit_snapshot_and_live,
         test_batch_meta_dedupes_and_isolates_row_errors,
         test_batch_preview_results_errors_and_shared_checks,
+        test_normalize_cost_template_unit_dien_tich_theo_nhan,
         test_request_cache_per_request_and_no_mutation_leak,
     ]
     passed = 0

@@ -656,6 +656,7 @@ class BomOrchestrator:
         self.b2_prefetch_master_data()
         self.b3_build_formulas()
         self.b4_calculate_bom_items()
+        self._apply_line_edits()
         self.b5_aggregate_cost_buckets()
         self.b6_calculate_cost_template()
         # B7 là đường GHI DUY NHẤT của engine — preview (persist=False) bỏ hẳn
@@ -1307,9 +1308,15 @@ class BomOrchestrator:
             (khoá = tên biến, do b1 gom từ `al_bom_vars` của báo giá / dialog);
             khớp `selection_value` mới append, khác thì bỏ dòng + ghi lý do vào
             `self.accessory_selection_trace`.
-          · Thiếu lựa chọn / dữ liệu bộ sai ⇒ ghi lỗi vào `bom_engine_errors`
-            (cơ chế lỗi structured hiện có — hiện banner "Tính giá có lỗi" ở
-            dialog) và bỏ dòng để B4/B5 không tính tiền.
+          · Nhóm lựa chọn chỉ BẮT BUỘC khi trong bộ có ít nhất 1 dòng cùng
+            nhóm được đánh dấu `is_required=1` (thiếu field ⇒ 0 = tuỳ chọn).
+            Nhóm bắt buộc mà chưa chọn ⇒ ghi lỗi `phu_kien_thieu_lua_chon`
+            và bỏ các dòng của nhóm; nhóm tuỳ chọn mà chưa chọn ⇒ chỉ bỏ dòng
+            kèm vết trace, ⛔ chặn tính giá.
+          · Dữ liệu bộ sai (thiếu 1 trong 2 cột, biến không tồn tại/không phải
+            Select) ⇒ ghi lỗi vào `bom_engine_errors` (cơ chế lỗi structured
+            hiện có — hiện banner "Tính giá có lỗi" ở dialog) và bỏ dòng để
+            B4/B5 không tính tiền.
         """
         acc_code = self.accessory_set_code
         if not acc_code and bom:
@@ -1350,6 +1357,33 @@ class BomOrchestrator:
             if value is None:
                 return ""
             return str(value).strip()
+
+        def _row_value(row, fieldname, default=""):
+            """Đọc field của dòng phụ kiện an toàn (dict / Document / thiếu field)."""
+            try:
+                value = row.get(fieldname, default)
+            except Exception:
+                value = getattr(row, fieldname, default)
+            return default if value is None else value
+
+        def _row_is_required(row):
+            """Cờ `is_required` của dòng — thiếu field/sai kiểu ⇒ 0 (tuỳ chọn)."""
+            value = _row_value(row, "is_required", 0)
+            if isinstance(value, str):
+                return value.strip().lower() in ("1", "true", "yes", "on")
+            try:
+                return bool(int(value or 0))
+            except (TypeError, ValueError):
+                return False
+
+        # Nhóm lựa chọn nào là BẮT BUỘC: chỉ khi trong bộ có ít nhất 1 dòng
+        # cùng nhóm được đánh dấu `is_required=1`. Quét trước toàn bộ dòng để
+        # quyết định theo NHÓM chứ không theo từng dòng.
+        required_groups = set()
+        for acc_row in (acc_doc.get("items") or []):
+            group_name = str(_row_value(acc_row, "selection_group", "") or "").strip()
+            if group_name and _row_is_required(acc_row):
+                required_groups.add(group_name)
 
         # ← Resolve 1 LẦN trước vòng lặp (không phải per-accessory-row).
         missing_selection = {}
@@ -1398,11 +1432,18 @@ class BomOrchestrator:
                 if not chosen:
                     label_phrase = ("«%s»" % var_label) if var_label else (
                         "biến ở ô «Nhóm lựa chọn»")
-                    missing_selection.setdefault(group, label_phrase)
-                    trace.append(
-                        "Bộ phụ kiện «%s»: bỏ dòng «%s» (%s) vì chưa chọn %s."
-                        % (acc_name, slug, row_label, label_phrase)
-                    )
+                    if group in required_groups:
+                        missing_selection.setdefault(group, label_phrase)
+                        trace.append(
+                            "Bộ phụ kiện «%s»: bỏ dòng «%s» (%s) vì chưa chọn %s."
+                            % (acc_name, slug, row_label, label_phrase)
+                        )
+                    else:
+                        trace.append(
+                            "Bộ phụ kiện «%s»: bỏ dòng «%s» (%s) vì chưa chọn "
+                            "%s (nhóm không bắt buộc)."
+                            % (acc_name, slug, row_label, label_phrase)
+                        )
                     continue
                 if chosen != selected_required:
                     trace.append(
@@ -5528,6 +5569,123 @@ class BomOrchestrator:
                     "cấu hình (chia khung/ghép kính)." % (slug, area, max_area)
                 )
 
+    def _apply_line_edits(self):
+        """Áp sửa tay dòng vật tư từ Pricing Center (chỉ preview).
+
+        `params["line_edits"]` là map `{ "slug:<slug>" | "idx:<n>": {qty?,
+        color?, supplier_location?, install_position?, cut_angle?, note?} }`
+        (chuỗi JSON hoặc dict; hỏng/không phải dict ⇒ bỏ qua). Chạy SAU B4 và
+        TRƯỚC B5 để bucket + cost template (GIA_BAN/GIA_VAT/TONG_M2…) tính
+        lại theo SL mới, đúng con số người dùng đang thấy.
+
+        Sửa SL: tính lại `total_qty = unit_qty * qty` (thiếu `unit_qty` ⇒ suy
+        `total_qty cũ / qty cũ`, cuối cùng fallback 1) và `line_total =
+        total_qty * unit_price`. Các trường màu/nơi cấp/vị trí lắp đặt/góc
+        cắt/ghi chú chỉ ghi đè chuỗi hiển thị (kể cả rỗng để xoá), ⛔ đổi giá.
+        """
+        if self.persist:
+            return
+        raw = (self.params or {}).get("line_edits")
+        if isinstance(raw, str):
+            if not raw.strip():
+                return
+            try:
+                raw = json.loads(raw)
+            except (ValueError, TypeError):
+                return
+        if not isinstance(raw, dict) or not raw:
+            return
+
+        def _has_value(value):
+            return value is not None and str(value).strip() != ""
+
+        def _to_number(value):
+            """Số hữu hạn từ giá trị thô; rỗng/sai/bool/NaN ⇒ None."""
+            if value is None or isinstance(value, bool):
+                return None
+            if isinstance(value, (int, float)):
+                number = float(value)
+            else:
+                text = str(value).strip()
+                if not text:
+                    return None
+                try:
+                    number = float(text.replace(",", "."))
+                except (ValueError, TypeError):
+                    return None
+            if not math.isfinite(number):
+                return None
+            return number
+
+        def _round_half_up(value, digits):
+            """Làm tròn nửa lên (giống `Math.round` phía client)."""
+            factor = 10 ** digits
+            if value >= 0:
+                return math.floor(value * factor + 0.5) / factor
+            return -math.floor(-value * factor + 0.5) / factor
+
+        nested_items = self.inputs.get("items")
+        for row_idx, row in enumerate(self.bom_result or []):
+            if not isinstance(row, dict):
+                continue
+            slug = str(row.get("slug") or "").strip()
+            override = raw.get("slug:%s" % slug) if slug else None
+            if not isinstance(override, dict):
+                override = raw.get("idx:%s" % row_idx)
+            if not isinstance(override, dict) or not override:
+                continue
+
+            if "qty" in override:
+                qty = _to_number(override.get("qty"))
+                if qty is not None:
+                    qty = max(qty, 0.0)
+                    old_qty = _to_number(row.get("qty")) or 0.0
+                    unit_qty = None
+                    if _has_value(row.get("unit_qty")):
+                        unit_qty = _to_number(row.get("unit_qty"))
+                    if unit_qty is None and old_qty > 0 and _has_value(
+                            row.get("total_qty")):
+                        old_total = _to_number(row.get("total_qty"))
+                        if old_total is not None:
+                            unit_qty = old_total / old_qty
+                    if unit_qty is None:
+                        unit_qty = 1.0
+                    total_qty = _round_half_up(unit_qty * qty, 6)
+                    unit_price = _to_number(row.get("unit_price")) or 0.0
+                    line_total = _round_half_up(total_qty * unit_price, 4)
+                    row["qty"] = qty
+                    row["unit_qty"] = unit_qty
+                    row["total_qty"] = total_qty
+                    row["line_total"] = line_total
+                    # Đồng bộ ngược vào inputs để B5/B6 + công thức khoản mục
+                    # đọc `{slug}__qty/...` hoặc `items.<slug>.*` thấy số mới.
+                    if slug:
+                        updated_fields = {
+                            "qty": qty,
+                            "unit_qty": unit_qty,
+                            "total_qty": total_qty,
+                            "line_total": line_total,
+                        }
+                        for fieldname, value in updated_fields.items():
+                            self.inputs["%s__%s" % (slug, fieldname)] = value
+                        if isinstance(nested_items, dict):
+                            nested_row = nested_items.get(slug)
+                            if isinstance(nested_row, dict):
+                                nested_row.update(updated_fields)
+
+            for fieldname in ("color", "supplier_location",
+                              "install_position", "cut_angle", "note"):
+                if fieldname not in override:
+                    continue
+                value = override.get(fieldname)
+                if isinstance(value, (dict, list)):
+                    continue
+                row[fieldname] = ("" if value is None else str(value)).strip()
+                if slug and isinstance(self.row_literals, dict):
+                    lit = self.row_literals.get(slug)
+                    if isinstance(lit, dict):
+                        lit[fieldname] = row[fieldname]
+
     # ══════════════════════════════════════════════════════════════════
     # B5: Aggregate Cost Buckets — gom line_total theo cost_bucket
     # ══════════════════════════════════════════════════════════════════
@@ -5670,6 +5828,7 @@ class BomOrchestrator:
                 "items": [{
                     "line_code": i.line_code,
                     "line_label": i.line_label,
+                    "unit": i.get("unit") or "",
                     "calc_formula": i.calc_formula,
                     "cost_bucket": i.cost_bucket,
                     "is_final_price": i.get("is_final_price", 0),

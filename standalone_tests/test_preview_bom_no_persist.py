@@ -576,6 +576,200 @@ def test_async_preview_khong_ghi_db_va_publish_dung_user():
     assert event["message"]["params_hash"] == result["calc_meta"]["params_hash"]
 
 
+# ═══════════════════════════════════════════════════════════════════
+# (viii) Sửa tay dòng vật tư (`line_edits`) — SL đồng bộ lại toàn bộ kết quả
+# ═══════════════════════════════════════════════════════════════════
+
+def _line(result, slug):
+    for line in result.get("lines") or []:
+        if line.get("slug") == slug:
+            return line
+    raise AssertionError("không có dòng %r trong %r" % (slug, result.get("lines")))
+
+
+def test_preview_line_edits_qty_doi_buckets_cost_template_va_dong():
+    """Tăng SL dòng kính ⇒ dòng, bucket VL_KINH, TONG_VL và GIA_BAN đổi theo."""
+    _prepare()
+    base_res = _preview()
+    edited = _preview(line_edits=json.dumps({
+        "slug:kinh_tren": {"qty": 4},
+    }))
+    glass = _line(edited, "kinh_tren")
+    assert glass["qty"] == 4, glass
+    assert glass["unit_qty"] == 2.0, glass
+    assert glass["total_qty"] == 8.0, glass
+    assert glass["line_total"] == 2400000.0, glass
+    assert edited["buckets"]["VL_KINH"] == 2400000.0, edited["buckets"]
+    assert edited["buckets"]["VL_NHOM"] == base_res["buckets"]["VL_NHOM"]
+    assert edited["cost_template"]["TONG_VL"] == 3600000.0, edited["cost_template"]
+    assert edited["cost_template"]["GIA_BAN"] == 4320000.0, edited["cost_template"]
+    assert edited["cost_template"]["GIA_VAT"] == 432000.0, edited["cost_template"]
+    assert edited["gia_ban"] == 4320000.0, edited["gia_ban"]
+    assert _line(edited, "vien_nhom")["line_total"] == 1200000.0
+    assert STUB.set_value_calls == [] and STUB.commit_count == 0
+
+
+def test_preview_line_edits_truong_hien_thi_khong_doi_gia():
+    """Màu/nơi cấp/vị trí/góc cắt/ghi chú chỉ ghi đè chuỗi, ⛔ đổi giá."""
+    _prepare()
+    base_res = _preview()
+    edited = _preview(line_edits=json.dumps({
+        "slug:vien_nhom": {
+            "color": "  Đen  ",
+            "supplier_location": " NCC A ",
+            "install_position": "Tầng 2",
+            "cut_angle": "45",
+            "note": " Ghi chú ",
+        },
+    }))
+    line = _line(edited, "vien_nhom")
+    assert line["color"] == "Đen", line
+    assert line["supplier_location"] == "NCC A", line
+    assert line["install_position"] == "Tầng 2", line
+    assert line["cut_angle"] == "45", line
+    assert line["note"] == "Ghi chú", line
+    for key in ("buckets", "cost_template", "gia_ban", "gia_vat"):
+        assert edited[key] == base_res[key], key
+    assert line["line_total"] == _line(base_res, "vien_nhom")["line_total"]
+
+    # Chuỗi rỗng có mặt trong override ⇒ XOÁ giá trị cũ.
+    cleared = _preview(line_edits=json.dumps({
+        "slug:vien_nhom": {"color": "", "note": "   "},
+    }))
+    cleared_line = _line(cleared, "vien_nhom")
+    assert cleared_line["color"] == "", cleared_line
+    assert cleared_line["note"] == "", cleared_line
+    assert cleared["buckets"] == base_res["buckets"]
+
+
+def test_preview_line_edits_json_hong_hoac_kieu_sai_bi_bo_qua():
+    """JSON hỏng / không phải dict ⇒ bỏ qua êm, kết quả y như không sửa."""
+    _prepare()
+    base_res = _preview()
+    for bad in ("{khong-phai-json", "[]", "123", 123, None):
+        result = _preview(line_edits=bad)
+        assert result["buckets"] == base_res["buckets"], bad
+        assert result["cost_template"] == base_res["cost_template"], bad
+        assert STUB.set_value_calls == []
+
+
+def test_preview_line_edits_khop_idx_va_suy_unit_qty():
+    """Khoá `idx:<n>` theo thứ tự dòng; thiếu `unit_qty` ⇒ suy từ tổng cũ."""
+    from alumglass.engine.bom_orchestrator import BomOrchestrator
+    orch = BomOrchestrator.__new__(BomOrchestrator)
+    orch.persist = False
+    orch.params = {"line_edits": json.dumps({
+        "idx:0": {"qty": 4},
+        "idx:1": {"qty": 3},
+    })}
+    orch.inputs = {}
+    orch.row_literals = {}
+    orch.bom_result = [
+        {"slug": "dong_co_unit", "qty": 2, "unit_qty": 2.5,
+         "total_qty": 5, "unit_price": 1000, "line_total": 5000},
+        {"slug": "dong_suy_unit", "qty": 2, "unit_qty": "",
+         "total_qty": 10, "unit_price": 1000, "line_total": 10000},
+    ]
+    orch._apply_line_edits()
+    first, second = orch.bom_result
+    assert first["qty"] == 4 and first["total_qty"] == 10, first
+    assert first["line_total"] == 10000, first
+    assert second["qty"] == 3 and second["unit_qty"] == 5, second
+    assert second["total_qty"] == 15 and second["line_total"] == 15000, second
+    assert orch.inputs["dong_suy_unit__total_qty"] == 15
+    assert orch.inputs["dong_suy_unit__line_total"] == 15000
+
+    # Thiếu cả unit_qty lẫn total_qty/qty cũ ⇒ fallback unit_qty = 1; SL âm
+    # bị chặn về 0.
+    orch.params = {"line_edits": json.dumps({
+        "slug:dong_moi": {"qty": -3},
+        "slug:dong_moi_2": {"qty": 3},
+    })}
+    orch.bom_result = [
+        {"slug": "dong_moi", "qty": 5, "unit_qty": 0, "total_qty": 0,
+         "unit_price": 1000, "line_total": 0},
+        {"slug": "dong_moi_2", "qty": 0, "total_qty": 0,
+         "unit_price": 1000, "line_total": 0},
+    ]
+    orch._apply_line_edits()
+    assert orch.bom_result[0]["qty"] == 0 and orch.bom_result[0]["total_qty"] == 0
+    assert orch.bom_result[1]["unit_qty"] == 1 and orch.bom_result[1]["total_qty"] == 3
+    assert orch.bom_result[1]["line_total"] == 3000
+
+
+def test_api_preview_bom_nhan_line_edits_va_khong_doc_cot_db():
+    """`preview_bom` nhận `line_edits` trong allowlist; đọc dòng DB ⛔ hỏi cột lạ."""
+    _prepare()
+    captured = []
+    original = STUB.db.get_value
+
+    def _spy(doctype, name, field, *args, **kwargs):
+        if doctype == "Quotation Item" and isinstance(field, (list, tuple)):
+            captured.append(list(field))
+        return original(doctype, name, field, *args, **kwargs)
+
+    STUB.db.get_value = _spy
+    try:
+        result = api.preview_bom("QI-0001", json.dumps(_params(
+            line_edits=json.dumps({"slug:kinh_tren": {"qty": 4}}))))
+    finally:
+        STUB.db.get_value = original
+    assert _line(result, "kinh_tren")["total_qty"] == 8.0, result["lines"]
+    assert captured, "phải đọc field của dòng Quotation Item đã lưu"
+    assert all("line_edits" not in fields for fields in captured), captured
+    assert STUB.set_value_calls == []
+
+
+def test_async_preview_job_ap_line_edits():
+    """Nhánh BOM lớn (async) cũng áp `line_edits` trước B5/B6."""
+    _prepare()
+    params = _params(
+        parent="new-pricing-center",
+        line_edits=json.dumps({"slug:kinh_tren": {"qty": 4}}))
+    api._run_preview_job(params, "job-line-edits", "tester@example.com")
+    event = STUB.realtime_calls[-1]
+    assert event["message"]["status"] == "Success", event
+    result = event["message"]["result"]
+    glass = _line(result, "kinh_tren")
+    assert glass["qty"] == 4 and glass["line_total"] == 2400000.0, glass
+    assert result["cost_template"]["GIA_BAN"] == 4320000.0, result["cost_template"]
+
+
+def test_batch_preview_ap_line_edits():
+    """`preview_bom_pricing_batch` nhận và áp `line_edits` theo từng dòng."""
+    _prepare()
+    STUB.utils.cint = lambda value=0: int(value or 0)
+    STUB.utils.escape_html = lambda value: str(value or "")
+    STUB.utils.flt = lambda value=0, precision=None: float(value or 0)
+    STUB.utils.getdate = lambda value: value
+    STUB.utils.today = lambda: "2026-12-24"
+    from alumglass.api import pricing_center as pc
+    rows = [
+        {"key": "a", "params": json.dumps(_params(
+            parent="new-pricing-center",
+            line_edits=json.dumps({"slug:kinh_tren": {"qty": 4}})))},
+        {"key": "b", "params": json.dumps(_params(
+            parent="new-pricing-center",
+            line_edits=json.dumps({"slug:kinh_tren": {"qty": 2}})))},
+    ]
+    res = pc.preview_bom_pricing_batch(rows=json.dumps(rows))
+    out = {item["key"]: item for item in res["results"]}
+    assert not out["a"].get("error"), out["a"]
+    assert not out["b"].get("error"), out["b"]
+    assert _line(out["a"]["result"], "kinh_tren")["total_qty"] == 8.0
+    assert out["a"]["result"]["cost_template"]["GIA_BAN"] == 4320000.0
+    assert _line(out["b"]["result"], "kinh_tren")["total_qty"] == 4.0
+    assert out["b"]["result"]["cost_template"]["GIA_BAN"] == 2880000.0
+
+    # Gọi đơn với params là dict (line_edits là dict) — vẫn giữ nguyên và áp.
+    single = pc.preview_bom_pricing(params=dict(
+        _params(parent="new-pricing-center"),
+        line_edits={"slug:kinh_tren": {"qty": 4}},
+    ))
+    assert _line(single, "kinh_tren")["total_qty"] == 8.0, single["lines"]
+    assert single["cost_template"]["GIA_BAN"] == 4320000.0, single["cost_template"]
+
+
 def test_async_preview_loi_bao_cau_nguoi_doc_duoc():
     _prepare()
     from alumglass.engine import bom_orchestrator as engine_mod

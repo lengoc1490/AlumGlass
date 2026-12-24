@@ -107,7 +107,14 @@ def calculate_bom(quotation_item_name):
 _PREVIEW_ALLOWED_ROW_FIELDS = (
     "al_bom", "al_bom_version", "al_bom_vars",
     "item_code", "item_name", "qty", "uom", "stock_uom",
+    # Sửa tay dòng vật tư từ Pricing Center (SL/màu/nơi cấp/vị trí/góc
+    # cắt/ghi chú) — chỉ dùng cho preview, ⛔ phải có cột này trong DB.
+    "line_edits",
 )
+
+#: Field chỉ có trong params client gửi, KHÔNG phải cột của Quotation Item
+#: ⇒ loại khi đọc dòng đã lưu trong DB.
+_PREVIEW_CLIENT_ONLY_FIELDS = ("line_edits",)
 
 #: Khoá BỐI CẢNH GIÁ chỉ dành cho MÁY CHỦ (`alumglass.api.preview_guard` lấy
 #: từ chính doc báo giá đang lưu rồi truyền vào engine). Client gửi lên thì
@@ -336,7 +343,8 @@ def _preview_row_values_from_db(quotation_item_name):
     `params` client gửi sẽ phủ lên các field này; field nào client không gửi
     thì giữ giá trị đang lưu. Chỉ đọc — khái niệm "preview" không được ghi.
     """
-    fields = list(_PREVIEW_ALLOWED_ROW_FIELDS)
+    fields = [field for field in _PREVIEW_ALLOWED_ROW_FIELDS
+              if field not in _PREVIEW_CLIENT_ONLY_FIELDS]
     values = frappe.db.get_value("Quotation Item", quotation_item_name, fields) or []
     return {field: value for field, value in zip(fields, values)
             if value is not None}
@@ -2262,6 +2270,7 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
     _saved_glass_map = {}
     _glass_override_code = ""
     _glass_price_context = None
+    _vars = {}
     if params:
         # Dòng mới (chưa có tên) ⇒ cổng quyền trên Quotation cha, y hệt
         # `preview_bom`: dòng chưa tồn tại thì không có quyền nào để hỏi trên
@@ -2584,6 +2593,82 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
                 _add_color_group(acc_item, accessory_category_code, _("Phụ kiện"))
         except frappe.DoesNotExistError:
             pass
+
+    # ── 2d. Biến lựa chọn phụ kiện bám bộ phụ kiện đang chọn ─────────
+    # Bộ biến BOM có thể khai sẵn các biến lựa chọn với options cố định của
+    # Thư viện biến. Khi người dùng đổi Bộ phụ kiện, options + cờ bắt buộc
+    # phải theo ĐÚNG bộ đang chọn (`selection_value`/`is_required` của AL
+    # Accessory Item) — `get_bom_config.selection_variables` là nguồn chính,
+    # phần dưới lọc + đồng bộ danh sách `variables` để dialog/màn hình không
+    # giữ biến lựa chọn cũ của bộ trước.
+    #   · Biến vùng phụ kiện (`zone == "accessory"`) mà bộ đang dùng KHÔNG
+    #     còn nhóm lựa chọn trùng tên ⇒ bỏ khỏi `variables` (bộ mới không
+    #     khai nhóm nào ⇒ bỏ hết biến phụ kiện cũ).
+    #   · Biến trùng nhóm lựa chọn ⇒ đồng bộ options/default/is_required.
+    #   · Không resolve được bộ phụ kiện nào ⇒ giữ nguyên hành vi cũ.
+    try:
+        from alumglass.api.pricing_center import (
+            VARIABLE_KEYS,
+            _accessory_row_value,
+            _resolve_accessory_set_doc,
+        )
+        _sel_vars = _vars if isinstance(_vars, dict) else {}
+        _acc_key = VARIABLE_KEYS.get("accessory_set") or "_accessory_set"
+        _acc_ref = str(
+            _sel_vars.get(_acc_key)
+            or _sel_vars.get("_accessory_set")
+            or _sel_vars.get("accessory_set")
+            or ""
+        ).strip()
+        if not _acc_ref:
+            try:
+                _acc_ref = str(
+                    bom.get("default_accessory_set")
+                    or bom.get("pk_set") or ""
+                ).strip()
+            except Exception:
+                _acc_ref = ""
+        _acc_doc = _resolve_accessory_set_doc(_acc_ref) if _acc_ref else None
+        if _acc_doc:
+            _sel_group_info = {}
+            for _acc_row in (_acc_doc.get("items") or []):
+                _group = str(_accessory_row_value(
+                    _acc_row, "selection_group", "") or "").strip()
+                if not _group:
+                    continue
+                _info = _sel_group_info.setdefault(
+                    _group, {"values": [], "required": 0})
+                _value = str(_accessory_row_value(
+                    _acc_row, "selection_value", "") or "").strip()
+                if _value and _value not in _info["values"]:
+                    _info["values"].append(_value)
+                try:
+                    if int(_accessory_row_value(_acc_row, "is_required", 0) or 0):
+                        _info["required"] = 1
+                except (TypeError, ValueError):
+                    pass
+            _kept_vars = []
+            for _var in variables:
+                _vname = str(_var.get("var_name") or "").strip()
+                _info = _sel_group_info.get(_vname)
+                if _info is None:
+                    # Bộ phụ kiện đang dùng không khai nhóm này ⇒ biến vùng
+                    # phụ kiện cũ không được hiện nữa (⛔ xoá biến hệ thống).
+                    if _var.get("zone") == "accessory":
+                        continue
+                    _kept_vars.append(_var)
+                    continue
+                if _info["values"]:
+                    _var["select_options"] = "\n".join(_info["values"])
+                    _default = str(_var.get("default_value") or "").strip()
+                    if _default and _default not in _info["values"]:
+                        _var["default_value"] = ""
+                _var["is_required"] = 1 if _info["required"] else 0
+                _kept_vars.append(_var)
+            variables = _kept_vars
+    except Exception:
+        # Lỗi đọc bộ phụ kiện ⛔ làm hỏng danh sách biến (giữ hành vi cũ).
+        pass
 
     # Vai trò hiển thị của biến (Rộng/Cao/Vị trí lắp/Độ dày/Màu) suy từ
     # metadata AL Variable Library ở máy chủ — client chỉ đọc `ui_role`/

@@ -382,8 +382,8 @@ def _variable_dimension_mapping():
 def _cost_template():
     if _ex("AL Cost Template","CT-01-STANDARD"): return
     doc=frappe.get_doc({"doctype":"AL Cost Template","template_code":"CT-01-STANDARD","template_name":"Cost Template Chuẩn"})
-    for c,f,b,st in [("TONG_VL","VL_NHOM + VL_KINH + VL_VTP + VL_PK","TONG_VL",1),("TONG_M2","(W_mm/1000)*(H_mm/1000)","",0),("NC_SX","NC_SX_PCT * TONG_VL","NC_SX",0),("NC_LD","NC_LD_PCT * TONG_VL * lookup_rule('RULE-HEIGHT-MULT', installation_height_m)","NC_LD",0),("TONG_NC","NC_SX + NC_LD","TONG_NC",1),("OH_VC","OH_VC_PCT * TONG_VL","OH_VC",0),("OH_QLY","OH_QLY_PCT * (TONG_VL + TONG_NC)","OH_QLY",0),("TONG_OH","OH_VC + OH_QLY","TONG_OH",1),("GIA_THANH","TONG_VL + TONG_NC + TONG_OH","GIA_THANH",1),("PROFIT","PROFIT_MARGIN * GIA_THANH","",0),("GIA_BAN","GIA_THANH + PROFIT","GIA_BAN",1),("DON_GIA_M2","safe_div(GIA_BAN, TONG_M2, 0)","",0),("VAT","VAT_RATE * GIA_BAN","",0),("GIA_VAT","GIA_BAN + VAT","GIA_VAT",1)]:
-        doc.append("items",{"line_code":c,"calc_formula":f,"cost_bucket":b or None,"is_subtotal":st})
+    for c,f,b,st,unit in [("TONG_VL","VL_NHOM + VL_KINH + VL_VTP + VL_PK","TONG_VL",1,""),("TONG_M2","(W_mm/1000)*(H_mm/1000)","",0,"m2"),("NC_SX","NC_SX_PCT * TONG_VL","NC_SX",0,""),("NC_LD","NC_LD_PCT * TONG_VL * lookup_rule('RULE-HEIGHT-MULT', installation_height_m)","NC_LD",0,""),("TONG_NC","NC_SX + NC_LD","TONG_NC",1,""),("OH_VC","OH_VC_PCT * TONG_VL","OH_VC",0,""),("OH_QLY","OH_QLY_PCT * (TONG_VL + TONG_NC)","OH_QLY",0,""),("TONG_OH","OH_VC + OH_QLY","TONG_OH",1,""),("GIA_THANH","TONG_VL + TONG_NC + TONG_OH","GIA_THANH",1,""),("PROFIT","PROFIT_MARGIN * GIA_THANH","",0,""),("GIA_BAN","GIA_THANH + PROFIT","GIA_BAN",1,""),("DON_GIA_M2","safe_div(GIA_BAN, TONG_M2, 0)","",0,""),("VAT","VAT_RATE * GIA_BAN","",0,""),("GIA_VAT","GIA_BAN + VAT","GIA_VAT",1,"")]:
+        doc.append("items",{"line_code":c,"calc_formula":f,"unit":unit or None,"cost_bucket":b or None,"is_subtotal":st})
     _ins(doc)
 
 def _accessory_set():
@@ -392,7 +392,7 @@ def _accessory_set():
     doc=frappe.get_doc({"doctype":"AL Accessory Set","set_code":"ACC-CDMQ-2C","set_name":"Bộ PK Cửa đi 2 cánh mở quay","product_type":"DOOR","variable_set":"VS-CDMQ"})
     # Sử dụng lookup_rule("RULE-BANLE-QTY", H_mm) để tra số bản lề theo chiều cao
     for s,ic,q,qf in [("tay_nam","KL-MZS20",1,""),("khoa","KL-KHOA-01",1,""),("ban_le","KL-T-MJ06",0,"lookup_rule('RULE-BANLE-QTY', H_mm) * n_panel")]:
-        doc.append("items",{"slug":s,"item_code":ic,"qty":q,"qty_formula":qf})
+        doc.append("items",{"slug":s,"item_code":ic,"qty":q,"qty_formula":qf,"is_required":0})
     _ins(doc)
 
 def _accessory_set_draho():
@@ -409,6 +409,7 @@ def _accessory_set_draho():
         doc.append("items", {
             "slug": slug, "item_code": item_code, "qty": qty,
             "selection_group": group, "selection_value": value,
+            "is_required": 0,
         })
     _ins(doc)
 
@@ -498,7 +499,7 @@ def _accessory_set_4c():
         ("khoa","KL-KHOA-01",1,""),
         ("ban_le","KL-T-MJ06",0,"lookup_rule('RULE-BANLE-QTY', H_mm) * n_panel"),
     ]:
-        doc.append("items",{"slug":s,"item_code":ic,"qty":q,"qty_formula":qf})
+        doc.append("items",{"slug":s,"item_code":ic,"qty":q,"qty_formula":qf,"is_required":0})
     _ins(doc)
 
 def _bom_items_and_set_4c():

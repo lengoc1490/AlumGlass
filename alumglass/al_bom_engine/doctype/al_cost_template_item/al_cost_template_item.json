@@ -8,6 +8,7 @@
   "sort_order",
   "line_code",
   "line_label",
+  "unit",
   "calc_formula",
   "cost_bucket",
   "is_subtotal",
@@ -33,6 +34,13 @@
    "fieldtype": "Data",
    "label": "Tên dòng",
    "in_list_view": 1
+  },
+  {
+   "description": "Đơn vị hiển thị của khoản mục: để trống = VNĐ; diện tích ghi m2; đơn giá ghi VNĐ/m2. Dùng để tách cột ĐVT khi hiển thị cấu trúc chi phí.",
+   "fieldname": "unit",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "ĐVT"
   },
   {
    "fieldname": "calc_formula",
@@ -78,7 +86,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-08-02 00:00:00.000000",
+ "modified": "2026-12-24 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "AL Bom Engine",
  "name": "AL Cost Template Item",

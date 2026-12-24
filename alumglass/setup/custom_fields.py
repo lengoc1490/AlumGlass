@@ -34,6 +34,9 @@ CUSTOM_FIELDS = {
         {"fieldname": "al_bom_result", "label": "Kết quả BOM (JSON)", "fieldtype": "JSON",
          "insert_after": "al_gia_vat", "read_only": 1,
          "description": "Toàn bộ kết quả: buckets, cost_template, lines. Linh hoạt với mọi số lượng cost bucket."},
+        {"fieldname": "al_line_edits", "label": "Sửa tay dòng vật tư (JSON)", "fieldtype": "JSON",
+         "insert_after": "al_bom_result", "read_only": 1, "no_copy": 1, "print_hide": 1,
+         "description": "Lưu các giá trị người dùng sửa tay trên dòng vật tư ở Pricing Center (SL/màu/nơi cấp/vị trí/góc cắt/ghi chú) để tính lại không mất; không nhập tay."},
         # P2 — Async BOM Calculation: trạng thái/job/error cho BOM > ngưỡng
         {"fieldname": "al_calc_status", "label": "AL Calc Status", "fieldtype": "Select",
          "options": "\nQueued\nRunning\nSuccess\nFailed", "insert_after": "al_bom_result",

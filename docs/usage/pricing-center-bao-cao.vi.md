@@ -35,12 +35,41 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
      **Xem định nghĩa BOM** mở bảng đầy đủ cột và công thức của `AL Bom Item`.
    - **Tham số sản phẩm / Biến đầu vào** và **Biến hệ thống** (khôi phục mặc
      định được). Biến tự nạp giá trị mặc định theo cấu hình BOM/hệ nhôm/lựa
-     chọn phụ kiện và tự tính lại khi đủ đầu vào.
+     chọn phụ kiện và tự tính lại khi đủ đầu vào. Đổi **Bộ phụ kiện** thì danh
+     sách biến lựa chọn phụ kiện đổi theo bộ đang chọn (bộ không khai nhóm lựa
+     chọn thì các ô phụ kiện cũ được bỏ khỏi bảng và `al_bom_vars`). Trường
+     phụ kiện chỉ **Bắt buộc** khi dòng `AL Accessory Set Item` có
+     `is_required=1`; trường tuỳ chọn có lựa chọn trống `—` đầu danh sách và
+     không tự điền giá trị đầu tiên khi người dùng chưa chọn.
    - **Kính theo vị trí**, **Màu sắc theo nhóm**, **Biến mở rộng**.
    - **Tính lại** (preview BOM, không ghi DB) hoặc **Chọn tham số & tính giá**
      (hộp thoại dùng chung `alumglass.quotation.ItemParamDialog` ở chế độ
      standalone — đủ kính theo vị trí, phụ kiện, biến phụ, Excel…).
-   - Ba tab: **Chi tiết vật tư**, **Cấu trúc chi phí**, **Phân tích chi phí**.
+   - Ba tab:
+     - **Chi tiết vật tư**: gom nhóm động theo mã `cost_bucket` của từng dòng
+       (`VL_NHOM`, `VL_KINH`, `VL_VTP`, `VL_PK`, nhóm mới theo BOM tự hiện).
+       Cột **Nhóm** và tiêu đề nhóm hiện đúng mã `cost_bucket`; tiêu đề nhóm
+       cộng **tổng Thành tiền** các dòng và đặt nút thu gọn **bên trái** tiêu
+       đề. Bấm vào **Mã vật tư** mở hộp giải thích quy luật tra cứu giá của
+       đúng dòng đang thấy (không có nút `?` riêng). Sửa được SL, màu sắc, nơi
+       cấp, vị trí lắp đặt, góc cắt, ghi chú; **chỉ sửa SL** mới gửi máy chủ
+       tính lại (`line_edits`) để buckets, cấu trúc chi phí, phân tích và giá
+       đồng bộ; màu/nơi cấp/vị trí/góc cắt/ghi chú chỉ cập nhật dữ liệu dòng.
+       Cột **Thành tiền** tính từ BOM theo SL hiện tại (sửa SL làm đổi thành
+       tiền); chỉ kích thước, KL, đơn giá tính từ BOM nên khóa. Dòng có SL sửa
+       tay hiện nhãn nhỏ **SL sửa tay** kèm chú thích.
+     - **Cấu trúc chi phí**: bảng STT, Mã khoản mục, Khoản mục, Công thức,
+       Giá trị / bộ và cột **ĐVT** riêng (tiền `VNĐ`, diện tích `m2`); ô giá
+       trị chỉ hiện số theo ĐVT (SL/tiền nguyên bỏ đuôi `,00`; diện tích/tỷ lệ
+       giữ 2 số).
+     - **Phân tích chi phí**: chia 3 khối — (1) **Chi phí NVL** theo nhóm vật
+       liệu động của BOM kèm Tiền, ĐVT, `% / tổng NVL` và dòng **Tổng chi phí
+       NVL**; (2) **Các nhóm chi phí khác** lấy từ mẫu tính giá (bỏ công thức và
+       dòng tổng hợp để không cộng trùng, hợp thêm bucket chi phí mới có trong
+       kết quả BOM mà mẫu chưa khai), tính `% / tổng chi phí khác` trừ dòng diện
+       tích (`m2` không tính `%`); (3) **Giá thành / bộ & tổng hợp** gồm giá
+       thành, lợi nhuận, giá bán (chưa/đã VAT), VAT, diện tích/bộ, SL, tổng
+       diện tích, tổng thành tiền (chưa/đã VAT), mỗi dòng có cột ĐVT.
    - Đổi tham số/cấu hình sau khi đã tính giá ⇒ sản phẩm chuyển trạng thái
      **Tham số đã đổi — cần tính lại** và **không được cộng vào tổng** / không
      cho tạo báo giá tới khi bấm **Tính lại**.
@@ -95,25 +124,32 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
   hệ nhôm / lựa chọn phụ kiện; ô Select ghi đúng lựa chọn đang hiển thị; đủ
   đầu vào thì tự tính lại (kể cả khi người dùng không nhập lại các tham số đã
   có giá trị).
-- **Chi tiết vật tư**: cột Nhóm, Mã vật tư căn trái như Tên vật tư; tách kích
-  thước **Rộng / Cao / Dày** (kèm Dài cho nhôm); có SL, Tổng SL, ĐVT, Trọng
-  lượng, KL, Màu sắc, Nơi cấp, Vị trí lắp đặt, Ghi chú, Đơn giá, Thành tiền.
-  Sửa được SL, màu sắc, nơi cấp, vị trí lắp đặt, ghi chú; các cột tính từ BOM
-  (kích thước, KL, đơn giá, thành tiền) được khóa. **Tổng Dài** chỉ dành cho
+- **Chi tiết vật tư**: cột Nhóm (mã `cost_bucket`), Mã vật tư căn trái như Tên
+  vật tư; tách kích thước **Rộng / Cao / Dày** (kèm Dài cho nhôm); có SL, Tổng
+  SL, ĐVT, Trọng lượng, KL, Màu sắc, Nơi cấp, Vị trí lắp đặt, Góc cắt, Ghi
+  chú, Đơn giá, Thành tiền. Nhóm vật tư gom động theo mã `cost_bucket`; tiêu
+  đề nhóm cộng tổng Thành tiền và nút thu gọn nằm bên trái tiêu đề. Bấm vào
+  Mã vật tư mở hộp giải thích quy luật tra cứu giá. Sửa được SL, màu sắc, nơi
+  cấp, vị trí lắp đặt, góc cắt, ghi chú; chỉ sửa SL mới kích hoạt tính lại
+  máy chủ để Thành tiền, Cấu trúc chi phí và Phân tích chi phí đồng bộ; các
+  cột kích thước, KL, đơn giá tính từ BOM nên khóa (Thành tiền tính từ BOM
+  theo SL hiện tại nên sửa SL làm đổi Thành tiền). **Tổng Dài** chỉ dành cho
   vật tư dạng dài (mm); kính/tấm 2D để «—». **KL** không kèm đơn vị: nhôm/VTP
   dạng dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL /
   1.000.000; phụ kiện/VTP đếm số lượng = Tổng SL. **Nơi cấp** hiển thị viết tắt
-  **CT** (Công trình) / **NM** (Nhà máy) lấy từ AL Bom Item; **Màu sắc** cho
-  chọn bất kỳ màu nào trong danh mục hoặc nhập tự do (giá trị ngoài danh mục
-  được lưu nguyên).
+  **CT** (Công trình) / **NM** (Nhà máy) lấy từ AL Bom Item; **Màu sắc** chọn
+  từ danh mục màu chuẩn (giá trị ngoài danh mục được giữ nguyên).
 - **Cấu trúc chi phí**: bảng gồm STT, Mã khoản mục, Khoản mục, Công thức, Giá
-  trị / bộ.
-- **Phân tích chi phí**: hiển thị đủ cấu trúc chi phí theo mẫu tính giá (mã,
-  nhãn, công thức, thanh tỷ lệ, ký hiệu từng chi phí) và chi tiết theo nhóm chi
-  phí.
+  trị / bộ và cột **ĐVT** (tiền: `VNĐ`, diện tích: `m2`); ô giá trị chỉ hiện
+  số, không lặp mã tiền tệ.
+- **Phân tích chi phí**: 3 khối gồm **Chi phí NVL** (nhóm vật liệu động theo
+  BOM, `% / tổng NVL`), **Các nhóm chi phí khác** (dòng chi phí lá của mẫu tính
+  giá, dòng diện tích hiện riêng không tính `%`) và **Giá thành / bộ & tổng
+  hợp** (giá thành, giá bán, VAT, SL, diện tích, thành tiền kèm ĐVT).
 - **Mở rộng / thu gọn**: mọi khối/nhóm dùng chung một kiểu nút (icon ▾/▸,
-  nhãn **Thu gọn** / **Mở rộng**, `aria-expanded`, đặt cuối hàng tiêu đề bên
-  phải); bấm cả hàng tiêu đề hoặc nút đều chạy cùng một hành vi. Nút đầu trang
+  nhãn **Thu gọn** / **Mở rộng**, `aria-expanded`); phần lớn nút nằm cuối hàng
+  tiêu đề bên phải, riêng tiêu đề nhóm vật tư đặt nút thu gọn **bên trái**
+  tiêu đề nhóm; bấm cả hàng tiêu đề hoặc nút đều chạy cùng một hành vi. Nút đầu trang
   thu gọn/mở rộng tất cả khối, nhóm tham số, nhóm vật tư và phân tích chi phí.
   Hộp thoại Tham số BOM / Kết quả tính giá dùng cùng quy ước lớp
   `.al-pc-collapse-btn`, `.al-pc-collapse-icon`, `.al-pc-collapse-label`,
@@ -138,9 +174,8 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
 - **Thu gọn**: bấm cả hàng tiêu đề hoặc nút (cùng icon/nhãn/vị trí/aria) để
   thu gọn/mở rộng các khối Chọn BOM & cấu hình, Tham số sản phẩm, Biến hệ
   thống, Kính theo vị trí, Màu sắc theo nhóm, Chi tiết vật tư & chi phí; từng
-  nhóm tham số đầu vào; từng nhóm vật tư; hai nhóm Phân tích chi phí; và hai
-  khối Khách hàng / Tổng hợp báo giá. **Chi tiết theo nhóm chi phí** đặt trên
-  **Cấu trúc chi phí đầy đủ**.
+  nhóm tham số đầu vào; từng nhóm vật tư; ba khối Phân tích chi phí; và hai
+  khối Khách hàng / Tổng hợp báo giá.
 - **Hãng phụ kiện**: chọn hãng từ danh mục thương hiệu; mặc định lấy theo bộ
   phụ kiện của BOM; danh sách bộ phụ kiện và lựa chọn phụ kiện được lọc theo
   hãng đang chọn. Hộp thoại Tham số BOM cũng có ô **Hãng phụ kiện** (Link
@@ -163,8 +198,9 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
     cắt** chọn từ danh sách 7 kiểu hai đầu thanh (`| \`, `/ |`, `| |`, `/ \`,
     `\ /`, `\ |`, `| /`, có lựa chọn trống — lấy từ Select options của AL Bom
     Item), giá trị cũ/lạ ngoài danh sách vẫn hiện và lưu nguyên. Sửa được số lượng, màu sắc, nơi cấp, vị trí
-    lắp đặt, góc cắt, ghi chú; các cột kích thước, KL, đơn giá, thành tiền tính
-    từ BOM nên khóa.
+    lắp đặt, góc cắt, ghi chú; các cột kích thước, KL, đơn giá tính từ BOM nên
+    khóa (Thành tiền tính từ BOM theo SL hiện tại nên sửa SL làm đổi thành
+    tiền; chỉ sửa SL mới kích hoạt tính lại máy chủ).
 - **Danh mục thêm sản phẩm**: bộ lọc là ô chọn chuẩn (Hãng nhôm, Hãng phụ
   kiện, Loại sản phẩm, Hệ nhôm); mỗi sản phẩm tách từng dòng liên kết Mã SP,
   Tên SP, Hãng nhôm, Hệ nhôm, Hãng phụ kiện, Bộ phụ kiện, BOM, Phiên bản.
@@ -316,6 +352,91 @@ Trang chỉ đọc các cờ/nhãn này; thiếu metadata thì hiển thị nhã
   dòng hàng/thuế và lưu cùng phiếu nháp.
 - **Biến mất cảnh báo sớm**: cảnh báo thiếu biến chỉ hiện sau khi người dùng
   bấm tính; tự tính nền không hiện cảnh báo giả cho dòng chưa đủ dữ liệu.
+
+## Cập nhật đợt 2026-12-24
+
+- **Biến lựa chọn phụ kiện theo bộ phụ kiện**: `get_bom_config` trả
+  `selection_variables` lấy đúng bộ phụ kiện đang chọn (nhận tên bộ, `set_code`
+  hoặc docname); `select_options` là các giá trị lựa chọn có thật trong bộ đó
+  (đổi bộ thì đổi danh sách lựa chọn), `required = 1` chỉ khi bộ có ít nhất một
+  dòng `AL Accessory Item` cùng nhóm lựa chọn được tích `is_required`.
+  `get_variable_set_for_bom` cũng đồng bộ option/cờ bắt buộc cho các biến trùng
+  tên trong Bộ biến theo bộ phụ kiện đang chọn (tham số dialog hoặc bộ mặc
+  định của BOM) và bỏ khỏi `variables` các biến vùng phụ kiện cũ không còn
+  nhóm lựa chọn trong bộ đang dùng (bộ không khai nhóm nào ⇒ bỏ hết biến phụ
+  kiện cũ; không có bộ phụ kiện ⇒ giữ nguyên).
+- **ĐVT khoản mục chi phí**: `AL Cost Template Item` có field `unit` (ĐVT); để
+  trống = VNĐ, diện tích ghi `m2`. `get_bom_config` trả `unit` đã chuẩn hoá
+  (không rỗng) kèm `unit_is_currency` (1/0) trong mọi `cost_template_items`;
+  snapshot cũ thiếu `unit` được bù theo `AL Cost Template Item` hiện tại theo
+  `line_code`. Snapshot thiếu cả `line_label` ⇒ nhãn lấy từ metadata; `unit`
+  trống mà nhãn khoản mục chứa «diện tích»/«area» ⇒ trả `m2` thay vì `VNĐ`
+  (unit khai tường minh luôn được ưu tiên). Patch
+  `backfill_cost_template_unit` điền `m2` cho dòng `TONG_M2` đang trống, không
+  ghi đè ĐVT người dùng đã tự đặt.
+- **Sửa tay dòng vật tư (`line_edits`)**: preview nhận `line_edits` trong
+  allowlist params (chuỗi JSON hoặc dict map `slug:<slug>` / fallback
+  `idx:<n>` → `{qty, color, supplier_location, install_position, cut_angle,
+  note}`); engine áp sau B4, trước B5 cho cả preview đơn, batch và async. Sửa
+  `qty` tính lại `total_qty = unit_qty * qty` (thiếu `unit_qty` ⇒ suy từ
+  `total_qty cũ / qty cũ`, cuối cùng 1) và `line_total = total_qty *
+  unit_price`, rồi B5/B6 tính lại bucket, mẫu tính giá và giá báo giá theo SL
+  mới; các trường màu/nơi cấp/vị trí/góc cắt/ghi chú chỉ ghi đè chuỗi hiển
+  thị (kể cả rỗng để xoá), không đổi giá; JSON hỏng bị bỏ qua êm.
+- **Đồng bộ báo giá**: `update_quotation_from_rows` /
+  `create_quotation_from_rows` lưu đủ tham số (`al_bom_vars`, nhận cả object
+  `vars`), kết quả mới nhất trong `al_bom_result` (kể cả sửa tay dòng như số
+  lượng, màu, nơi cấp, vị trí lắp đặt, góc cắt, ghi chú), các giá trị tính toán
+  và mô tả/ảnh/Mã KH; báo giá đã submit hoặc đã huỷ vẫn bị chặn cập nhật.
+- **Giải thích dòng**: `explain_bom_line` gọi được từ Pricing Center với
+  `quotation_item_name=""`, `parent="new-pricing-center"`, `result_json` và
+  `slug`; cổng quyền vẫn đòi quyền tạo Quotation như các dòng `new-…`.
+
+### Giao diện Pricing Center (đợt 2026-12-24)
+
+- **Đổi bộ phụ kiện**: trang gửi đúng bộ phụ kiện đang chọn khi nạp lại cấu
+  hình/param (kể cả lúc cấu hình BOM đang được tải lại) và giữ lựa chọn vừa
+  đổi trên dòng. Danh sách biến lựa chọn phụ kiện đổi theo bộ mới; đổi sang bộ
+  không khai nhóm lựa chọn (`selection_variables` rỗng) thì biến vùng phụ kiện
+  của bộ cũ bị bỏ khỏi bảng tham số và `al_bom_vars` (biến khác và biến mở
+  rộng giữ nguyên), giá trị cũ trùng tên còn hợp lệ được giữ. Trường phụ kiện
+  chỉ **Bắt buộc** khi `is_required=1` (bộ có dòng cùng nhóm được tích); trường
+  `is_required=0` có lựa chọn trống `—` đầu danh sách, không tự điền giá trị
+  đầu tiên khi người dùng chưa chọn và không chặn tự tính/«Tính lại».
+- **Chọn BOM & cấu hình**: bỏ khối diễn giải chỉ-đọc (BOM/Loại sản phẩm/Bộ
+  biến/Mã sản phẩm) vì đã có các ô cấu hình tương ứng.
+- **Chi tiết vật tư**:
+  - **Chỉ sửa SL** mới kích hoạt tính lại máy chủ: param gửi preview kèm
+    `line_edits` theo dòng nên máy chủ tính lại buckets, mẫu chi phí, giá và
+    mọi tab/thẻ/tổng/thanh tổng dùng đúng kết quả mới; SL không bị áp hai lần.
+    **Màu sắc**, **Nơi cấp**, **Vị trí lắp đặt**, **Góc cắt**, **Ghi chú** chỉ
+    cập nhật dữ liệu dòng (màu vẫn ghi vào `line_edits` để lần tính lại sau giữ
+    đúng), không tự tính lại hay nạp lại cấu hình. Các ô sửa tay được giữ và gửi
+    kèm báo giá (payload tạo/cập nhật Quotation có kết quả và `line_edits` mới
+    nhất).
+  - Cột **Nhóm** và tiêu đề nhóm hiện mã `cost_bucket` (theo dữ liệu BOM, thêm
+    nhóm mới tự hiện). Tiêu đề nhóm cộng **tổng Thành tiền** của các dòng và
+    đặt nút thu gọn bên trái tiêu đề. Dòng có SL sửa tay hiện nhãn nhỏ **SL sửa
+    tay** kèm chú thích; SL nhập phải lớn hơn 0 (để trống hoặc 0 bị chặn, giữ
+    nguyên số lượng cũ của dòng).
+  - Bấm vào **Mã vật tư** mở hộp giải thích quy luật tra cứu giá của dòng đang
+    thấy (cùng lõi giải thích của báo giá, không thêm nút `?`, không tự tính
+    lại).
+- **Cấu trúc chi phí**: tách thêm cột **ĐVT** (tiền: `VNĐ`, diện tích: `m2`);
+  ô giá trị chỉ hiện số, không lặp mã tiền tệ; SL/tiền nguyên bỏ đuôi `,00`,
+  diện tích/tỷ lệ giữ 2 số.
+- **Phân tích chi phí** chia đúng 3 khối:
+  1. **Chi phí NVL** — nhóm vật liệu động theo kết quả BOM (thêm nhóm mới tự
+     hiện), cột Tiền + ĐVT + `% / tổng NVL`, có dòng **Tổng chi phí NVL**.
+  2. **Các nhóm chi phí khác** — lấy các dòng chi phí lá của mẫu tính giá (bỏ
+     dòng tổng hợp để không cộng trùng, không hiện công thức) và **hợp thêm các
+     bucket chi phí mới có trong `result.buckets` mà mẫu chưa khai** (không cộng
+     trùng dòng mẫu đã có), `% / tổng chi phí khác`; dòng diện tích (`m2`) hiện
+     riêng và không tính `%`. Mã bucket lạ chưa có trong AL Cost Bucket hiện
+     đúng mã `cost_bucket` thay vì «Nhóm khác».
+  3. **Giá thành / bộ & tổng hợp** — Giá thành/bộ, Lợi nhuận/bộ, Giá bán/bộ
+     (chưa/đã VAT), VAT, Diện tích/bộ, SL, Tổng diện tích, Tổng thành tiền
+     (chưa/đã VAT) kèm cột ĐVT; SL hiện số nguyên không đuôi `,00`.
 
 ## Giới hạn / khác mẫu mockup
 

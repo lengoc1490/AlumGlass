@@ -222,11 +222,11 @@ Bảng literal của dòng phụ kiện (`row_literals[slug]`), dựng ở B2:
 | `has_weight` | `AL Material Category` của dòng (dòng phụ kiện để `category=""` ⇒ 0) |
 | `color` | resolve theo `default_color` nếu dòng tham gia nhóm màu |
 
-Validate: `ACCESSORY_FORMULA_FIELDS = ("qty_formula",)`; `cross_row_fields` lấy **mọi field vô
-hướng** của `AL Accessory Item` theo meta rồi **hợp** `ENGINE_SYNTHETIC_FIELDS` (`unit_qty`,
-`total_qty`, `line_total`) — permissive có chủ đích, `al_accessory_set.py:_cross_row_fields`.
-Ba field tổng hợp do engine B3 sinh, ⛔ không có trong meta; trước bản vá 2026-11-13 chúng bị
-**chặn oan** khi Lưu dù runtime có giá trị. Test: `test_accessory_cross_row_known_fields.py` 9/9.
+Validate: **không có** — từ Owner 2026-12-24 `ALAccessorySet.validate()` cố ý rỗng (chỉ là danh sách
+cấu hình phụ kiện), không chặn/không cảnh báo khi lưu kể cả công thức dùng biến lạ. Lúc chạy engine
+B3 vẫn chỉ sinh các khoá `{slug}__<field>` nó thật sự nạp (`unit_qty`, `total_qty`, `line_total`…);
+field không được nạp vẫn ra 0. Test: `test_accessory_cross_row_known_fields.py` (validate im lặng +
+metadata `is_required`).
 
 ### 2.3 `AL Cost Template` (+ `AL Cost Template Item`)
 
