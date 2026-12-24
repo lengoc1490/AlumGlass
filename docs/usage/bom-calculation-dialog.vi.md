@@ -78,20 +78,51 @@ hình riêng thì có một ô chọn màu; vị trí dùng màu cố định th
 
 Cửa sổ 📐 và cửa sổ 🖥️ dùng **cùng một kiểu bảng**:
 
-1. **Tóm tắt**: giá bán (chưa VAT), giá có VAT, số dòng vật tư.
-2. **Chi tiết vật tư** (gập được) — 11 cột: **Mã vật tư · Tên vật tư · Rộng (mm) ·
-   Cao (mm) · Số lượng · Trọng lượng · Khối lượng · ĐVT · Đơn giá · Thành tiền ·
-   Nhóm chi phí**.
-   - **Trọng lượng** chỉ hiện với nhôm/thép/inox; loại khác hiện **"—"**.
-   - **Khối lượng** và **ĐVT** theo cách tính số lượng của vật tư đó (kg / m / m² /
-     cái…).
-3. **Tổng theo nhóm chi phí** (gập được): từng nhóm với tên tiếng Việt.
+1. **Tóm tắt (cho 1 bộ)**: giá bán (chưa VAT / bộ), giá bán (đã VAT / bộ), tổng chi
+   phí / bộ, lợi nhuận / bộ, diện tích (m²) / bộ, khối lượng (kg) / bộ, số dòng vật tư.
+2. **Chi tiết vật tư** (gập được) — đủ **20 cột**, cùng thứ tự và cùng cách tính với
+   bảng **Chi tiết vật tư** ở Pricing Center: **STT · Nhóm · Mã vật tư · Tên vật tư ·
+   Rộng (mm) · Cao (mm) · Dày (mm) · SL · Tổng SL · Tổng Dài · Trọng lượng · KL · ĐVT ·
+   Màu sắc · Nơi cấp · Vị trí lắp đặt · Góc cắt · Ghi chú · Đơn giá · Thành tiền**.
+   - Bảng cuộn ngang khi cửa sổ hẹp; hàng tiêu đề cột căn giữa; cột **Tổng Dài** có
+     dòng đơn vị phụ *mm · vật tư dạng dài*, cột **KL** có *kg · SL*, kèm tooltip giải
+     thích cho **SL**, **Tổng SL**, **Trọng lượng**, **Tổng Dài**, **KL**.
+   - Các dòng gom động theo mã nhóm (`cost_bucket`, thứ tự xuất hiện). Hàng đầu nhóm
+     hiện **nhãn người đọc** của nhóm lấy từ metadata **AL Cost Bucket** (chưa có nhãn
+     thì hiện mã; không có mã thì **"Chưa phân nhóm"**), kèm số dòng vật tư và cộng
+     **tổng Thành tiền** của nhóm. Cột **Nhóm** ở từng dòng vẫn hiện mã nhóm, có
+     tooltip nhãn người đọc.
+   - Cột **STT** đánh liên tục 1,2,3… theo đúng thứ tự dòng đang hiển thị (không tính
+     hàng tiêu đề nhóm).
+   - **Rộng / Cao / Dày**: kính điền **Rộng** và **Cao**, không điền **Dày**; nhôm dạng
+     dài điền chiều dài ở **Rộng** và độ dày ở **Dày**; phụ kiện đếm số lượng điền **SL**
+     và **Tổng SL** (Rộng/Cao để **"—"**). Độ dày nhôm có thể lấy từ biến độ dày của
+     BOM khi dòng chưa khai (cả 3 đường dialog: Tham số BOM, Kết quả tính giá, Preview
+     giá toàn bộ).
+   - **SL** = số lượng mỗi bộ; **Tổng SL** = SL × số lượng dòng báo giá; **Tổng Dài** =
+     chiều dài × Tổng SL (chỉ nhôm/vật tư dạng dài; kính tấm 2D hiện **"—"**).
+   - **Trọng lượng** là trọng lượng đơn vị (kg/m) của vật tư dạng dài, hiện **số trần**;
+     dòng không có trọng lượng hiện **"—"**. **KL** theo quy tắc Pricing Center: dạng
+     dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ
+     kiện đếm = Tổng SL. Giá trị trống/0 hiện **"—"**.
+   - **Đơn giá** = đơn giá vật tư; **Thành tiền** = thành tiền dòng × số lượng dòng
+     báo giá. Định dạng số/tiền theo kiểu Việt Nam như các bảng khác.
+   - **Ghi chú phạm vi dưới bảng**: SL theo BOM cho 1 bộ; Tổng SL/Thành tiền từng dòng
+     và tổng đầu nhóm tính cho **N đơn vị** (N = số lượng dòng báo giá); thanh tổng phía
+     trên và bảng Tổng theo nhóm chi phí phía dưới đều tính cho **1 bộ**. Khi N khác 1,
+     tiêu đề bảng ghi thêm *cho N đơn vị*; khi N = 1, ghi chú bỏ các vế phạm vi N cho gọn.
+3. **Tổng theo nhóm chi phí** (gập được) — 5 cột: **STT · Mã nhóm · Diễn giải ·
+   Thành tiền / bộ · ĐVT**; tiêu đề ghi rõ *(cho 1 bộ)*. **Diễn giải** là nhãn
+   người đọc của nhóm (cùng nguồn metadata AL Cost Bucket, fallback mã); **ĐVT** luôn
+   `VNĐ` vì đây là tổng tiền theo nhóm (⛔ suy `m2` từ tên nhóm).
 4. **Chi phí chế tạo** (gập được) — 5 cột: **Khoản mục · Công thức · Diễn giải ·
    Giá trị · ĐVT**. Dòng tổng được in đậm, nền vàng. Cột **Diễn giải** ghi từng bước,
    ví dụ *"8% × TONG_VL(1.000.000) = 80.000"*.
 
 Mỗi dòng vật tư có nút **"Vì sao ra số này?"** — mở bảng giải thích đúng kết quả đang
-hiện, kể cả khi chưa lưu.
+hiện, kể cả khi chưa lưu. Bấm vào **Mã vật tư** (hoặc trạng thái **"Chưa tra được mã"**
+khi dòng có mã cần giải thích) cũng mở bảng giải thích cách tra cứu mã đó; dòng không
+có mã/không giải thích được giữ chữ thường, không phải link.
 
 Với dòng có số lượng tính theo quy tắc (bản lề, keo, nẹp…), bảng kết quả hiện sẵn
 **một dòng căn cứ nhỏ ngay dưới tên vật tư** (ví dụ *“Chọn số lượng theo quy tắc

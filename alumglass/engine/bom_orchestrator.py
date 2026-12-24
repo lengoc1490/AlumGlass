@@ -127,6 +127,75 @@ def assert_quotation_item_editable(quotation_item_name):
     assert_parent_editable(parent)
 
 
+def _is_readable_accessory_ref(ref):
+    """`ref` trông như tên hiển thị người đọc (⛔ phải mã/docname kỹ thuật)?
+
+    Dữ liệu cũ có thể lưu tên hiển thị thay vì docname; chỉ dùng để chọn cách
+    diễn đạt câu lỗi khi bộ phụ kiện không còn tồn tại — ⛔ phơi docname kỹ
+    thuật (`ACC-CDMQ-4C`) ra thông báo người dùng.
+    """
+    text = str(ref or "").strip()
+    if not text:
+        return False
+    if re.search(r"[^\x00-\x7f]", text) or " " in text:
+        return True
+    if re.search(r"[A-Za-z]", text) and text == text.upper():
+        return False
+    return not bool(re.search(r"[_\d]", text))
+
+
+def _resolve_accessory_set_ref(ref):
+    """Nạp `AL Accessory Set` theo docname/`set_code`/`set_name` an toàn.
+
+    Dữ liệu cũ (`al_bom_vars._accessory_set`, `AL BOM.default_accessory_set`)
+    có thể lưu tên hiển thị thay vì docname. Frappe ghi «AL Accessory Set …
+    not found» vào message_log mỗi lần nạp bản ghi không tồn tại (nổi lên UI
+    dù đã bắt lỗi), nên kiểm `db.exists` trước rồi mới nạp; không phải
+    docname thì tra `set_code`/`set_name` bằng `get_all`. Trả document hoặc
+    None.
+    """
+    ref = str(ref or "").strip()
+    if not ref:
+        return None
+    perm_error = getattr(frappe, "PermissionError", PermissionError)
+
+    def _load(name):
+        name = str(name or "").strip()
+        if not name:
+            return None
+        try:
+            if not frappe.db.exists("AL Accessory Set", name):
+                return None
+        except Exception:
+            return None
+        try:
+            return frappe.get_cached_doc("AL Accessory Set", name) or None
+        except perm_error:
+            raise
+        except Exception:
+            return None
+
+    doc = _load(ref)
+    if doc:
+        return doc
+    for fieldname in ("set_code", "set_name"):
+        try:
+            rows = frappe.get_all(
+                "AL Accessory Set",
+                filters={fieldname: ref},
+                fields=["name"],
+            ) or []
+        except Exception:
+            rows = []
+        for row in rows:
+            name = (row.get("name") if isinstance(row, dict)
+                    else getattr(row, "name", None))
+            found = _load(name)
+            if found:
+                return found
+    return None
+
+
 # ── calc_meta: dấu vân tay của THAM SỐ đã tính (phase 1 = chỉ GHI) ─────
 # `params_hash` trả lời đúng một câu: "con số này được tính từ bộ tham số nào?"
 # Phase 2 mới dùng nó để kiểm khi Lưu; phase 1 chỉ ghi kèm kết quả.
@@ -1326,10 +1395,35 @@ class BomOrchestrator:
         self.accessory_selection_trace = trace
         if not acc_code:
             return
-        try:
-            acc_doc = frappe.get_cached_doc("AL Accessory Set", acc_code)
-        except frappe.DoesNotExistError:
+        acc_doc = _resolve_accessory_set_ref(acc_code)
+        if not acc_doc:
+            # Bộ phụ kiện không tồn tại/không resolve được (dữ liệu cũ): ghi
+            # LỖI CÓ CẤU TRÚC để người dùng biết giá đang thiếu bộ phụ kiện
+            # (⛔ bỏ qua im lặng làm giá thấp đi không báo), nhưng vẫn ⛔ gọi
+            # get_doc/get_cached_doc với ref không tồn tại (tránh message rác).
+            try:
+                frappe.logger("alumglass").info(
+                    "Bỏ qua bộ phụ kiện không tìm thấy: %s" % acc_code)
+            except Exception:
+                pass
+            ref_text = str(acc_code or "").strip()
+            if _is_readable_accessory_ref(ref_text):
+                self.bom_engine_errors["phu_kien_khong_ton_tai"] = (
+                    "Bộ phụ kiện «%s» không còn trong hệ thống — chọn bộ phụ "
+                    "kiện khác ở mục «Bộ phụ kiện» rồi tính lại." % ref_text)
+            else:
+                self.bom_engine_errors["phu_kien_khong_ton_tai"] = (
+                    "Bộ phụ kiện đã chọn không còn trong hệ thống — chọn bộ phụ "
+                    "kiện khác ở mục «Bộ phụ kiện» rồi tính lại.")
             return
+        # Dùng docname chuẩn cho các bước sau (khoá lỗi, cache) dù đầu vào
+        # là set_code/tên hiển thị cũ.
+        resolved_name = str(getattr(acc_doc, "name", "") or "").strip()
+        if not resolved_name and isinstance(acc_doc, dict):
+            resolved_name = str(acc_doc.get("name") or "").strip()
+        if resolved_name:
+            self.accessory_set_code = resolved_name
+            acc_code = resolved_name
         from alumglass.al_bom_engine.fb_config import get_named_constant
         accessory_color_group_category = get_named_constant("DEFAULT_ACCESSORY_CATEGORY", default="")
         acc_name = str(acc_doc.get("set_name") or "bộ phụ kiện này").strip()

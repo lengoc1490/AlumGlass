@@ -2195,8 +2195,14 @@ def test_batch_preview_results_errors_and_shared_checks():
             raise frappe_mod.PermissionError(
                 "Bạn không có quyền xem mã BOM 'BOM-DENY' nên không thể tính giá.")
 
+    editable_checks = []
+
+    def _assert_parent_editable(parent):
+        editable_checks.append(parent)
+
     deps = {
         "_parse_preview_params": _parse,
+        "_assert_parent_editable": _assert_parent_editable,
         "_require_quotation_permission": _require_quotation,
         "_require_doc_read_permission": _require_doc,
         "_estimate_bom_line_count": lambda p: 1,
@@ -2211,7 +2217,7 @@ def test_batch_preview_results_errors_and_shared_checks():
         return {"gia_ban": 123, "al_bom": engine_params.get("al_bom", "")}
 
     module._run_preview_engine = _fake_run
-    # Chặn import engine không cần thiết trong môi trường test.
+    # Cổng `assert_parent_editable` tiêm qua deps để không nạp engine thật.
     rows = [
         {"key": "a", "params": json.dumps({"al_bom": "BOM-1", "parent": "Q-1"})},
         {"key": "b", "params": json.dumps({"al_bom": "BOM-1", "parent": "Q-1"})},
@@ -2231,6 +2237,7 @@ def test_batch_preview_results_errors_and_shared_checks():
     assert out["e"]["error"] and "Tham số dòng không hợp lệ" in out["e"]["error"], out["e"]
     assert ("AL BOM", "BOM-DENY") in checks, checks
     assert ("quotation", "Q-DENY") in checks, checks
+    assert editable_checks and all(p == "Q-1" for p in editable_checks), editable_checks
 
     # Bảng giá/loại tiền kiểm 1 lần trước cả batch (sai ⇒ chặn toàn bộ).
     try:
@@ -2567,6 +2574,119 @@ def test_request_cache_per_request_and_no_mutation_leak():
     assert calls["n"] == n_after_enum, "gọi lại trong cùng request phải trúng cache"
 
 
+def _fake_accessory_stub(frappe_mod, sets):
+    """Stub `AL Accessory Set`: chỉ docname có thật mới được `get_doc`.
+
+    Mô phỏng hành vi Frappe thật: `get_doc` với bản ghi không tồn tại ghi
+    «AL Accessory Set … not found» (đây là message rác từng nổi lên UI).
+    """
+    calls = {"get_doc": [], "messages": []}
+
+    def _exists(doctype, name, *a, **k):
+        if doctype == "AL Accessory Set":
+            return name in sets
+        return True
+
+    def _get_doc(doctype, name=None, *a, **k):
+        if doctype == "AL Accessory Set":
+            calls["get_doc"].append(name)
+            if name not in sets:
+                calls["messages"].append(
+                    "AL Accessory Set %s not found" % name)
+                raise Exception("AL Accessory Set %s not found" % name)
+            return _FakeQuotationDoc(name, dict(sets[name]))
+        return None
+
+    def _get_all(doctype, filters=None, fields=None, **kw):
+        if doctype == "AL Accessory Set" and filters:
+            out = []
+            for code, data in sets.items():
+                for fld in ("set_code", "set_name", "name"):
+                    expected = data.get(fld) or code
+                    if filters.get(fld) == expected:
+                        out.append({"name": code})
+                        break
+            limit = (kw.get("limit") or kw.get("page_length")
+                     or kw.get("limit_page_length") or len(out))
+            return out[:limit]
+        return []
+
+    frappe_mod.db = types.SimpleNamespace(
+        exists=_exists,
+        get_value=lambda *a, **k: None,
+        get_single_value=lambda *a, **k: None,
+    )
+    frappe_mod.get_doc = _get_doc
+    frappe_mod.get_all = _get_all
+    return calls
+
+
+def test_resolve_accessory_set_khong_goi_get_doc_bang_ten_hien_thi():
+    """Dữ liệu cũ lưu tên hiển thị/set_code ⇒ resolve ra docname, ⛔ not found."""
+    module, frappe_mod = _load_module()
+    calls = _fake_accessory_stub(frappe_mod, {
+        "ACC-CDMQ-4C": {
+            "set_code": "ACC-CDMQ-4C", "set_name": "Bộ PK Cửa đi 4 cánh"},
+        "ACC-DRAHO": {
+            "set_code": "SET-DRAHO",
+            "set_name": "Bộ PK Cửa đi mở quay 2 cánh — Draho"},
+    })
+
+    doc = module._resolve_accessory_set_doc("Bộ PK Cửa đi 4 cánh")
+    assert doc is not None and doc.name == "ACC-CDMQ-4C", doc
+    assert "Bộ PK Cửa đi 4 cánh" not in calls["get_doc"], calls
+    assert calls["messages"] == [], calls
+
+    doc_code = module._resolve_accessory_set_doc("SET-DRAHO")
+    assert doc_code is not None and doc_code.name == "ACC-DRAHO", doc_code
+    assert calls["messages"] == [], calls
+
+    doc_direct = module._resolve_accessory_set_doc("ACC-CDMQ-4C")
+    assert doc_direct is not None and doc_direct.name == "ACC-CDMQ-4C", doc_direct
+
+    calls["get_doc"].clear()
+    missing = module._resolve_accessory_set_doc("Bộ PK Không Tồn Tại")
+    assert missing is None, missing
+    assert calls["get_doc"] == [], calls
+    assert calls["messages"] == [], calls
+
+
+def test_quotation_item_to_row_chuan_hoa_accessory_set_ve_docname():
+    """`al_bom_vars._accessory_set` là tên hiển thị ⇒ đổi về docname, giữ khoá khác."""
+    module, frappe_mod = _load_module()
+    calls = _fake_accessory_stub(frappe_mod, {
+        "ACC-CDMQ-4C": {
+            "set_code": "ACC-CDMQ-4C", "set_name": "Bộ PK Cửa đi 4 cánh"},
+    })
+    item = {
+        "name": "QI-1", "item_code": "SP-01", "item_name": "Cửa",
+        "al_bom": "BOM-01", "al_bom_version": "V1",
+        "al_bom_vars": json.dumps({
+            "_accessory_set": "Bộ PK Cửa đi 4 cánh",
+            "accessory_set": "ACC-CDMQ-4C",
+            "W_mm": 1200,
+            "extra_vars": {"W_mm": 1200},
+        }, ensure_ascii=False),
+    }
+    row = module._quotation_item_to_row(item, 1)
+    assert row["vars"]["_accessory_set"] == "ACC-CDMQ-4C", row["vars"]
+    assert json.loads(row["al_bom_vars"])["_accessory_set"] == "ACC-CDMQ-4C"
+    assert row["vars"]["accessory_set"] == "ACC-CDMQ-4C", row["vars"]
+    assert row["vars"]["W_mm"] == 1200, row["vars"]
+    assert row["vars"]["extra_vars"] == {"W_mm": 1200}, row["vars"]
+    assert calls["messages"] == [], calls
+
+    # Không resolve được ⇒ giữ nguyên dữ liệu cũ, không gọi get_doc.
+    calls["get_doc"].clear()
+    item_old = dict(item, al_bom_vars=json.dumps({
+        "_accessory_set": "Bộ PK Đã Xoá", "W_mm": 1200}, ensure_ascii=False))
+    row_old = module._quotation_item_to_row(item_old, 2)
+    assert row_old["vars"]["_accessory_set"] == "Bộ PK Đã Xoá", row_old["vars"]
+    assert row_old["vars"]["W_mm"] == 1200, row_old["vars"]
+    assert calls["get_doc"] == [], calls
+    assert calls["messages"] == [], calls
+
+
 def main():
     tests = [
         test_split_description_and_params,
@@ -2610,6 +2730,8 @@ def main():
         test_batch_preview_results_errors_and_shared_checks,
         test_normalize_cost_template_unit_dien_tich_theo_nhan,
         test_request_cache_per_request_and_no_mutation_leak,
+        test_resolve_accessory_set_khong_goi_get_doc_bang_ten_hien_thi,
+        test_quotation_item_to_row_chuan_hoa_accessory_set_ve_docname,
     ]
     passed = 0
     for fn in tests:

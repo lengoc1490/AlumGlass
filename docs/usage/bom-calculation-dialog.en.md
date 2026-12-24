@@ -79,22 +79,63 @@ not.
 
 Both the 📐 window and the 🖥️ window use the **same layout**:
 
-1. **Summary**: selling price (pre-VAT), VAT-inclusive price, material line count.
-2. **Material lines** (collapsible) — 11 columns: **Item code · Item name ·
-   Width (mm) · Height (mm) · Quantity · Weight · Volume · Unit · Unit price ·
-   Line total · Cost bucket**.
-   - **Weight** only appears for aluminium/steel/stainless; other types show
-     **"—"**.
-   - **Volume** and **Unit** follow the item's quantity calculation method
-     (kg / m / m² / pc…).
-3. **Totals by cost bucket** (collapsible), with Vietnamese bucket names.
+1. **Summary (for 1 set)**: selling price (pre-VAT / set), selling price
+   (VAT-inclusive / set), total cost / set, profit / set, area (m²) / set,
+   weight (kg) / set, material line count.
+2. **Material lines** (collapsible) — the full **20 columns**, in the same order
+   and using the same calculation as the **Material lines** table in Pricing
+   Center: **STT · Bucket · Item code · Item name · Width (mm) · Height (mm) ·
+   Thickness (mm) · Qty · Total Qty · Total Length · Unit weight · Weight ·
+   Unit · Color · Source · Install position · Cut angle · Note · Unit price ·
+   Amount**.
+   - The table scrolls horizontally when the window is narrow; column headers
+     are centred; **Total Length** has the sub-unit *mm · long stock*, **Weight**
+     has *kg · Qty*, with tooltips explaining **Qty**, **Total Qty**,
+     **Unit weight**, **Total Length**, **Weight**.
+   - Rows are grouped dynamically by cost bucket code (`cost_bucket`, in order
+     of appearance). Each group header shows the bucket's **human-readable
+     label** from **AL Cost Bucket** metadata (fallback: the code; no code:
+     **"Chưa phân nhóm"**), the material-line count and the group's total
+     **Amount**. The per-row **Bucket** column still shows the bucket code,
+     with the label as tooltip.
+   - The **STT** column numbers 1, 2, 3… in the order the rows are displayed
+     (group headers are not numbered).
+   - **Width / Height / Thickness**: glass fills **Width** and **Height**, not
+     **Thickness**; long aluminium fills length in **Width** and thickness in
+     **Thickness**; counted accessories fill **Qty** and **Total Qty**
+     (Width/Height are **"—"**). Aluminium thickness can come from the BOM's
+     thickness variable when a line leaves it empty (all 3 dialog paths).
+   - **Qty** = quantity per set; **Total Qty** = Qty × the quotation line
+     quantity; **Total Length** = length × Total Qty (long stock only; 2D glass
+     sheets show **"—"**).
+   - **Unit weight** is the unit weight (kg/m) of long stock, shown **bare**;
+     lines without weight show **"—"**. **Weight** follows the Pricing Center
+     rules: long stock = Total Length × Unit weight / 1000; glass = Width ×
+     Height × Total Qty / 1,000,000; counted accessories = Total Qty. Empty/0
+     values show **"—"**.
+   - **Unit price** = item unit price; **Amount** = line amount × the quotation
+     line quantity. Numbers/currency use Vietnamese formatting like the other
+     tables.
+   - **Scope note under the table**: Qty is per BOM for 1 set; Total Qty/Amount
+     per row and the group total are for **N units** (N = quotation line
+     quantity); the summary bar above and the Totals by cost bucket table below
+     are both for **1 set**. When N ≠ 1, the table title appends *for N units*;
+     when N = 1, the note drops the N-scope clauses to stay short.
+3. **Totals by cost bucket** (collapsible) — 5 columns: **STT · Bucket code ·
+   Description · Amount / set · Unit**; the title states *(for 1 set)*.
+   **Description** is the bucket's human-readable label (same AL Cost Bucket
+   metadata, fallback to the code); **Unit** is always `VNĐ` because these are
+   money totals per bucket (never derive `m2` from the bucket name).
 4. **Manufacturing costs** (collapsible) — 5 columns: **Item · Formula ·
    Explanation · Value · Unit**. Subtotal rows are bold on amber. The
    **Explanation** column shows the step-by-step trace, e.g.
    *"8% × TONG_VL(1,000,000) = 80,000"*.
 
 Each material line has a **"Why this number?"** button that explains the result
-currently shown, including unsaved results.
+currently shown, including unsaved results. Clicking the **Item code** (or the
+**"Chưa tra được mã"** status when the line has a code to explain) also opens
+the code-lookup explanation; lines without a code that cannot be explained stay
+plain text, not links.
 
 The **🖥️ Preview price** window adds formula/explanation detail per cost row. At
 the top it states the result is for viewing only and not yet written to the

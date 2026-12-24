@@ -34,11 +34,22 @@ theo nhóm chi phí, rồi chạy bảng chi phí chế tạo để ra **giá b�
 - **Cả báo giá:** menu **AlumGlass → Tính giá** (tính hàng loạt, kể cả dòng mới) và
   **AlumGlass → Preview giá** (xem lại toàn báo giá).
 
-Kết quả gồm: giá bán, giá có VAT, chi tiết từng dòng vật tư, tổng theo nhóm chi phí và
-bảng chi phí chế tạo có diễn giải từng bước. Mỗi dòng vật tư có nút
-**"Vì sao ra số này?"**. Đầu dialog Tham số BOM và dialog Kết quả tính giá có nút
-**«Mở rộng tất cả» / «Thu gọn tất cả»** để mở/thu gọn mọi mục gập cùng lúc; nhãn tự
-đổi theo trạng thái các mục.
+Kết quả gồm: giá bán (chưa/đã VAT **/ bộ**), tổng chi phí / lợi nhuận / diện tích /
+khối lượng **/ bộ**, **Chi tiết vật tư** đủ 20 cột kèm cột **STT** (cùng thứ tự và cách
+tính với Pricing Center), **Tổng theo nhóm chi phí** 5 cột **STT · Mã nhóm · Diễn giải ·
+Thành tiền / bộ · ĐVT** (tiêu đề ghi *(cho 1 bộ)*, ĐVT luôn `VNĐ`), và bảng chi phí
+chế tạo có diễn giải từng bước. Bảng vật tư gom dòng theo mã nhóm; hàng đầu nhóm hiện
+**nhãn người đọc** của nhóm lấy từ metadata **AL Cost Bucket** (fallback mã, không có
+mã thì **"Chưa phân nhóm"**), số dòng vật tư và tổng Thành tiền nhóm; cột **Nhóm** từng
+dòng vẫn hiện mã nhóm (có tooltip nhãn người đọc). Dưới bảng có ghi chú phạm vi: SL
+theo BOM cho 1 bộ; Tổng SL/Thành tiền dòng và tổng nhóm tính cho N đơn vị (N = số lượng
+dòng báo giá); thanh tổng phía trên và bảng Tổng theo nhóm chi phí phía dưới tính cho
+1 bộ. **Trọng lượng**
+hiện số trần (kg/m với vật tư dạng dài). Mỗi dòng vật tư có nút **"Vì sao ra số này?"**;
+bấm vào **Mã vật tư** (hoặc **"Chưa tra được mã"** khi dòng có mã cần giải thích) cũng
+mở bảng giải thích cách tra cứu mã đó (tooltip thống nhất với nút `?`). Đầu dialog Tham
+số BOM và dialog Kết quả tính giá có nút **«Mở rộng tất cả» / «Thu gọn tất cả»** để
+mở/thu gọn mọi mục gập cùng lúc; nhãn tự đổi theo trạng thái các mục.
 
 ## Khi có lỗi tính toán
 

@@ -31,6 +31,57 @@ def _request_cache_get(namespace, key, builder):
     except Exception:
         return builder()
 
+
+def _resolve_accessory_set_ref(ref):
+    """Nạp `AL Accessory Set` theo docname/`set_code`/`set_name` an toàn.
+
+    Dữ liệu cũ có thể lưu tên hiển thị thay vì docname. Gọi thẳng
+    `get_cached_doc` với bản ghi không tồn tại khiến Frappe ghi
+    «AL Accessory Set … not found» vào message_log (nổi lên UI dù đã bắt
+    lỗi), nên kiểm `db.exists` trước; không phải docname thì tra
+    `set_code`/`set_name` bằng `get_all` rồi mới nạp. Trả document hoặc None.
+    """
+    ref = str(ref or "").strip()
+    if not ref:
+        return None
+    perm_error = getattr(frappe, "PermissionError", PermissionError)
+
+    def _load(name):
+        name = str(name or "").strip()
+        if not name:
+            return None
+        try:
+            if not frappe.db.exists("AL Accessory Set", name):
+                return None
+        except Exception:
+            return None
+        try:
+            return frappe.get_cached_doc("AL Accessory Set", name) or None
+        except perm_error:
+            raise
+        except Exception:
+            return None
+
+    doc = _load(ref)
+    if doc:
+        return doc
+    for fieldname in ("set_code", "set_name"):
+        try:
+            rows = frappe.get_all(
+                "AL Accessory Set",
+                filters={fieldname: ref},
+                fields=["name"],
+            ) or []
+        except Exception:
+            rows = []
+        for row in rows:
+            name = (row.get("name") if isinstance(row, dict)
+                    else getattr(row, "name", None))
+            found = _load(name)
+            if found:
+                return found
+    return None
+
 # Registry field công thức (thay FORMULA_DOCTYPE_REGISTRY hardcode trong JS).
 # DEV3 tiêu thụ qua `frappe.call("alumglass.api.get_formula_fields", ...)`.
 # Import ở đây để endpoint có mặt trên module `alumglass.api` như API khác.
@@ -198,7 +249,7 @@ def preview_bom(quotation_item_name=None, params=None):
             params=engine_params,
             persist=False,
         ).run()
-        return _normalize_bom_response(result)
+        return _normalize_bom_response(result, engine_params)
 
     return _enqueue_preview(engine_params, line_count)
 
@@ -429,7 +480,7 @@ def _run_preview_job(params, job_id, user):
         )
         return
 
-    normalized = _normalize_bom_response(result)
+    normalized = _normalize_bom_response(result, params)
     frappe.publish_realtime(
         event="alumglass_bom_calc_done",
         message={
@@ -444,7 +495,147 @@ def _run_preview_job(params, job_id, user):
     )
 
 
-def _normalize_bom_response(result):
+def _safe_bucket_labels():
+    """bucket_code → bucket_name (AL Cost Bucket), an toàn khi thiếu DB/test.
+
+    Dùng cho `_normalize_bom_response`: response preview/engine cũng mang nhãn
+    nhóm để dialog hiện đầu nhóm người đọc kể cả đường raw (dòng mới/fallback).
+    """
+    try:
+        return _get_bucket_names() or {}
+    except Exception:
+        return {}
+
+
+def _safe_bucket_meta():
+    """Metadata AL Cost Bucket (nhãn + cờ nhôm/kính) an toàn, thiếu ⇒ [].
+
+    Cùng nguồn metadata với Pricing Center (`pricing_center._bucket_meta`) để
+    đầu nhóm + cột Dày (độ dày nhôm dự phòng) của dialog khớp quy tắc trang
+    Tính giá nhanh, ⛔ danh sách/mã nhóm cứng ở client.
+    """
+    try:
+        from alumglass.api.pricing_center import _bucket_meta
+        return _bucket_meta() or []
+    except Exception:
+        return []
+
+
+def _bom_thickness_var_name_uncached(bom_code):
+    """Tên biến «độ dày» của bộ biến gắn AL BOM (theo vai trò metadata)."""
+    code = str(bom_code or "").strip()
+    if not code:
+        return ""
+    try:
+        if not frappe.db.exists("AL BOM", code):
+            return ""
+    except Exception:
+        return ""
+    try:
+        if not _has_permission_no_throw("AL BOM", "read", code):
+            return ""
+    except Exception:
+        return ""
+    try:
+        vs_name = frappe.db.get_value("AL BOM", code, "variable_set")
+    except Exception:
+        return ""
+    vs_name = str(vs_name or "").strip()
+    if not vs_name:
+        return ""
+    try:
+        vs = frappe.get_cached_doc("AL Variable Set", vs_name)
+    except Exception:
+        return ""
+    variables = []
+    for item in (vs.get("items") or []):
+        try:
+            var_ref = item.get("variable") or item.get("var_name") or ""
+        except Exception:
+            var_ref = getattr(item, "variable", None) or getattr(item, "var_name", None) or ""
+        var_ref = str(var_ref or "").strip()
+        if not var_ref:
+            continue
+        lib = None
+        try:
+            if item.get("variable"):
+                lib = frappe.get_cached_doc("AL Variable Library", item.get("variable"))
+        except Exception:
+            lib = None
+        try:
+            var_name = str(
+                (getattr(item, "variable", None) or getattr(item, "var_name", None)
+                 or var_ref)).strip()
+        except Exception:
+            var_name = var_ref
+        try:
+            var_label = str(
+                (lib.get("var_label") if lib else "") or item.get("var_label")
+                or var_name).strip()
+            var_type = str(
+                (lib.get("var_type") if lib else "") or item.get("var_type")
+                or "Data").strip()
+            link_doctype = str(
+                (lib.get("link_doctype") if lib else "")
+                or item.get("link_doctype") or "").strip()
+        except Exception:
+            continue
+        variables.append({
+            "var_name": var_name,
+            "var_label": var_label,
+            "var_type": var_type,
+            "link_doctype": link_doctype,
+        })
+    if not variables:
+        return ""
+    try:
+        from alumglass.api.pricing_center import enrich_variables_with_roles
+        roles = enrich_variables_with_roles(variables) or {}
+    except Exception:
+        return ""
+    thickness = roles.get("thickness")
+    if isinstance(thickness, dict):
+        return str(thickness.get("var_name") or "").strip()
+    return str(thickness or "").strip()
+
+
+def _bom_thickness_var_name(bom_code):
+    """Cache theo request tên biến độ dày của BOM (lỗi ⇒ "")."""
+    code = str(bom_code or "").strip()
+    if not code:
+        return ""
+    try:
+        return str(_request_cache_get(
+            "pc_bom_thickness_var", code,
+            lambda: _bom_thickness_var_name_uncached(code)) or "").strip()
+    except Exception:
+        return ""
+
+
+def _resolve_aluminum_thickness_fallback(bom_code, vars_dict=None):
+    """Độ dày nhôm dự phòng từ (mã BOM, bộ biến) — thiếu/lỗi ⇒ "".
+
+    Tên biến lấy theo metadata vai trò (`variable_ui_role` /
+    `enrich_variables_with_roles` của Pricing Center), ⛔ hardcode tên biến.
+    """
+    var_name = _bom_thickness_var_name(bom_code)
+    if not var_name:
+        return ""
+    try:
+        values = _bom_vars_dict(vars_dict)
+    except Exception:
+        values = {}
+    raw = values.get(var_name)
+    if raw is None or str(raw).strip() == "":
+        return ""
+    try:
+        num = float(str(raw).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        return ""
+    return num if num > 0 else ""
+
+
+def _normalize_bom_response(result, params=None):
     """C4 — Chuẩn hoá response sync: luôn đủ 3 key dialog cần.
 
     Client tự chọn key động (buckets / cost_template / lines) — chỉ đảm bảo
@@ -456,12 +647,26 @@ def _normalize_bom_response(result):
     `BomOrchestrator._build_response()` trả `errors` cùng `gia_vat`/`gia_ban`
     (giá máy chủ đã ghi xuống dòng ở `b7_save_results`); key thiếu (engine bản
     cũ) ⇒ client tự rơi về `cost_template.GIA_BAN`/`GIA_VAT`.
+
+    `bucket_labels`/`bucket_meta` (additive): nhãn nhóm chi phí người đọc +
+    metadata cờ nhôm/kính để dialog dựng đầu nhóm/độ dày theo cùng quy tắc
+    Pricing Center (data cũ không có key ⇒ {} / []).
     """
     result = dict(result or {})
     result.setdefault("buckets", {})
     result.setdefault("cost_template", {})
     result.setdefault("lines", [])
     result.setdefault("errors", {})
+    result.setdefault("bucket_labels", _safe_bucket_labels())
+    result.setdefault("bucket_meta", _safe_bucket_meta())
+    if isinstance(params, dict):
+        # Preview sync/async: độ dày nhôm dự phòng cho bảng Chi tiết vật tư
+        # (BOMDialog dòng mới/fallback raw) — đọc AL BOM.variable_set + vars
+        # truyền vào, ⛔ hardcode tên biến độ dày.
+        result.setdefault(
+            "thickness_fallback",
+            _resolve_aluminum_thickness_fallback(
+                params.get("al_bom"), params.get("al_bom_vars")))
     return result
 
 
@@ -2066,15 +2271,20 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
     accessory_set_code = ""
     accessory_set_name = ""
     accessory_brand = ""
+    accessory_doc = None
     accessory_source = (bom_set.get("default_accessory_set")
                         or bom_set.get("pk_set"))
     if accessory_source:
-        try:
-            acc = frappe.get_cached_doc("AL Accessory Set", accessory_source)
-            accessory_set_code = acc.set_code or accessory_source
-            accessory_set_name = acc.set_name or ""
-            accessory_brand = str(acc.get("brand") or "").strip()
-        except frappe.DoesNotExistError:
+        accessory_doc = _resolve_accessory_set_ref(accessory_source)
+        if accessory_doc:
+            accessory_source = str(
+                getattr(accessory_doc, "name", "") or accessory_source
+            ).strip()
+            accessory_set_code = (
+                accessory_doc.get("set_code") or accessory_source)
+            accessory_set_name = accessory_doc.get("set_name") or ""
+            accessory_brand = str(accessory_doc.get("brand") or "").strip()
+        else:
             accessory_set_code = accessory_source
             accessory_set_name = ""
 
@@ -2584,14 +2794,13 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
 
     # Phụ kiện: KHÔNG nằm trong các dòng vật tư của BOM — đọc riêng từ AL Accessory Set
     # (dùng đúng bộ đã resolve accessory_set_code ở trên).
-    if accessory_source:
+    if accessory_doc:
         from alumglass.al_bom_engine.fb_config import get_named_constant
         accessory_category_code = get_named_constant("DEFAULT_ACCESSORY_CATEGORY", default="")
         try:
-            acc_doc = frappe.get_cached_doc("AL Accessory Set", accessory_source)
-            for acc_item in (acc_doc.get("items") or []):
+            for acc_item in (accessory_doc.get("items") or []):
                 _add_color_group(acc_item, accessory_category_code, _("Phụ kiện"))
-        except frappe.DoesNotExistError:
+        except Exception:
             pass
 
     # ── 2d. Biến lựa chọn phụ kiện bám bộ phụ kiện đang chọn ─────────
@@ -3041,7 +3250,18 @@ def get_result_display(quotation_item_name, result_json=None):
 
     slug_labels = _get_slug_labels()
     bucket_names = _get_bucket_names()
+    bucket_meta = _safe_bucket_meta()
     template_display = _get_cost_template_display(qi)
+    # Độ dày nhôm dự phòng cho bảng Chi tiết vật tư (cột Dày) — ưu tiên giá
+    # trị preview server đã tính kèm `result_json`, thiếu thì đọc lại từ BOM +
+    # `al_bom_vars` của dòng (dùng metadata vai trò biến, ⛔ hardcode tên biến).
+    try:
+        thickness_fallback = data.get("thickness_fallback")
+    except Exception:
+        thickness_fallback = ""
+    if thickness_fallback in (None, ""):
+        thickness_fallback = _resolve_aluminum_thickness_fallback(
+            qi.get("al_bom"), qi.get("al_bom_vars"))
 
     # ── Lines ──
     # V6 P8 (Phase 1e): pass-through unit/weight_per_unit/has_weight/trace —
@@ -3050,7 +3270,7 @@ def get_result_display(quotation_item_name, result_json=None):
     for ln in data.get("lines", []) or []:
         slug = ln.get("slug", "") or ""
         bk = ln.get("cost_bucket", "") or ""
-        lines.append({
+        line = {
             "slug": slug,
             # Nhãn dòng: ưu tiên tên slug (AL Slug Library) → nhãn dòng do
             # cấu hình BOM đặt → tên vật tư. ⛔ Fallback về `slug` trần —
@@ -3107,7 +3327,26 @@ def get_result_display(quotation_item_name, result_json=None):
             # đơn giản — data cũ thiếu key ⇒ "" (client bỏ qua).
             "qty_rule_trace": ln.get("qty_rule_trace", "") or "",
             "qty_rule_trace_raw": ln.get("qty_rule_trace_raw", "") or "",
-        })
+            # Độ dày (nhiều tên field theo lịch sử) + cờ/dữ liệu kính — additive
+            # cho cột Dày + cờ kính của bảng Chi tiết vật tư (cùng quy tắc
+            # Pricing Center). Data cũ thiếu key ⇒ 0 / "" / False. Riêng
+            # `is_aluminum` chỉ gắn khi dữ liệu thực sự khai (⛔ mặc định 0 đè
+            # metadata nhóm ở client làm mất độ dày nhôm dự phòng).
+            "total_thick_mm": ln.get("total_thick_mm", 0) or 0,
+            "glass_thick": ln.get("glass_thick", 0) or 0,
+            "thickness": ln.get("thickness", 0) or 0,
+            "thick": ln.get("thick", 0) or 0,
+            "depth": ln.get("depth", 0) or 0,
+            "is_glass_row": 1 if ln.get("is_glass_row") else 0,
+            "is_representative_glass": 1 if ln.get("is_representative_glass") else 0,
+            "glass_master": ln.get("glass_master", "") or "",
+            "glass_master_name": ln.get("glass_master_name", "") or "",
+        }
+        # Chỉ gắn cờ nhôm khi kết quả thực sự khai (⛔ mặc định 0 cho mọi dòng
+        # làm client đè mất `bucket_meta[].is_aluminum` ⇒ mất độ dày nhôm).
+        if ln.get("is_aluminum") is not None:
+            line["is_aluminum"] = 1 if ln.get("is_aluminum") else 0
+        lines.append(line)
 
     # ── Buckets ──
     buckets = []
@@ -3176,6 +3415,14 @@ def get_result_display(quotation_item_name, result_json=None):
         "lines": lines,
         "buckets": buckets,
         "cost_template": cost_template,
+        # Nhãn nhóm chi phí (bucket_code → bucket_name) + metadata AL Cost
+        # Bucket: dialog dựng đầu nhóm người đọc + cờ nhôm/kính như Pricing
+        # Center (⛔ hardcode ở client).
+        "bucket_labels": bucket_names,
+        "bucket_meta": bucket_meta,
+        # Độ dày nhôm dự phòng (theo biến vai trò thickness của BOM) — BOMDialog
+        # + Preview giá toàn bộ có cột Dày như ItemParamDialog/Pricing Center.
+        "thickness_fallback": thickness_fallback,
         # V6 P8: ĐVT cost template (line_code → unit) — seed chưa có → renderer "—"
         "cost_template_units": dict(stored_units),
         # F2 — giữ nguyên `errors` engine lưu trong al_bom_result

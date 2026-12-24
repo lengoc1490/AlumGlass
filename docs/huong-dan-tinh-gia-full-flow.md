@@ -456,41 +456,67 @@ doctype_js = {
 
 ### 4.6 Renderer dùng chung — `render_bom_result_display(display, opts)`
 
-`quotation.js:35-200`. **Cả 3 đường trên đều đổ về hàm này** (`:1495`, `:1859`, `:2322`) ⇒ ⛔ không
-có chuyện 2 dialog hiển thị lệch nhau.
+`quotation_dialog_core.js` (`alumglass.render_bom_result_display`). **Cả 3 đường trên đều đổ về
+hàm này** ⇒ ⛔ không có chuyện 2 dialog hiển thị lệch nhau.
 
 **Nguồn dữ liệu:** *display model* do máy chủ dựng sẵn ở `alumglass.api.get_result_display` —
 server đã resolve **nhãn + công thức + trace**, trình duyệt chỉ vẽ. Hàm `raw_to_display()`
-(`:417`) là đường biến `al_bom_result` thô (JSON đã lưu) thành display model khi cần xem lại kết
-quả cũ.
+là đường biến `al_bom_result` thô (JSON đã lưu) thành display model khi cần xem lại kết
+quả cũ (map `bucket_name` theo `bucket_labels`/`bucket_meta`).
 
 **4 khối, theo thứ tự:**
 
 | Khối | Điều kiện hiện | Nội dung |
 |---|---|---|
-| **Thanh tổng** | `summary.calculated` | `Giá bán` (đậm, màu `#b45309`) · `VAT` · `Số dòng vật tư` = `summary.line_count` |
-| **Chi tiết vật tư** | `lines.length > 0` | 11 cột cơ bản + **5 cột tuỳ chọn** (xem dưới) |
-| **Tổng theo nhóm chi phí** | `buckets.length > 0` | `Nhóm chi phí` (tên + mã nhỏ bên dưới) / `Thành tiền` |
+| **Thanh tổng** | `summary.calculated` | `Giá bán (chưa VAT / bộ)` (đậm, màu `#b45309`) · `Giá bán (đã VAT / bộ)` · `Tổng chi phí / bộ` · `Lợi nhuận / bộ` · `Diện tích (m²) / bộ` · `Khối lượng (kg) / bộ` · `Số dòng vật tư` = `summary.line_count` |
+| **Chi tiết vật tư** | `lines.length > 0` | **20 cột** (kèm **STT** liên tục); gom nhóm động theo `cost_bucket`, hàng đầu nhóm hiện nhãn người đọc + số dòng + tổng **Thành tiền**; ghi chú phạm vi dưới bảng (`row_qty` = N đơn vị) |
+| **Tổng theo nhóm chi phí** | `buckets.length > 0` | `(cho 1 bộ)` · `STT` / `Mã nhóm` / `Diễn giải` (nhãn người đọc) / `Thành tiền / bộ` / `ĐVT` (`VNĐ`) |
 | **Chi phí chế tạo** | `cost_template.length > 0` | `Khoản mục` / `Công thức` / `Diễn giải` / `Giá trị` / `ĐVT` |
 | *Rỗng* | cả 3 khối trên đều rỗng | *"Chưa có kết quả tính giá cho sản phẩm này."* |
 
-**11 cột cơ bản của bảng vật tư:**
-`Mã vật tư` · `Tên vật tư` · `Rộng (mm)` · `Cao (mm)` · `Số lượng` · `Trọng lượng` · `Khối lượng` ·
-`ĐVT` · `Đơn giá` · `Thành tiền` · `Nhóm CP`.
+**20 cột của bảng vật tư (đúng thứ tự Pricing Center):**
+`STT` · `Nhóm` · `Mã vật tư` · `Tên vật tư` · `Rộng (mm)` · `Cao (mm)` · `Dày (mm)` · `SL` ·
+`Tổng SL` · `Tổng Dài` · `Trọng lượng` · `KL` · `ĐVT` · `Màu sắc` · `Nơi cấp` · `Vị trí lắp đặt` ·
+`Góc cắt` · `Ghi chú` · `Đơn giá` · `Thành tiền`.
 
-⚠️ **5 cột `Màu sắc` · `Nơi cấp vật tư` · `Vị trí lắp đặt` · `Góc cắt` · `Ghi chú` chỉ hiện khi có
-ÍT NHẤT 1 dòng thật sự dùng** (`:81-83`) — để BOM cũ/đơn giản không bị đội bảng. Đây là lý do cùng
-một BOM mà lúc thấy 11 cột, lúc thấy 16 cột: ⛔ **không phải lỗi**.
+- **Luôn hiện đủ 20 cột** (kể cả 5 cột `Màu sắc` · `Nơi cấp` · `Vị trí lắp đặt` · `Góc cắt` ·
+  `Ghi chú`), hàng tiêu đề căn giữa, bảng cuộn ngang (`overflow-x: auto`, `min-width: 1700px`).
+- Cột **Nhóm** từng dòng giữ mã `cost_bucket` + `title` nhãn người đọc; hàng tiêu đề nhóm dùng
+  **nhãn người đọc** lấy động từ metadata **AL Cost Bucket** (`bucket_labels`/`bucket_meta`;
+  fallback mã; không có mã ⇒ *"Chưa phân nhóm"*), cộng tổng **Thành tiền** nhóm (ô cuối,
+  `title` ghi phạm vi N đơn vị) và `colspan=19` cho ô nhãn.
+- Header `Tổng Dài` có dòng đơn vị phụ *mm · vật tư dạng dài* + `title`; header `KL` có
+  *kg · SL* + `title`; `SL` / `Tổng SL` / `Trọng lượng` có `title` giải thích như Pricing Center.
+- **STT** đánh lại liên tục 1..n theo thứ tự nhóm/dòng đang hiển thị (không tính hàng tiêu đề
+  nhóm).
+- Cột tính toán dùng chung quy tắc Pricing Center `logic.line_metrics` qua helper
+  `alumglass.line_table_metrics(line, rowQty, opts)`: `row_qty` = số lượng dòng báo giá (fallback
+  1); `Tổng SL = SL × row_qty`; `Tổng Dài = chiều dài × Tổng SL` (dạng dài, kính 2D `—`);
+  `KL`: dạng dài = `Tổng Dài × Trọng lượng / 1000`, kính = `Rộng × Cao × Tổng SL / 1.000.000`,
+  phụ kiện đếm = `Tổng SL`; `Thành tiền = line_total × row_qty`.
+- **Ghi chú dưới bảng Chi tiết** (`.al-bom-lines-note`) ghi rõ: SL theo BOM cho 1 bộ; Tổng SL =
+  SL × số lượng dòng báo giá (đang là N); Thành tiền từng dòng + tổng đầu nhóm tính cho N đơn
+  vị; Tổng Dài/KL/Trọng lượng (kg/m với vật tư dạng dài); thanh tổng phía trên và bảng Tổng
+  nhóm phía dưới tính cho 1 bộ. Khi `row_qty !== 1`, tiêu đề bảng ghi thêm *· cho N đơn vị*;
+  khi `row_qty === 1`, ghi chú rút gọn (bỏ các vế phạm vi N).
+- Bấm **Mã vật tư** (lớp `.al-bom-code-link`, có `data-slug`, `data-quotation-item`,
+  `data-explain-key`…) hoặc trạng thái **"Chưa tra được mã"** mở bảng giải thích cách tra cứu mã;
+  chỉ thành link khi `canExplainRow && slug`, dòng không giải thích được giữ chữ thường. Nút
+  **?** hiện có vẫn giữ; tooltip của link Mã vật tư và nút **?** thống nhất *"Xem cách tra cứu
+  mã và vì sao ra số này"*.
+- **Tổng theo nhóm chi phí**: buckets là tổng **TIỀN** theo nhóm từ engine ⇒ `ĐVT` luôn `VNĐ`
+  (⛔ dùng `cost_display_unit` suy `m2` từ tên nhóm); tiêu đề ghi *(cho 1 bộ)*, cột
+  *Thành tiền / bộ*.
 
 **Vài quy tắc hiển thị đáng biết:**
 
 | Chỗ | Luật |
 |---|---|
-| `Trọng lượng` | Chỉ hiện `kg/m` khi `has_weight` **và** `weight_per_unit > 0`; còn lại `—` |
-| `Số lượng` | `qty`, kèm `(unit_qty/đv)` màu xám khi có `unit_qty` |
+| `Trọng lượng` | Chỉ hiện số trần khi `weight_per_unit > 0` (không kiểm `has_weight`); còn lại `—`; là kg/m với vật tư dạng dài |
+| `Rộng / Cao / Dày` | Kính 2D: Rộng + Cao, không điền Dày; nhôm dạng dài: chiều dài ở Rộng, độ dày ở Dày; phụ kiện đếm: để trống (`—`) |
 | `Tên vật tư` | Lấy `label` **hoặc** `slug`; có `trace` thì hiện mục *"Xem trace"* gập được (khi `opts.show_trace`) |
 | `Diễn giải` (cost template) | `format_trace(c.trace)` + `= giá trị`; dòng có `is_subtotal` **in đậm + nền vàng** |
-| Mọi chuỗi từ dữ liệu | Đi qua `alumglass.esc()` (`:204`) trước khi nhét vào HTML |
+| Mọi chuỗi từ dữ liệu | Đi qua `alumglass.esc()` trước khi nhét vào HTML |
 
 **`opts`:**
 
@@ -500,6 +526,9 @@ một BOM mà lúc thấy 11 cột, lúc thấy 16 cột: ⛔ **không phải l�
 | `show_trace` | `false` | Hiện trace **từng dòng vật tư** |
 | `compact` | `false` | Cỡ chữ `11px` thay vì `12px` |
 | `title` | — | Tiêu đề đậm in trên cùng |
+| `row_qty` | `1` | Số lượng dòng báo giá nhân Tổng SL/Tổng Dài/KL/Thành tiền; ghi chú/tooltip phạm vi theo N |
+| `thickness_fallback` | từ `display` | Độ dày nhôm dự phòng khi dòng không khai; `opts` ưu tiên, thiếu thì lấy `display.thickness_fallback` server tính từ biến vai trò `thickness` của BOM |
+| `bucket_labels` / `bucket_meta` | từ `display` | Metadata AL Cost Bucket để hiện nhãn nhóm và cờ nhôm/kính |
 
 ---
 

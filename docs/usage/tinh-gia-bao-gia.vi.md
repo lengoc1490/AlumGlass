@@ -75,17 +75,39 @@ nên bạn **không bị lưu giá cũ**; chỉ chậm hơn. Tốt nhất vẫn 
 
 Kết quả gồm 4 phần:
 
-- **Tóm tắt**: giá bán (chưa VAT), giá có VAT, số dòng vật tư.
-- **Chi tiết vật tư**: từng món với kích thước, số lượng, khối lượng, đơn vị, đơn giá,
-  thành tiền và nhóm chi phí.
-- **Tổng theo nhóm chi phí**: vật liệu nhôm, vật liệu kính, vật tư phụ…
+- **Tóm tắt (cho 1 bộ)**: giá bán (chưa VAT / bộ), giá bán (đã VAT / bộ), tổng chi
+  phí / bộ, lợi nhuận / bộ, diện tích (m²) / bộ, khối lượng (kg) / bộ, số dòng vật tư.
+- **Chi tiết vật tư**: đủ 20 cột, cùng thứ tự và cách tính với bảng Chi tiết vật tư ở
+  Pricing Center: **STT · Nhóm · Mã vật tư · Tên vật tư · Rộng (mm) · Cao (mm) ·
+  Dày (mm) · SL · Tổng SL · Tổng Dài · Trọng lượng · KL · ĐVT · Màu sắc · Nơi cấp ·
+  Vị trí lắp đặt · Góc cắt · Ghi chú · Đơn giá · Thành tiền** (bảng cuộn ngang khi
+  cửa sổ hẹp). Các dòng gom theo mã nhóm theo thứ tự xuất hiện; hàng đầu nhóm hiện
+  **nhãn người đọc** của nhóm lấy từ metadata **AL Cost Bucket** (chưa có nhãn thì
+  hiện mã; không có mã thì **"Chưa phân nhóm"**), kèm số dòng vật tư và tổng Thành
+  tiền của nhóm. Cột **Nhóm** từng dòng vẫn hiện mã nhóm (có tooltip nhãn người đọc).
+  Cột **STT** đánh liên tục 1,2,3… theo thứ tự dòng đang hiển thị, không tính hàng
+  tiêu đề nhóm. Cột **Tổng Dài** có đơn vị phụ *mm · vật tư dạng dài*, cột **KL** có
+  *kg · SL*, kèm tooltip cho **SL / Tổng SL / Trọng lượng / Tổng Dài / KL**;
+  **Trọng lượng** là kg/m của vật tư dạng dài và hiện số trần.
+  - **Ghi chú phạm vi dưới bảng**: SL theo BOM cho 1 bộ; **Tổng SL = SL × số lượng dòng
+    báo giá**, Thành tiền từng dòng và tổng đầu nhóm tính cho **N đơn vị** (N = số lượng
+    dòng báo giá); thanh tổng phía trên và bảng Tổng theo nhóm chi phí phía dưới đều
+    tính cho **1 bộ**. Khi N khác 1, tiêu đề bảng ghi thêm *cho N đơn vị*; khi N = 1,
+    ghi chú bỏ các vế phạm vi N (đang là 1 / cho 1 đơn vị) cho gọn. **Tổng Dài** = chiều dài × Tổng
+    SL (chỉ vật tư dạng dài; kính 2D để **"—"**); **KL** theo quy tắc Pricing Center
+    (dạng dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL / 1.000.000;
+    phụ kiện đếm = Tổng SL).
+- **Tổng theo nhóm chi phí**: 5 cột **STT · Mã nhóm · Diễn giải · Thành tiền / bộ ·
+  ĐVT**, kèm nhãn *(cho 1 bộ)*; **Diễn giải** là nhãn người đọc của nhóm (fallback mã),
+  **ĐVT** luôn `VNĐ` vì đây là tổng tiền theo nhóm (⛔ suy `m2` từ tên nhóm).
 - **Chi phí chế tạo**: từng khoản mục, công thức, **diễn giải** và giá trị.
 
-**"Vì sao ra số này?"** — bấm nút hỏi nhỏ cạnh tên vật tư trong bảng chi tiết. Hệ thống
-mở bảng giải thích từng bước: mã vật tư → số lượng → đơn giá → thành tiền.
-Giải thích **luôn theo kết quả đang hiện trên màn hình**, kể cả khi bạn chưa lưu.
-Nếu chưa lấy được căn cứ: bấm **Thử lại**; nếu không có quyền xem: hệ thống báo rõ và
-bạn liên hệ quản trị.
+**"Vì sao ra số này?"** — bấm nút hỏi nhỏ cạnh tên vật tư, hoặc bấm vào **Mã vật tư**
+(trạng thái **"Chưa tra được mã"** cũng bấm được khi dòng có mã cần giải thích) trong
+bảng chi tiết. Hệ thống mở bảng giải thích từng bước: mã vật tư → số lượng → đơn giá
+→ thành tiền. Giải thích **luôn theo kết quả đang hiện trên màn hình**, kể cả khi bạn
+chưa lưu. Nếu chưa lấy được căn cứ: bấm **Thử lại**; nếu không có quyền xem: hệ thống
+báo rõ và bạn liên hệ quản trị.
 
 Trong cửa sổ **🖥️ Preview tính giá** có đúng 2 nút:
 
@@ -305,8 +327,8 @@ Ba lối tắt còn lại trong hộp thoại: **Số lượng cố định**, *
 Dòng bản lề / keo / nẹp có số lượng tính theo quy tắc hiện sẵn **một dòng căn cứ
 nhỏ dưới tên vật tư**, ví dụ *“Chọn số lượng theo quy tắc ‘Số bản lề theo chiều
 cao’: Chiều cao = 3200 mm → 4 × số cánh 2 = 8.”* — không phải mở hộp thoại nào.
-Bấm nút **?** cạnh tên vật tư để xem đủ các bước, trong đó có bước **“Quy tắc tính
-số lượng”**.
+Bấm nút **?** cạnh tên vật tư hoặc bấm vào **Mã vật tư** để xem đủ các bước, trong đó
+có bước **“Quy tắc tính số lượng”**.
 
 Dòng căn cứ này chỉ hiện khi công thức số lượng là **một lời tra quy tắc đơn
 giản** dạng `lookup_rule('MÃ')` hoặc `lookup_rule('MÃ', biến)` (có thể nhân thêm

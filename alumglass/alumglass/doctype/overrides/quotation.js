@@ -29,7 +29,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-21d";
+alumglass.__build__ = "2026-12-24a";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 
@@ -64,6 +64,20 @@ alumglass.BOMDialog = class BOMDialog {
         // Bật khi bấm «Áp dụng vào dòng» — trước đó ẩn cảnh báo thiếu dữ liệu
         // (thiếu biến, chưa chọn kính, mã kính sai, thiếu lựa chọn phụ kiện).
         this._calc_attempted = false;
+    }
+
+    // Tuỳ chọn bảng Chi tiết vật tư: số lượng báo giá của dòng (nhân Tổng SL /
+    // Thành tiền) — lấy từ params (đang tính) hoặc dòng trên form; thiếu ⇒ 1.
+    _line_table_opts() {
+        let qty = 0;
+        if (this.params && this.params.qty !== undefined && this.params.qty !== null) {
+            qty = Number(this.params.qty);
+        }
+        if (!(qty > 0) && this.frm && this.frm.doc && Array.isArray(this.frm.doc.items)) {
+            const row = this.frm.doc.items.find((r) => r && r.name === this.quotation_item_name);
+            if (row) qty = Number(row.qty);
+        }
+        return { row_qty: qty > 0 ? qty : 1 };
     }
 
     show() {
@@ -423,7 +437,7 @@ alumglass.BOMDialog = class BOMDialog {
                     self._set_html(self._preview_note_html()
                         + shown.hint
                         + alumglass.calc_errors_banner(shown.errors)
-                        + alumglass.render_bom_result_display(r.message, {
+                        + alumglass.render_bom_result_display(r.message, Object.assign({
                             collapsible: true,
                             show_trace: true,
                             title: __("Kết quả tính giá"),
@@ -432,7 +446,7 @@ alumglass.BOMDialog = class BOMDialog {
                             // đúng kết quả này, không đọc bản cũ trong DB.
                             explain_result_json: data ? JSON.stringify(data) : "",
                             explain_parent: self._explain_parent(),
-                        }));
+                        }, self._line_table_opts())));
                     alumglass.notify_calc_errors(shown.errors, {
                         dedupe_key: name, force: true,
                     });
@@ -457,7 +471,7 @@ alumglass.BOMDialog = class BOMDialog {
             + shown.hint
             + alumglass.calc_errors_banner(shown.errors)
             + alumglass.render_bom_result_display(
-                alumglass.raw_to_display(data || {}), {
+                alumglass.raw_to_display(data || {}), Object.assign({
                     collapsible: true,
                     show_trace: true,
                     title: __("Kết quả tính giá"),
@@ -467,7 +481,7 @@ alumglass.BOMDialog = class BOMDialog {
                         ? "" : (this.quotation_item_name || ""),
                     explain_result_json: data ? JSON.stringify(data) : "",
                     explain_parent: this._explain_parent(),
-                }));
+                }, this._line_table_opts())));
     }
 
     // Dòng nhắc BẮT BUỘC của cửa sổ kết quả (UX1 2026-11-21): cửa sổ này chỉ
@@ -1335,6 +1349,7 @@ function _preview_all_items(frm) {
                             // "Preview giá toàn bộ" cũng biết dòng → cho phép
                             // giải thích từng dòng vật tư ngay tại đây.
                             quotation_item: row.name,
+                            row_qty: Number(row.qty) > 0 ? Number(row.qty) : 1,
                         }));
                 } else {
                     $det.find(".al-pv-status").text(__("Chưa tính giá"));

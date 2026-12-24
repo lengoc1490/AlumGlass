@@ -16,7 +16,7 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-21d";
+alumglass.__build__ = "2026-12-24a";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -38,6 +38,255 @@ alumglass.fmt_dimension = function (value) {
     // NaN/Infinity hoặc 0 → coi như chưa khai số đo (⛔ không in "NaN"/"0")
     if (!isFinite(n) || n === 0) return "—";
     return format_number(n);
+};
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Nhãn nhóm chi phí (cost_bucket) + số liệu dòng vật tư — DÙNG CHUNG cho
+// Pricing Center và dialog Tham số BOM (ItemParamDialog). Các hàm THUẦN, test
+// được bằng Node (`test_quotation_display.js`).
+// ═══════════════════════════════════════════════════════════════════════════
+// Giá trị trông như mã kỹ thuật (mã in hoa có gạch dưới/gạch nối/số) — ⛔ dùng làm nhãn
+// người đọc dù metadata lỡ mang mã/danh nghĩa kỹ thuật.
+alumglass._is_code_like_label = function (value) {
+    const text = String(value === null || value === undefined ? "" : value).trim();
+    if (!text) return false;
+    if (/[^\x00-\x7f]/.test(text) || text.indexOf(" ") >= 0) return false;
+    if (!/[A-Za-z]/.test(text)) return false;
+    return text === text.toUpperCase() || /[_\-\d]/.test(text);
+};
+
+// Nhãn người đọc của một nhóm chi phí. Thứ tự ưu tiên: `meta[].label` (metadata
+// AL Cost Bucket) → `labels[code]` (`bucket_labels` máy chủ trả) → `bucket_name`
+// của dòng. Bỏ ứng viên giống mã kỹ thuật; không có nhãn ⇒ chính mã; không có
+// mã ⇒ "Chưa phân nhóm". `meta` nhận mảng `bucket_meta` hoặc map code → entry.
+alumglass.resolve_bucket_label = function (code, opts) {
+    const clean = String(code === null || code === undefined ? "" : code).trim();
+    if (!clean) return __("Chưa phân nhóm");
+    const o = opts || {};
+    const labels = (o.labels && typeof o.labels === "object") ? o.labels : {};
+    const meta = o.meta;
+    const metaEntry = alumglass._bucket_meta_entry(meta, clean);
+    const candidates = [
+        metaEntry && metaEntry.label,
+        labels[clean],
+        labels[clean.toUpperCase()],
+        o.bucket_name,
+    ];
+    for (let i = 0; i < candidates.length; i += 1) {
+        const label = String(candidates[i] === null || candidates[i] === undefined
+            ? "" : candidates[i]).trim();
+        if (label && !alumglass._is_code_like_label(label)) return label;
+    }
+    return clean;
+};
+
+// Metadata của 1 nhóm chi phí trong `bucket_meta` (mảng hoặc map) — so khớp mã
+// nhóm (`code`) lẫn tên bản ghi (`name`), chịu cả `bucket_code`.
+alumglass._bucket_meta_entry = function (meta, code) {
+    const clean = String(code === null || code === undefined ? "" : code).trim();
+    if (!clean || !meta) return null;
+    const matches = (item) => {
+        if (!item || typeof item !== "object") return false;
+        return String(item.code || item.bucket_code || "").trim() === clean
+            || String(item.name || "").trim() === clean;
+    };
+    if (Array.isArray(meta)) {
+        for (let i = 0; i < meta.length; i += 1) {
+            if (matches(meta[i])) return meta[i];
+        }
+        return null;
+    }
+    if (typeof meta === "object") {
+        if (meta[clean] !== undefined) {
+            const direct = meta[clean];
+            if (direct && typeof direct === "object") return direct;
+            if (typeof direct === "string") return { label: direct };
+        }
+        const keys = Object.keys(meta);
+        for (let i = 0; i < keys.length; i += 1) {
+            const item = meta[keys[i]];
+            if (typeof item === "string") {
+                if (String(keys[i]).trim() === clean) return { label: item };
+                continue;
+            }
+            if (matches(item)) return item;
+        }
+    }
+    return null;
+};
+
+// ĐVT hiển thị của một khoản chi phí — cùng quy tắc Pricing Center
+// (`cost_item_unit`): lấy `unit` máy chủ trả; thiếu `unit` thì dòng diện tích
+// (`is_area` / nhãn có "diện tích"/"area") ⇒ `m2`, còn lại ⇒ `VNĐ`.
+alumglass.cost_display_unit = function (item, code) {
+    const it = item || {};
+    const raw = String(it.unit === undefined || it.unit === null ? "" : it.unit).trim();
+    if (raw) return raw;
+    const label = String(it.line_label || it.label || it.cost_bucket_label || "").trim();
+    if (it.is_area || /diện tích|dien tich|\barea\b/i.test(label)) return "m2";
+    return "VNĐ";
+};
+
+alumglass._table_num = function (value) {
+    if (value === null || value === undefined || value === "") return 0;
+    const n = Number(String(value).replace(",", "."));
+    return isFinite(n) ? n : 0;
+};
+
+alumglass._table_round = function (value, digits) {
+    const f = Math.pow(10, digits === undefined ? 2 : digits);
+    return Math.round(alumglass._table_num(value) * f) / f;
+};
+
+alumglass._table_has_value = function (value) {
+    return value !== null && value !== undefined && String(value).trim() !== "";
+};
+
+// Số liệu 1 dòng vật tư cho bảng "Chi tiết vật tư" của dialog — CÙNG quy tắc
+// với `logic.line_metrics` của Pricing Center (xem pricing_center.js §1375):
+//   · Nhôm/VTP dạng dài (1D): Rộng = chiều dài, Dày điền nếu có (hoặc lấy
+//     `thickness_fallback` của bucket nhôm); Tổng Dài = Rộng × Tổng SL (mm).
+//   · Kính/tấm 2D: Rộng × Cao, KHÔNG điền Dày; ⛔ không có Tổng Dài.
+//   · KL: dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng×Cao×Tổng SL/1e6;
+//     phụ kiện/VTP đếm = Tổng SL.
+//   · Thành tiền (`amount`) = line_total × rowQty (số lượng báo giá).
+alumglass.line_table_metrics = function (line, rowQty, opts) {
+    const l = line || {};
+    const o = opts || {};
+    const rq = alumglass._table_num(rowQty) > 0 ? alumglass._table_num(rowQty) : 1;
+    const width = alumglass._table_num(l.width);
+    const height = alumglass._table_num(l.height);
+    let thickness = null;
+    ["total_thick_mm", "glass_thick", "thickness", "thick", "depth"].some((k) => {
+        const n = alumglass._table_num(l[k]);
+        if (n > 0) { thickness = n; return true; }
+        return false;
+    });
+    const is_aluminum = !!o.is_aluminum;
+    if (thickness === null && is_aluminum && alumglass._table_has_value(o.thickness_fallback)) {
+        const t = alumglass._table_num(o.thickness_fallback);
+        if (t > 0) thickness = t;
+    }
+    const sl = l.qty !== undefined && l.qty !== null && String(l.qty).trim() !== ""
+        ? alumglass._table_num(l.qty)
+        : (alumglass._table_num(l.unit_qty) === 1 ? 1 : 0);
+    const total_sl = sl * rq;
+    const unit = String(l.unit || "").trim().toLowerCase();
+    const is_area = width > 0 && height > 0;
+    let kind = is_area ? "area" : "count";
+    if (!is_area && (width > 0 || height > 0 || unit === "m" || unit === "mm" || unit === "kg"
+        || (is_aluminum && (!alumglass._table_has_value(l.qty) || total_sl > 0)))) {
+        kind = "length";
+    }
+    const weight = alumglass._table_num(l.weight_per_unit);
+    const length_per_unit = width > 0 ? width : (height > 0 ? height : null);
+    let total_length = null;
+    let kl = null;
+    if (kind === "area") {
+        kl = width * height / 1000000 * total_sl;
+        if (!(kl > 0)) kl = null;
+        total_length = null;
+    } else if (kind === "length") {
+        total_length = (length_per_unit !== null && total_sl > 0)
+            ? length_per_unit * total_sl : null;
+        if (total_length !== null && weight > 0) {
+            kl = total_length * weight / 1000;
+            if (!(kl > 0)) kl = null;
+        }
+    } else {
+        kl = total_sl > 0 ? total_sl : null;
+        total_length = null;
+    }
+    const unit_price = alumglass._table_num(l.unit_price);
+    let total_qty = alumglass._table_num(l.total_qty);
+    if (!alumglass._table_has_value(l.total_qty)) {
+        const unit_qty = alumglass._table_has_value(l.unit_qty)
+            ? alumglass._table_num(l.unit_qty) : 1;
+        total_qty = sl * unit_qty;
+    }
+    const line_total = l.line_total !== undefined && l.line_total !== null
+        && String(l.line_total).trim() !== ""
+        ? alumglass._table_num(l.line_total) : total_qty * unit_price;
+    const is_glass_bucket = !!(o.is_glass || l.is_glass_row || l.is_glass || l.glass_master);
+    const display_width = kind === "area" ? (width > 0 ? width : null)
+        : (kind === "length" ? length_per_unit : null);
+    const display_height = kind === "area" ? (height > 0 ? height : null) : null;
+    const display_thickness = (kind === "area" || is_glass_bucket) ? null : thickness;
+    return {
+        kind: kind,
+        sl: sl,
+        total_sl: total_sl,
+        width: width > 0 ? width : null,
+        height: height > 0 ? height : null,
+        thickness: thickness,
+        display_width: display_width,
+        display_height: display_height,
+        display_thickness: display_thickness,
+        length: kind === "length" ? length_per_unit : null,
+        total_length: total_length,
+        total_length_kind: kind === "length" ? "length" : null,
+        weight_per_unit: weight > 0 ? weight : null,
+        kl: kl,
+        unit: String(l.unit || ""),
+        unit_price: unit_price,
+        amount_set: line_total,
+        amount: alumglass._table_round(line_total * rq, 4),
+    };
+};
+
+// Gom dòng vật tư theo `cost_bucket` (thứ tự xuất hiện) cho bảng Chi tiết vật
+// tư của dialog: nhãn nhóm người đọc, STT liên tục 1..n theo thứ tự dòng đang
+// hiển thị (hàng tiêu đề nhóm không chiếm số), tổng Thành tiền từng nhóm.
+alumglass.line_table_groups = function (lines, rowQty, opts) {
+    const list = Array.isArray(lines) ? lines : [];
+    const o = opts || {};
+    const lineOpts = typeof o.line_opts === "function"
+        ? o.line_opts : function () { return o.line_opts || {}; };
+    const groups = [];
+    const byKey = {};
+    list.forEach((line, idx) => {
+        if (!line || typeof line !== "object") return;
+        const code = String(line.cost_bucket === undefined || line.cost_bucket === null
+            ? "" : line.cost_bucket).trim();
+        const key = code || "__ungrouped__";
+        if (!byKey[key]) {
+            byKey[key] = {
+                key: key,
+                code: code,
+                label: "",
+                total: 0,
+                rows: [],
+            };
+            groups.push(byKey[key]);
+        }
+        const grp = byKey[key];
+        const m = alumglass.line_table_metrics(line, rowQty, lineOpts(line));
+        grp.rows.push({ line: line, idx: idx, metrics: m, stt: 0 });
+        grp.total = alumglass._table_round(grp.total + alumglass._table_num(m.amount), 4);
+    });
+    // Nhãn nhóm + STT chỉ chốt SAU khi gom đủ dòng: một dòng sau có thể mang
+    // `bucket_name` người đọc; STT phải theo đúng thứ tự dòng ĐANG HIỂN THỊ
+    // (theo nhóm) chứ ⛔ theo thứ tự gốc trước khi gom nhóm.
+    let visibleCounter = 0;
+    groups.forEach((grp) => {
+        let bucketName = "";
+        grp.rows.some((row) => {
+            const candidate = String((row.line && row.line.bucket_name) || "").trim();
+            if (candidate) { bucketName = candidate; return true; }
+            return false;
+        });
+        grp.label = alumglass.resolve_bucket_label(grp.code, {
+            labels: o.bucket_labels || {},
+            meta: o.bucket_meta || null,
+            bucket_name: bucketName,
+        });
+        grp.bucket_name = bucketName;
+        grp.rows.forEach((row) => {
+            visibleCounter += 1;
+            row.stt = visibleCounter;
+        });
+    });
+    return groups;
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -183,6 +432,24 @@ alumglass.render_bom_result_display = function (display, opts) {
     const cost_template = display.cost_template || [];
 
     const fs = opts.compact ? "11px" : "12px";
+    // Ngữ cảnh bảng Chi tiết vật tư: số lượng báo giá nhân Thành tiền/Tổng SL,
+    // độ dày nhôm dự phòng + metadata AL Cost Bucket (nhãn nhóm, cờ nhôm/kính)
+    // lấy từ `display` (máy chủ trả) hoặc `opts` (caller truyền đè). Thiếu hết
+    // ⇒ trung tính (row_qty = 1, không nhãn/cờ).
+    const tableRowQty = alumglass._table_num(opts.row_qty) > 0
+        ? alumglass._table_num(opts.row_qty) : 1;
+    const displayLabels = (display.bucket_labels && typeof display.bucket_labels === "object")
+        ? display.bucket_labels : {};
+    const optsLabels = (opts.bucket_labels && typeof opts.bucket_labels === "object")
+        ? opts.bucket_labels : {};
+    const tableBucketLabels = Object.assign({}, displayLabels, optsLabels);
+    const displayMeta = Array.isArray(display.bucket_meta) ? display.bucket_meta : [];
+    const optsMeta = opts.bucket_meta;
+    const optsMetaHasRows = optsMeta && (Array.isArray(optsMeta)
+        ? optsMeta.length > 0 : (typeof optsMeta === "object" && Object.keys(optsMeta).length > 0));
+    const tableBucketMeta = optsMetaHasRows ? optsMeta : displayMeta;
+    const tableThicknessFallback = alumglass._table_has_value(opts.thickness_fallback)
+        ? opts.thickness_fallback : display.thickness_fallback;
     // Kết quả đang hiển thị (nếu caller truyền) → mỗi nút "Vì sao ra số này?"
     // giải thích đúng kết quả này thay vì bản (có thể CŨ) trong DB. Dòng MỚI
     // chưa có tên cũng nhờ vậy mở được nút.
@@ -286,22 +553,24 @@ alumglass.render_bom_result_display = function (display, opts) {
             });
             if (any) area_m2 = Math.round(sum * 100) / 100;
         }
+        // Summary/buckets từ engine là số cho 1 bộ; bảng Chi tiết vật tư nhân
+        // số lượng dòng báo giá (`row_qty`) ⇒ ghi rõ phạm vi «/ bộ» trên nhãn.
         const bits = [
-            `<span><strong>${__("Giá bán (chưa VAT)")}:</strong>
+            `<span><strong>${__("Giá bán (chưa VAT / bộ)")}:</strong>
                 <span style="color:#b45309;font-weight:700;">${format_currency(summary.gia_ban || 0)}</span></span>`,
-            `<span><strong>${__("Giá bán (đã VAT)")}:</strong> ${format_currency(summary.gia_vat || 0)}</span>`,
+            `<span><strong>${__("Giá bán (đã VAT / bộ)")}:</strong> ${format_currency(summary.gia_vat || 0)}</span>`,
         ];
         if (cost_total !== null) {
-            bits.push(`<span><strong>${__("Tổng chi phí")}:</strong> ${format_currency(cost_total)}</span>`);
+            bits.push(`<span><strong>${__("Tổng chi phí / bộ")}:</strong> ${format_currency(cost_total)}</span>`);
         }
         if (profit !== null) {
-            bits.push(`<span><strong>${__("Lợi nhuận")}:</strong> ${format_currency(profit)}</span>`);
+            bits.push(`<span><strong>${__("Lợi nhuận / bộ")}:</strong> ${format_currency(profit)}</span>`);
         }
         if (area_m2 !== null) {
-            bits.push(`<span><strong>${__("Diện tích (m²)")}:</strong> ${format_number(area_m2)}</span>`);
+            bits.push(`<span><strong>${__("Diện tích (m²) / bộ")}:</strong> ${format_number(area_m2)}</span>`);
         }
         if (weight_kg !== null) {
-            bits.push(`<span><strong>${__("Khối lượng (kg)")}:</strong> ${format_number(weight_kg)}</span>`);
+            bits.push(`<span><strong>${__("Khối lượng (kg) / bộ")}:</strong> ${format_number(weight_kg)}</span>`);
         }
         bits.push(`<span><strong>${__("Số dòng vật tư")}:</strong> ${summary.line_count || 0}</span>`);
         html += `<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px;
@@ -311,136 +580,222 @@ alumglass.render_bom_result_display = function (display, opts) {
     }
 
     // ── Chi tiết vật tư (lines) ─────────────────────────────────────
-    // V6 P7 (Phase 3): tách cột Mã/Tên + thêm Trọng lượng/Khối lượng/ĐVT.
-    //   Trọng lượng = weight_per_unit (kg/m) — chỉ vật tư has_weight
-    //   (NHÔM/THÉP/INOX), loại khác "—". Khối lượng = total_qty (engine B4).
-    //   ĐVT = output_unit từ calc_pattern (API `get_result_display`).
-    //   Trace 2 tầng: line vật tư (show_trace) + cost template (cột Diễn giải).
+    // Đủ 20 cột như tab Chi tiết vật tư của Pricing Center + STT liên tục;
+    // gom nhóm động theo `cost_bucket` (thứ tự xuất hiện), đầu nhóm hiện NHÃN
+    // người đọc + số dòng + tổng Thành tiền. Cột Nhóm trong từng dòng vẫn là
+    // mã `cost_bucket` để đối chiếu với Cấu trúc/Phân tích chi phí.
     if (lines.length) {
-        // Q2: chỉ thêm 5 cột mới (Màu sắc/Nơi cấp vật tư/Vị trí lắp đặt/Góc
-        // cắt/Ghi chú) khi có ít nhất 1 dòng thực sự dùng — giữ bảng gọn cho
-        // BOM cũ/đơn giản chưa khai báo các trường này.
-        const hasMeta = lines.some(function (ln) {
-            return ln.color || ln.supplier_location || ln.install_position || ln.cut_angle || ln.note;
+        const groups = alumglass.line_table_groups(lines, tableRowQty, {
+            bucket_labels: tableBucketLabels,
+            bucket_meta: tableBucketMeta,
+            line_opts: function (line) {
+                const metaEntry = alumglass._bucket_meta_entry(tableBucketMeta, line.cost_bucket);
+                return {
+                    bucket: line.cost_bucket,
+                    // OR đủ nguồn cờ: cờ 0 từ server (mặc định cũ) ⛔ được đè
+                    // `bucket_meta[].is_aluminum` làm mất độ dày nhôm dự phòng.
+                    is_aluminum: !!line.is_aluminum
+                        || !!(metaEntry && metaEntry.is_aluminum) || !!opts.is_aluminum,
+                    is_glass: !!(metaEntry && metaEntry.is_glass)
+                        || !!line.is_glass_row || !!line.is_glass
+                        || !!line.glass_master || !!line.glass_master_name,
+                    thickness_fallback: tableThicknessFallback,
+                };
+            },
         });
         let body = `<div style="overflow-x:auto;">
-            <table class="table table-condensed table-bordered" style="margin:0;font-size:${fs};min-width:900px;">
+            <table class="table table-condensed table-bordered al-bom-lines-table" style="margin:0;font-size:${fs};min-width:1700px;">
             <thead style="background:#f1f5f9;"><tr>
-                <th>${__("Mã vật tư")}</th>
-                <th>${__("Tên vật tư")}</th>
+                <th class="text-center">${__("STT")}</th>
+                <th class="text-center">${__("Nhóm")}</th>
+                <th class="text-center">${__("Mã vật tư")}</th>
+                <th class="text-center">${__("Tên vật tư")}</th>
                 <th class="text-center">${__("Rộng (mm)")}</th>
                 <th class="text-center">${__("Cao (mm)")}</th>
-                <th class="text-center">${__("Số lượng")}</th>
-                <th class="text-center">${__("Trọng lượng")}</th>
-                <th class="text-center">${__("Khối lượng")}</th>
+                <th class="text-center">${__("Dày (mm)")}</th>
+                <th class="text-center" title="${alumglass.esc(__("SL là số lượng theo cấu hình BOM cho 1 bộ."))}">${__("SL")}</th>
+                <th class="text-center" title="${alumglass.esc(__("Tổng SL = SL × số lượng dòng báo giá."))}">${__("Tổng SL")}</th>
+                <th class="text-center" title="${alumglass.esc(__("Vật tư dạng dài: Tổng Dài = Rộng × Tổng SL (mm). Kính/tấm 2D không có Tổng Dài."))}">${__("Tổng Dài")}<span style="display:block;font-weight:400;font-size:10px;color:#64748b;">${__("mm · vật tư dạng dài")}</span></th>
+                <th class="text-center" title="${alumglass.esc(__("Trọng lượng đơn vị (kg/m) của vật tư dạng dài."))}">${__("Trọng lượng")}</th>
+                <th class="text-center" title="${alumglass.esc(__("KL: nhôm/VTP dạng dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm = Tổng SL. Không kèm đơn vị trong ô."))}">${__("KL")}<span style="display:block;font-weight:400;font-size:10px;color:#64748b;">${__("kg · SL")}</span></th>
                 <th class="text-center">${__("ĐVT")}</th>
-                <th class="text-right">${__("Đơn giá")}</th>
-                <th class="text-right">${__("Thành tiền")}</th>
-                <th>${__("Nhóm CP")}</th>
-                ${hasMeta ? `
-                <th>${__("Màu sắc")}</th>
-                <th>${__("Nơi cấp vật tư")}</th>
-                <th>${__("Vị trí lắp đặt")}</th>
+                <th class="text-center">${__("Màu sắc")}</th>
+                <th class="text-center">${__("Nơi cấp")}</th>
+                <th class="text-center">${__("Vị trí lắp đặt")}</th>
                 <th class="text-center">${__("Góc cắt")}</th>
-                <th>${__("Ghi chú")}</th>` : ""}
+                <th class="text-center">${__("Ghi chú")}</th>
+                <th class="text-center">${__("Đơn giá")}</th>
+                <th class="text-center">${__("Thành tiền")}</th>
             </tr></thead><tbody>`;
-        lines.forEach(function (ln) {
-            const hasWeight = ln.has_weight !== undefined ? !!ln.has_weight : (Number(ln.weight_per_unit) > 0);
-            const weightHtml = (hasWeight && Number(ln.weight_per_unit) > 0)
-                ? `${format_number(ln.weight_per_unit)} <span style="color:#94a3b8;font-size:10px;">kg/m</span>`
-                : "—";
-            const qty = ln.qty || 0;
-            const totalQty = ln.total_qty || 0;
-            const unit = ln.unit ? alumglass.esc(ln.unit) : "—";
-            const lineTrace = (opts.show_trace && ln.trace)
-                ? `<details style="margin-top:3px;"><summary style="cursor:pointer;font-size:10px;color:#64748b;">${__("Xem cách tính")}</summary>
-                    <div style="font-size:10px;color:#475569;background:#f8fafc;padding:4px 6px;border-radius:4px;
-                        word-break:break-all;font-family:monospace;">${alumglass.esc(alumglass.format_trace(ln.trace))}</div></details>`
-                : "";
-            // Căn cứ CHỌN MÃ ngay dưới tên vật tư (thiết kế tra-cuu-quy-tac §3.5):
-            // dòng nẹp/keo đọc được "tra độ dày kính … → quy tắc …" mà không phải
-            // bấm nút "?". `rule_trace` do SERVER dựng sẵn bằng nhãn nghiệp vụ
-            // (engine `_rule_trace_text`) ⇒ ⛔ không tự ghép lại từ rule_code /
-            // items.<slug> ở client. Tối đa 2 dòng, hover (`title`) xem đầy đủ.
-            // `qty_rule_trace` = căn cứ chọn SỐ LƯỢNG theo quy tắc (server thêm
-            // sau) — ưu tiên nó, dữ liệu cũ chưa có thì rơi về `rule_trace`.
-            const ruleTraceText = ln.qty_rule_trace || ln.rule_trace || "";
-            const ruleTrace = ruleTraceText
-                ? `<div class="al-bom-rule-trace" title="${alumglass.esc(ruleTraceText)}"
-                        style="margin-top:2px;font-size:10px;color:#94a3b8;line-height:1.35;
-                        display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
-                        overflow:hidden;word-break:break-word;">${alumglass.esc(ruleTraceText)}</div>`
-                : "";
-            // Dòng CHỌN MÃ THEO QUY TẮC mà chưa ra mã ⇒ nói ĐÚNG trạng thái
-            // ("Chưa tra được mã"), ⛔ phơi slug kỹ thuật (`kinh_tren`) ra cột
-            // Mã. Dòng không phải Rule giữ hành vi cũ (slug nếu có).
-            // `rule_input_missing` = dòng chọn mã theo quy tắc nhưng CHƯA khai
-            // gì (không biểu thức, không biến) — vẫn là dòng Rule, ⛔ phơi slug.
-            const isRuleLine = (ln.item_selection_mode === "Rule")
-                || !!ln.rule_source_missing
-                || !!ln.rule_input_missing;
-            const hasCode = !!String(ln.item_code || "").trim();
-            const codeCell = hasCode
-                ? alumglass.esc(ln.item_code)
-                : (isRuleLine
-                    ? `<span class="al-bom-nocode" title="${alumglass.esc(
-                        alumglass.bom_nocode_reason(ln.rule_missing_reason))}"
-                        style="color:#b45309;font-weight:600;">${__("Chưa tra được mã")}</span>`
-                    : alumglass.esc(ln.slug || "—"));
-            // Nhãn người đọc cho mọi bề mặt (cột Tên, tiêu đề dialog, aria):
-            // ⛔ slug. Dòng chưa có tên lẫn mã ⇒ "dòng vật tư".
-            const lineLabel = alumglass.line_display_label(ln);
-            const explainBtn = (canExplainRow && ln.slug)
-                ? `<button type="button" class="btn btn-xs btn-default al-bom-explain-btn"
-                        style="font-size:16px;line-height:1;padding:0 4px;margin-left:6px;vertical-align:middle;color:#94a3b8;border:none;background:transparent;"
-                        title="${alumglass.esc(__("Vì sao ra số này?"))}"
-                        aria-label="${alumglass.esc(__("Vì sao ra số này?"))}"
-                        data-quotation-item="${alumglass.esc(opts.quotation_item || "")}"
-                        data-explain-key="${alumglass.esc(explainKey || "")}"
-                        data-slug="${alumglass.esc(ln.slug)}"
-                        data-item-code="${alumglass.esc(ln.item_code || "")}"
-                        data-label="${alumglass.esc(lineLabel)}">?</button>`
-                : "";
-            body += `<tr>
-                <td style="color:#64748b;white-space:nowrap;">${codeCell}</td>
-                <td><strong>${alumglass.esc(lineLabel)}</strong>${explainBtn}${ruleTrace}${lineTrace}</td>
-                <td class="text-center">${alumglass.fmt_dimension(ln.width)}</td>
-                <td class="text-center">${alumglass.fmt_dimension(ln.height)}</td>
-                <td class="text-center">${format_number(qty)}${ln.unit_qty ? ` <span style="color:#94a3b8;">(${format_number(ln.unit_qty)}/đv)</span>` : ""}</td>
-                <td class="text-center">${weightHtml}</td>
-                <td class="text-center">${format_number(totalQty)}</td>
-                <td class="text-center">${unit}</td>
-                <td class="text-right">${format_currency(ln.unit_price || 0)}</td>
-                <td class="text-right"><strong>${format_currency(ln.line_total || 0)}</strong></td>
-                <td style="font-size:10px;color:#64748b;">${alumglass.esc(ln.bucket_name || ln.cost_bucket || "")}</td>
-                ${hasMeta ? `
-                <td style="white-space:nowrap;">${ln.color ? alumglass.esc(ln.color) : "—"}</td>
-                <td style="font-size:11px;">${ln.supplier_location ? alumglass.esc(ln.supplier_location) : "—"}</td>
-                <td style="font-size:11px;">${ln.install_position ? alumglass.esc(ln.install_position) : "—"}</td>
-                <td class="text-center">${ln.cut_angle ? alumglass.esc(ln.cut_angle) : "—"}</td>
-                <td style="font-size:11px;color:#64748b;">${ln.note ? alumglass.esc(ln.note) : "—"}</td>` : ""}
+        const dim = (val) => alumglass.fmt_dimension(
+            val === null || val === undefined ? null : alumglass._table_round(val, 3));
+        groups.forEach(function (grp) {
+            body += `<tr class="al-bom-lines-group-head" data-group-code="${alumglass.esc(grp.code || "")}">
+                <td colspan="19" class="al-bom-lines-group-label" style="background:#f1f6fb;">
+                    <b>${alumglass.esc(grp.label)}</b>
+                    <span class="al-bom-lines-group-count" style="font-weight:400;color:#64748b;margin-left:6px;">${alumglass.esc(__("{0} dòng vật tư", [grp.rows.length]))}</span>
+                </td>
+                <td class="text-right al-bom-lines-group-total" title="${alumglass.esc(__("Tổng Thành tiền nhóm cho {0} đơn vị", [format_number(tableRowQty)]))}" style="background:#f1f6fb;font-weight:700;white-space:nowrap;color:#12568f;"><b>${format_currency(grp.total || 0)}</b></td>
             </tr>`;
+            grp.rows.forEach(function (row) {
+                const ln = row.line;
+                const m = row.metrics;
+                const lineTrace = (opts.show_trace && ln.trace)
+                    ? `<details style="margin-top:3px;"><summary style="cursor:pointer;font-size:10px;color:#64748b;">${__("Xem cách tính")}</summary>
+                        <div style="font-size:10px;color:#475569;background:#f8fafc;padding:4px 6px;border-radius:4px;
+                            word-break:break-all;font-family:monospace;">${alumglass.esc(alumglass.format_trace(ln.trace))}</div></details>`
+                    : "";
+                // Căn cứ CHỌN MÃ ngay dưới tên vật tư (thiết kế tra-cuu-quy-tac
+                // §3.5): dòng nẹp/keo đọc được "tra độ dày kính … → quy tắc …"
+                // mà không phải bấm nút "?". `rule_trace` do SERVER dựng sẵn
+                // bằng nhãn nghiệp vụ ⇒ ⛔ không tự ghép lại từ rule_code /
+                // items.<slug> ở client. Tối đa 2 dòng, hover xem đầy đủ.
+                const ruleTraceText = ln.qty_rule_trace || ln.rule_trace || "";
+                const ruleTrace = ruleTraceText
+                    ? `<div class="al-bom-rule-trace" title="${alumglass.esc(ruleTraceText)}"
+                            style="margin-top:2px;font-size:10px;color:#94a3b8;line-height:1.35;
+                            display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+                            overflow:hidden;word-break:break-word;">${alumglass.esc(ruleTraceText)}</div>`
+                    : "";
+                // Nhãn người đọc cho mọi bề mặt (cột Tên, tiêu đề dialog, aria):
+                // ⛔ slug. Dòng chưa có tên lẫn mã ⇒ "dòng vật tư".
+                const lineLabel = alumglass.line_display_label(ln);
+                // Dòng CHỌN MÃ THEO QUY TẮC mà chưa ra mã ⇒ nói ĐÚNG trạng
+                // thái ("Chưa tra được mã"), ⛔ phơi slug kỹ thuật ra chữ hiển
+                // thị. Dòng không phải Rule giữ hành vi cũ (slug nếu có).
+                const isRuleLine = (ln.item_selection_mode === "Rule")
+                    || !!ln.rule_source_missing
+                    || !!ln.rule_input_missing;
+                const hasCode = !!String(ln.item_code || "").trim();
+                const explainable = !!(canExplainRow && ln.slug);
+                const explainAttrs = `data-quotation-item="${alumglass.esc(opts.quotation_item || "")}"`
+                    + ` data-explain-key="${alumglass.esc(explainKey || "")}"`
+                    + ` data-slug="${alumglass.esc(ln.slug)}"`
+                    + ` data-item-code="${alumglass.esc(ln.item_code || "")}"`
+                    + ` data-label="${alumglass.esc(lineLabel)}"`;
+                const codeLinkStyle = "color:#12568f;text-decoration:underline;cursor:pointer;white-space:nowrap;";
+                // Tooltip thống nhất cho link Mã vật tư + nút «?» (cùng hành động
+                // mở bảng giải thích tra cứu mã & vì sao ra số).
+                const codeExplainTitle = alumglass.esc(__("Xem cách tra cứu mã và vì sao ra số này"));
+                let codeCell;
+                if (hasCode) {
+                    codeCell = explainable
+                        ? `<a href="#" class="al-bom-code-link" style="${codeLinkStyle}" title="${codeExplainTitle}" ${explainAttrs}>${alumglass.esc(ln.item_code)}</a>`
+                        : alumglass.esc(ln.item_code);
+                } else if (isRuleLine) {
+                    const reason = alumglass.esc(alumglass.bom_nocode_reason(ln.rule_missing_reason));
+                    codeCell = explainable
+                        ? `<a href="#" class="al-bom-code-link al-bom-nocode" title="${reason} — ${codeExplainTitle}" style="color:#b45309;font-weight:600;text-decoration:underline;cursor:pointer;white-space:nowrap;" ${explainAttrs}>${__("Chưa tra được mã")}</a>`
+                        : `<span class="al-bom-nocode" title="${reason}" style="color:#b45309;font-weight:600;">${__("Chưa tra được mã")}</span>`;
+                } else {
+                    const plain = ln.slug || "—";
+                    codeCell = explainable
+                        ? `<a href="#" class="al-bom-code-link" style="${codeLinkStyle}" title="${codeExplainTitle}" ${explainAttrs}>${alumglass.esc(plain)}</a>`
+                        : alumglass.esc(plain);
+                }
+                const explainBtn = explainable
+                    ? `<button type="button" class="btn btn-xs btn-default al-bom-explain-btn"
+                            style="font-size:16px;line-height:1;padding:0 4px;margin-left:6px;vertical-align:middle;color:#94a3b8;border:none;background:transparent;"
+                            title="${codeExplainTitle}"
+                            aria-label="${codeExplainTitle}"
+                            ${explainAttrs}>?</button>`
+                    : "";
+                // Trọng lượng hiện SỐ TRẦN như Pricing Center (kg/m đã ghi ở
+                // ngữ cảnh cột/ghi chú dưới bảng, ⛔ lặp đơn vị sai loại vật tư).
+                const weightHtml = (m.weight_per_unit !== null && m.weight_per_unit > 0)
+                    ? alumglass.esc(format_number(alumglass._table_round(m.weight_per_unit, 3)))
+                    : "—";
+                const totalLenText = (m.total_length !== null && m.total_length !== undefined
+                    && alumglass._table_num(m.total_length) > 0)
+                    ? alumglass.esc(format_number(alumglass._table_round(m.total_length, 3))) : "—";
+                const klText = (m.kl !== null && m.kl !== undefined && alumglass._table_num(m.kl) > 0)
+                    ? alumglass.esc(format_number(alumglass._table_round(m.kl, 2))) : "—";
+                const unit = m.unit || ln.unit || "—";
+                body += `<tr class="al-bom-lines-group-row" data-line-idx="${row.idx}">
+                    <td class="text-center" data-line-stt>${row.stt}</td>
+                    <td class="text-center" title="${alumglass.esc(grp.label)}" style="font-size:10px;color:#64748b;">${alumglass.esc(ln.cost_bucket || __("Chưa phân nhóm"))}</td>
+                    <td style="color:#64748b;white-space:nowrap;">${codeCell}</td>
+                    <td><strong>${alumglass.esc(lineLabel)}</strong>${explainBtn}${ruleTrace}${lineTrace}</td>
+                    <td class="text-center">${dim(m.display_width)}</td>
+                    <td class="text-center">${dim(m.display_height)}</td>
+                    <td class="text-center">${dim(m.display_thickness)}</td>
+                    <td class="text-center">${alumglass.esc(format_number(m.sl))}</td>
+                    <td class="text-center">${alumglass.esc(format_number(alumglass._table_round(m.total_sl, 3)))}</td>
+                    <td class="text-center">${totalLenText}</td>
+                    <td class="text-center">${weightHtml}</td>
+                    <td class="text-center"><b>${klText}</b></td>
+                    <td class="text-center">${alumglass.esc(unit)}</td>
+                    <td style="white-space:nowrap;">${ln.color ? alumglass.esc(ln.color) : "—"}</td>
+                    <td style="font-size:11px;">${ln.supplier_location ? alumglass.esc(ln.supplier_location) : "—"}</td>
+                    <td style="font-size:11px;">${ln.install_position ? alumglass.esc(ln.install_position) : "—"}</td>
+                    <td class="text-center">${ln.cut_angle ? alumglass.esc(ln.cut_angle) : "—"}</td>
+                    <td style="font-size:11px;color:#64748b;">${ln.note ? alumglass.esc(ln.note) : "—"}</td>
+                    <td class="text-right">${format_currency(m.unit_price || 0)}</td>
+                    <td class="text-right"><strong>${format_currency(m.amount || 0)}</strong></td>
+                </tr>`;
+            });
         });
         body += `</tbody></table></div>`;
-        html += wrap(`${__("Chi tiết vật tư")} <span style="font-weight:400;color:#94a3b8;">(${lines.length} dòng)</span>`, body);
+        // Ghi rõ phạm vi số liệu: thanh tổng + Tổng nhóm là 1 bộ; bảng Chi
+        // tiết nhân số lượng dòng báo giá (row_qty) cho Tổng SL/Thành tiền/KL.
+        // Khi N = 1 thì bỏ các vế phạm vi N (trùng số 1 nhiều lần) cho gọn.
+        const scopeRules = __(
+            "Tổng Dài (mm) chỉ dành cho vật tư dạng dài = chiều dài × Tổng SL; kính/tấm 2D để «—». "
+            + "KL: nhôm/VTP dạng dài = Tổng Dài × Trọng lượng / 1000; "
+            + "kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm = Tổng SL. "
+            + "Trọng lượng là kg/m với vật tư dạng dài. "
+            + "Ô Tổng Dài và KL không kèm đơn vị; giá trị 0 hoặc trống hiển thị «—».");
+        let scopeNote;
+        if (tableRowQty === 1) {
+            scopeNote = __("SL là số lượng theo BOM cho 1 bộ. ") + scopeRules
+                + __(" Thanh tổng phía trên và bảng Tổng theo nhóm chi phí phía dưới tính cho 1 bộ.");
+        } else {
+            scopeNote = __(
+                "SL là số lượng theo BOM cho 1 bộ; Tổng SL = SL × số lượng dòng báo giá (đang là {0}). "
+                + "Thành tiền từng dòng và tổng đầu nhóm tính cho {0} đơn vị. ",
+                [format_number(tableRowQty)]) + scopeRules
+                + __(" Thanh tổng phía trên và bảng Tổng theo nhóm chi phí phía dưới đều tính cho 1 bộ.");
+        }
+        body += `<div class="al-bom-lines-note" style="margin-top:4px;font-size:10.5px;color:#64748b;line-height:1.4;">${alumglass.esc(scopeNote)}</div>`;
+        const linesTitle = tableRowQty !== 1
+            ? `${__("Chi tiết vật tư")} <span style="font-weight:400;color:#94a3b8;">(${lines.length} dòng · cho ${format_number(tableRowQty)} đơn vị)</span>`
+            : `${__("Chi tiết vật tư")} <span style="font-weight:400;color:#94a3b8;">(${lines.length} dòng)</span>`;
+        html += wrap(linesTitle, body);
     }
 
     // ── Tổng theo nhóm chi phí (buckets) ────────────────────────────
+    // STT · Mã nhóm · Diễn giải (nhãn người đọc) · Thành tiền / bộ · ĐVT.
     if (buckets.length) {
-        let body = `<table class="table table-condensed table-bordered" style="margin:0;font-size:${fs};">
+        let body = `<table class="table table-condensed table-bordered al-bom-buckets-table" style="margin:0;font-size:${fs};">
             <thead style="background:#f1f5f9;"><tr>
-                <th>${__("Nhóm chi phí")}</th>
-                <th class="text-right">${__("Thành tiền")}</th>
+                <th class="text-center">${__("STT")}</th>
+                <th class="text-center">${__("Mã nhóm")}</th>
+                <th class="text-center">${__("Diễn giải")}</th>
+                <th class="text-center">${__("Thành tiền / bộ")}</th>
+                <th class="text-center">${__("ĐVT")}</th>
             </tr></thead><tbody>`;
-        buckets.forEach(function (b) {
+        buckets.forEach(function (b, idx) {
+            const code = String(b.bucket_code === undefined || b.bucket_code === null
+                ? "" : b.bucket_code).trim();
+            const label = alumglass.resolve_bucket_label(code, {
+                labels: tableBucketLabels,
+                meta: tableBucketMeta,
+                bucket_name: b.bucket_name || "",
+            });
+            // Buckets từ engine là tổng TIỀN theo nhóm ⇒ ĐVT luôn VNĐ, ⛔ suy
+            // `m2` từ tên nhóm (dòng diện tích ở Cấu trúc chi phí vẫn m2).
+            const unit = "VNĐ";
             body += `<tr>
-                <td><strong>${alumglass.esc(b.bucket_name || b.bucket_code)}</strong>
-                    ${b.bucket_name && b.bucket_code ? `<div style="color:#94a3b8;font-size:10px;">${alumglass.esc(b.bucket_code)}</div>` : ""}</td>
+                <td class="text-center">${idx + 1}</td>
+                <td class="text-center"><code>${alumglass.esc(code || "—")}</code></td>
+                <td>${alumglass.esc(label)}</td>
                 <td class="text-right">${format_currency(b.value || 0)}</td>
+                <td class="text-center">${alumglass.esc(unit)}</td>
             </tr>`;
         });
         body += `</tbody></table>`;
-        html += wrap(__("Tổng theo nhóm chi phí"), body);
+        const bucketTitle = `${__("Tổng theo nhóm chi phí")} <span style="font-weight:400;color:#94a3b8;">${__("(cho 1 bộ)")}</span>`;
+        html += wrap(bucketTitle, body);
     }
 
     // ── Chi phí chế tạo (cost_template) ─────────────────────────────
@@ -1079,7 +1434,9 @@ alumglass.explain_bom_line_dialog = function (opts) {
 // (đổi tham số, preview lại, mở nhiều dialog) mà ⛔ không nhân đôi handler.
 if (!alumglass._bom_explain_bound) {
     alumglass._bom_explain_bound = true;
-    $(document).on("click", ".al-bom-explain-btn", function (e) {
+    // Bắt cả nút "?" lẫn link Mã vật tư (`.al-bom-code-link`) — cùng mở hộp
+    // giải thích quy luật tra cứu mã của đúng dòng/kết quả đang hiển thị.
+    $(document).on("click", ".al-bom-explain-btn, .al-bom-code-link", function (e) {
         e.preventDefault();
         e.stopPropagation();
         const $btn = $(this);
@@ -1288,6 +1645,20 @@ alumglass.notify_calc_errors = function (errors, opts) {
 // "Chưa tra được mã" thay vì phơi slug.
 alumglass.raw_to_display = function (raw) {
     raw = raw || {};
+    const bucketLabels = (raw.bucket_labels && typeof raw.bucket_labels === "object")
+        ? raw.bucket_labels : {};
+    const bucketMeta = Array.isArray(raw.bucket_meta) ? raw.bucket_meta : [];
+    // bucket_code → nhãn người đọc từ map máy chủ trả (`bucket_labels`); thiếu
+    // nhãn ⇒ fallback mã (hành vi cũ). Dùng chung quy tắc resolve_bucket_label.
+    const bucket_name_for = (code, fallback) => {
+        const clean = String(code === undefined || code === null ? "" : code).trim();
+        if (!clean) return "";
+        return alumglass.resolve_bucket_label(clean, {
+            labels: bucketLabels,
+            meta: bucketMeta,
+            bucket_name: fallback || "",
+        });
+    };
     const lines = (raw.lines || []).map(function (l) {
         return {
             slug: l.slug,
@@ -1305,7 +1676,16 @@ alumglass.raw_to_display = function (raw) {
             rule_missing_reason: l.rule_missing_reason || "",
             width: l.width, height: l.height, qty: l.qty, unit_qty: l.unit_qty,
             total_qty: l.total_qty, unit_price: l.unit_price, line_total: l.line_total,
-            cost_bucket: l.cost_bucket, bucket_name: l.cost_bucket,
+            cost_bucket: l.cost_bucket,
+            bucket_name: bucket_name_for(l.cost_bucket, l.bucket_name),
+            // Độ dày (nhiều tên field theo lịch sử) + cờ kính/dữ liệu kính —
+            // nhánh fallback/dòng mới phải có Dày + cờ kính như đường display.
+            total_thick_mm: l.total_thick_mm, glass_thick: l.glass_thick,
+            thickness: l.thickness, thick: l.thick, depth: l.depth,
+            is_glass_row: l.is_glass_row,
+            is_representative_glass: l.is_representative_glass,
+            glass_master: l.glass_master, glass_master_name: l.glass_master_name,
+            is_aluminum: l.is_aluminum,
             // V6 P7 (Phase 3): pass-through Trọng lượng/Khối lượng/ĐVT + trace line
             weight_per_unit: l.weight_per_unit, unit: l.unit, has_weight: l.has_weight,
             trace: l.trace,
@@ -1320,7 +1700,11 @@ alumglass.raw_to_display = function (raw) {
         };
     });
     const buckets = Object.entries(raw.buckets || {}).map(function (kv) {
-        return { bucket_code: kv[0], bucket_name: kv[0], value: kv[1] };
+        return {
+            bucket_code: kv[0],
+            bucket_name: bucket_name_for(kv[0], ""),
+            value: kv[1],
+        };
     });
     const ct = Object.entries(raw.cost_template || {}).map(function (kv) {
         const code = kv[0];
@@ -1370,6 +1754,13 @@ alumglass.raw_to_display = function (raw) {
         lines: lines,
         buckets: buckets,
         cost_template: ct,
+        // Metadata nhóm chi phí máy chủ kèm kết quả (nhãn người đọc + cờ
+        // nhôm/kính) — renderer dùng cho đầu nhóm + cột kích thước/Dày.
+        bucket_labels: bucketLabels,
+        bucket_meta: bucketMeta,
+        // Độ dày nhôm dự phòng server tính từ bộ biến BOM (BOMDialog/Preview
+        // toàn bộ/đường raw) — renderer dùng khi dòng thiếu độ dày.
+        thickness_fallback: raw.thickness_fallback,
     };
 };
 
@@ -5997,6 +6388,36 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         };
     }
 
+    // Tuỳ chọn bảng "Chi tiết vật tư" của dialog: số lượng báo giá (nhân Tổng
+    // SL / Thành tiền), độ dày nhôm dự phòng (biến vai trò thickness) và
+    // metadata nhóm chi phí server trả trong `_bom_meta` (nếu có). Thiếu hết
+    // ⇒ trung tính (row_qty = 1, không dày dự phòng).
+    _line_table_opts() {
+        const meta = this._bom_meta || {};
+        const roles = alumglass.quotation.variable_roles(meta);
+        let vars = {};
+        try { vars = this._collect_vars() || {}; } catch (e) { vars = {}; }
+        const thicknessVar = roles.thickness || "";
+        let thickness = thicknessVar ? vars[thicknessVar] : "";
+        if (thicknessVar && (thickness === undefined || thickness === null
+                || String(thickness).trim() === "")) {
+            let existing = {};
+            try { existing = this._parse_existing() || {}; } catch (e) { existing = {}; }
+            if (existing[thicknessVar] !== undefined && existing[thicknessVar] !== null
+                    && String(existing[thicknessVar]).trim() !== "") {
+                thickness = existing[thicknessVar];
+            }
+        }
+        const childQty = Number(this.child_doc && this.child_doc.qty);
+        return {
+            row_qty: childQty > 0 ? childQty : 1,
+            thickness_fallback: thickness,
+            bucket_meta: Array.isArray(meta.bucket_meta) ? meta.bucket_meta : [],
+            bucket_labels: (meta.bucket_labels && typeof meta.bucket_labels === "object")
+                ? meta.bucket_labels : {},
+        };
+    }
+
     // Render preview TỐI ƯU: lấy display model (label + công thức) từ server
     // rồi render qua `alumglass.render_bom_result_display` — renderer dùng chung.
     // `force_notify` = user vừa chủ động bấm tính / vừa có kết quả mới về → luôn
@@ -6040,14 +6461,14 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                     $container.html(self._unsaved_banner()
                         + shown.hint
                         + alumglass.calc_errors_banner(shown.errors)
-                        + alumglass.render_bom_result_display(r.message, {
+                        + alumglass.render_bom_result_display(r.message, Object.assign({
                             compact: true, show_trace: false,
                             quotation_item: qi_ref,
                             // Kết quả vừa tính (chưa/không lưu DB) ⇒ nút
                             // "Vì sao ra số này?" giải thích CHÍNH kết quả này.
                             explain_result_json: result_json || "",
                             explain_parent: (self.frm && self.frm.doc && self.frm.doc.name) || "",
-                        }));
+                        }, self._line_table_opts())));
                     alumglass.notify_calc_errors(shown.errors, {
                         dedupe_key: qi_name, force: !!force_notify,
                     });
@@ -6089,14 +6510,14 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             + shown.hint
             + alumglass.calc_errors_banner(shown.errors)
             + alumglass.render_bom_result_display(
-                alumglass.raw_to_display(raw), {
+                alumglass.raw_to_display(raw), Object.assign({
                     compact: true, show_trace: false,
                     quotation_item: qi_ref,
                     // Dòng MỚI: không có dòng trong DB ⇒ nguồn DUY NHẤT để
                     // giải thích là kết quả đang hiển thị (`result_json`).
                     explain_result_json: result_json || "",
                     explain_parent: (this.frm && this.frm.doc && this.frm.doc.name) || "",
-                }));
+                }, this._line_table_opts())));
         alumglass.notify_calc_errors(shown.errors, {
             dedupe_key: (this.child_doc && this.child_doc.name) || "preview-local",
             force: !!force_notify,
@@ -6122,10 +6543,10 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
     // Fallback đồng bộ (giữ chân cho code cũ): render raw qua renderer dùng chung.
     _build_preview_html(data) {
         return alumglass.render_bom_result_display(
-            alumglass.raw_to_display(data), {
+            alumglass.raw_to_display(data), Object.assign({
                 compact: true, show_trace: false,
                 quotation_item: (this.child_doc && this.child_doc.name) || "",
-            });
+            }, this._line_table_opts()));
     }
 
     // ── Parse existing al_bom_vars JSON ────────────────────────────

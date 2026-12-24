@@ -108,7 +108,10 @@ app_include_js = [
     # bấm tính/áp dụng; ô màu Link đọc DocType/query màu động từ máy chủ.
     # v1.0.14 (2026-12-21d): mọi lỗi đã lưu/tự preview (kể cả cấu hình, hệ
     # thống) giữ trung tính tới khi bấm Preview/Áp dụng.
-    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.14",
+    # v1.0.15 (2026-12-24a): nhãn nhóm chi phí dùng chung (Pricing Center +
+    # dialog), bảng Chi tiết vật tư của dialog đủ 20 cột + nhóm + STT, Tổng
+    # nhóm có STT/Mã/Diễn giải/ĐVT, click Mã vật tư mở hộp giải thích.
+    "/assets/alumglass/js/quotation_dialog_core.js?v=1.0.15",
     # Đèn báo mã cũ: so dấu build của quotation.js với bản mong đợi — trình
     # duyệt còn cache doctype_js cũ thì báo người dùng (xem tệp + docs/ops).
     # v0.0.7 (2026-11-25c): dấu build mong đợi đổi theo quotation.js.
@@ -129,7 +132,8 @@ app_include_js = [
     # v0.0.20 (2026-12-21b): dấu build mới theo quotation_dialog_core v1.0.12.
     # v0.0.21 (2026-12-21c): dấu build mới theo quotation_dialog_core v1.0.13.
     # v0.0.22 (2026-12-21d): dấu build mới theo quotation_dialog_core v1.0.14.
-    "/assets/alumglass/js/build_beacon.js?v=0.0.22",
+    # v0.0.23 (2026-12-24a): dấu build mới theo quotation_dialog_core v1.0.15.
+    "/assets/alumglass/js/build_beacon.js?v=0.0.23",
 ]
 app_include_css = [
     "/assets/alumglass/css/formula_fix.css?v=1.0.0",

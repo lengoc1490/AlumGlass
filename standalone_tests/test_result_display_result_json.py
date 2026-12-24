@@ -253,6 +253,96 @@ def test_calculate_bom_response_co_gia_vat_gia_ban():
     assert orch._build_response()["gia_ban"] == 1800000.0
 
 
+def _setup_thickness_bom():
+    """Đăng ký BOM + Variable Set + Library có biến độ dày theo metadata."""
+    st = base._STUB
+    if hasattr(st.local, "_alumglass_api_request_cache"):
+        delattr(st.local, "_alumglass_api_request_cache")
+    st.set_doc("AL BOM", "BOM-T", {"variable_set": "VS-T"})
+    st.set_doc("AL BOM", "BOM-T-DENY", {"variable_set": "VS-T"})
+    st.set_doc("AL Variable Set", "VS-T", {"items": [
+        {"variable": "W_MM", "var_label": "Chiều rộng"},
+        {"variable": "THICK_ALU", "var_label": "Độ dày nhôm"},
+    ]})
+    st.set_doc("AL Variable Library", "W_MM", {
+        "var_name": "W_MM", "var_label": "Chiều rộng", "var_type": "Float"})
+    st.set_doc("AL Variable Library", "THICK_ALU", {
+        "var_name": "THICK_ALU", "var_label": "Độ dày nhôm", "var_type": "Float"})
+    # `pricing_center` nhập thêm vài hàm `frappe.utils` mà stub nền chưa có
+    # (cùng cách các test preview khác bổ sung).
+    st.utils.cint = lambda value=0: int(value or 0)
+    st.utils.escape_html = lambda value: str(value or "")
+    st.utils.flt = lambda value=0, precision=None: float(value or 0)
+    st.utils.getdate = lambda value: value
+    st.utils.today = lambda: "2026-12-24"
+
+
+def test_thickness_fallback_tu_metadata_vai_tro_bien():
+    """Độ dày nhôm dự phòng lấy theo vai trò biến (⛔ hardcode tên biến)."""
+    _setup()
+    _setup_thickness_bom()
+    orig_perm = api._has_permission_no_throw
+    api._has_permission_no_throw = lambda *a, **k: True
+    try:
+        val = api._resolve_aluminum_thickness_fallback(
+            "BOM-T", json.dumps({"THICK_ALU": "1.4", "W_MM": 2000}))
+        assert str(val) == "1.4", val
+        # Biến không mang vai trò độ dày ⇒ ⛔ bị dùng làm độ dày dự phòng.
+        assert api._resolve_aluminum_thickness_fallback(
+            "BOM-T", json.dumps({"W_MM": 2000})) == ""
+        # Không có quyền đọc BOM ⇒ "" an toàn, ⛔ 500.
+        if hasattr(base._STUB.local, "_alumglass_api_request_cache"):
+            delattr(base._STUB.local, "_alumglass_api_request_cache")
+        api._has_permission_no_throw = lambda *a, **k: False
+        assert api._resolve_aluminum_thickness_fallback(
+            "BOM-T-DENY", json.dumps({"THICK_ALU": 1.4})) == ""
+    finally:
+        api._has_permission_no_throw = orig_perm
+
+
+def test_result_display_tra_thickness_fallback_tu_bom_va_vars():
+    """`get_result_display` trả thickness_fallback từ qi.al_bom + al_bom_vars."""
+    _setup()
+    _setup_thickness_bom()
+    st = base._STUB
+    st.set_doc("Quotation Item", "QI-THICK", {
+        "al_bom": "BOM-T", "al_bom_version": "ALBOMV-1",
+        "al_bom_vars": json.dumps({"THICK_ALU": "1.4"}),
+        "al_bom_result": json.dumps(OTHER_PAYLOAD),
+    })
+    orig_perm = api._has_permission_no_throw
+    api._has_permission_no_throw = lambda *a, **k: True
+    try:
+        res = api.get_result_display("QI-THICK")
+        assert str(res.get("thickness_fallback")) == "1.4", res.get("thickness_fallback")
+        # result_json có sẵn giá trị preview ⇒ ưu tiên giá trị đó.
+        res2 = api.get_result_display(
+            "QI-THICK",
+            result_json=json.dumps(dict(OTHER_PAYLOAD, thickness_fallback=2.5)))
+        assert str(res2.get("thickness_fallback")) == "2.5", res2.get("thickness_fallback")
+    finally:
+        api._has_permission_no_throw = orig_perm
+
+
+def test_normalize_bom_response_gan_thickness_fallback_tu_params():
+    """Preview sync/async truyền params ⇒ response có thickness_fallback."""
+    _setup()
+    _setup_thickness_bom()
+    orig_perm = api._has_permission_no_throw
+    api._has_permission_no_throw = lambda *a, **k: True
+    try:
+        res = api._normalize_bom_response(
+            {"lines": []},
+            {"al_bom": "BOM-T",
+             "al_bom_vars": json.dumps({"THICK_ALU": 1.4})})
+        assert str(res.get("thickness_fallback")) == "1.4", res.get("thickness_fallback")
+        # Gọi cũ không truyền params ⇒ vẫn tương thích, không tự thêm key.
+        legacy = api._normalize_bom_response({"lines": []})
+        assert "thickness_fallback" not in legacy, legacy
+    finally:
+        api._has_permission_no_throw = orig_perm
+
+
 # ═══════════════════════════════════════════════════════════════════
 # Runner
 # ═══════════════════════════════════════════════════════════════════

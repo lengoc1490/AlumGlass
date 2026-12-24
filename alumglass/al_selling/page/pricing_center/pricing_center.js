@@ -2673,6 +2673,12 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			return bucket_label_for(state, code);
 		},
 
+		// Nhãn người đọc cho TIÊU ĐỀ đầu nhóm vật tư (cost_bucket): khác
+		// `bucket_label_for` ở chỗ thiếu mã ⇒ «Chưa phân nhóm» (⛔ «Nhóm khác»).
+		bucket_group_label_for: function (state, code) {
+			return bucket_group_label_for(state, code);
+		},
+
 		// ── Sửa dòng vật tư: trường nào mới phải tính lại ──────────────
 		// Chỉ SL phục vụ tính toán lại (buckets/mẫu giá/thành tiền) ⇒ mới kích
 		// hoạt tính lại máy chủ với `line_edits`. Màu sắc, nơi cấp, vị trí lắp
@@ -2780,10 +2786,38 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			return groups;
 		},
 
+		// Đánh số thứ tự liên tục 1,2,3… theo đúng thứ tự các dòng đang hiển
+		// thị (nhóm thu gọn không tính để số trong nhóm đang mở không bị nhảy
+		// quãng; hàng tiêu đề nhóm không tính).
+		detail_line_stt: function (groups, collapsedMap) {
+			const list = Array.isArray(groups) ? groups : [];
+			const collapsed = collapsedMap || {};
+			let counter = 0;
+			const map = {};
+			list.forEach((grp) => {
+				if (!grp) return;
+				const key = "lines:" + String(grp.key === undefined || grp.key === null ? "" : grp.key);
+				if (collapsed[key]) return;
+				(Array.isArray(grp.rows) ? grp.rows : []).forEach((row) => {
+					if (!row || row.idx === undefined || row.idx === null) return;
+					counter += 1;
+					map[String(row.idx)] = counter;
+				});
+			});
+			return map;
+		},
+
 		// ── Đơn vị + định dạng giá trị cho Cấu trúc / Phân tích chi phí ──
 		// ĐVT lấy từ `unit` máy chủ trả (snapshot/template); máy chủ cũ chưa có
 		// `unit` mới suy dòng diện tích = m2, còn lại là tiền VNĐ (⛔ đoán theo mã).
 		cost_item_unit: function (item, code) {
+			// Dùng helper dùng chung với dialog Tham số BOM nếu lõi đã nạp;
+			// trang chạy đơn lẻ trong test Node (không có lõi) ⇒ quy tắc cục bộ
+			// y hệt (unit → diện tích m2 → VNĐ).
+			if (typeof alumglass !== "undefined" && alumglass
+				&& typeof alumglass.cost_display_unit === "function") {
+				return alumglass.cost_display_unit(item, code);
+			}
 			const it = item || {};
 			const raw = String(it.unit === undefined || it.unit === null ? "" : it.unit).trim();
 			if (raw) return raw;
@@ -3020,6 +3054,55 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				other_total: other_total,
 				material_unit: "VNĐ",
 			};
+		},
+
+		// Dữ liệu biểu đồ cột tab Phân tích chi phí: mỗi cột là một nhóm chi phí
+		// tiền (nhóm vật liệu + nhóm chi phí khác), cộng thêm cột «Toàn bộ chi
+		// phí» = tổng các nhóm tiền đó. Khoản khác đơn vị tiền (diện tích m²)
+		// không đưa vào cột tiền. Tên nhóm lấy từ chính kết quả phân tích (⛔
+		// danh sách/mã cứng).
+		analysis_chart_bars: function (groups, materialUnit) {
+			const g = groups || {};
+			const fallbackUnit = materialUnit || "VNĐ";
+			const bars = [];
+			const collect = (rows, kind) => {
+				(Array.isArray(rows) ? rows : []).forEach((row) => {
+					if (!row) return;
+					const unit = row.unit === undefined || row.unit === null ? fallbackUnit : row.unit;
+					if (!logic.is_money_unit(unit)) return;
+					if (row.value === null || row.value === undefined || String(row.value).trim() === "") return;
+					const n = Number(row.value);
+					if (!isFinite(n)) return;
+					const code = String(row.code || "").trim();
+					bars.push({
+						key: code || String(row.label || ""),
+						label: String(row.label || code || __("Chưa đặt tên")),
+						value: _round(n, 4),
+						kind: kind,
+					});
+				});
+			};
+			collect(g.material_rows, "material");
+			collect(g.other_rows, "other");
+			const total = _round(
+				bars.reduce((acc, bar) => acc + _num(bar.value), 0), 4
+			);
+			if (bars.length) {
+				bars.push({
+					key: "__total__",
+					label: __("Toàn bộ chi phí"),
+					value: total,
+					kind: "total",
+				});
+			}
+			const max = bars.reduce((acc, bar) => Math.max(acc, _num(bar.value)), 0);
+			bars.forEach((bar) => {
+				const v = _num(bar.value);
+				bar.pct = max > 0 ? _round(v / max * 100, 4) : 0;
+				bar.share = (total > 0 && bar.kind !== "total")
+					? _round(v / total * 100, 4) : null;
+			});
+			return { bars: bars, total: total, max: max };
 		},
 
 		// Bảng «Giá trị» khối 3 tab Phân tích chi phí: Giá thành/bộ, Diện tích/
@@ -6592,9 +6675,20 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		return null;
 	}
 
-	function bucket_label_for(state, code) {
+	// Nhãn người đọc cho đầu nhóm vật tư (tiêu đề group) — dùng helper dùng
+	// chung của lõi dialog nếu đã nạp (`alumglass.resolve_bucket_label`); nạp
+	// đơn lẻ trong test Node (không có lõi) ⇒ quy tắc cục bộ y hệt. Thiếu mã ⇒
+	// «Chưa phân nhóm»; mã chưa có nhãn ⇒ chính mã (⛔ gộp «Nhóm khác»).
+	function bucket_group_label_for(state, code) {
 		const clean = String(code || "").trim();
-		if (!clean) return __("Nhóm khác");
+		if (!clean) return __("Chưa phân nhóm");
+		if (typeof alumglass !== "undefined" && alumglass
+			&& typeof alumglass.resolve_bucket_label === "function") {
+			return alumglass.resolve_bucket_label(clean, {
+				labels: (state && state.bucket_labels) || {},
+				meta: (state && state.bucket_meta) || [],
+			});
+		}
 		const meta = bucket_meta_for(state, clean);
 		const labels = (state && state.bucket_labels) || {};
 		const candidates = [
@@ -6606,9 +6700,13 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			const label = String(candidates[i] || "").trim();
 			if (label && !_is_code_like(label)) return label;
 		}
-		// Mã bucket chưa có trong AL Cost Bucket/nhãn ⇒ hiện chính mã cost_bucket
-		// (tránh nhiều nhóm lạ cùng thành «Nhóm khác»).
 		return clean;
+	}
+
+	function bucket_label_for(state, code) {
+		const clean = String(code || "").trim();
+		if (!clean) return __("Nhóm khác");
+		return bucket_group_label_for(state, clean);
 	}
 
 	function cost_label_for(state, code, fallback) {
@@ -6707,18 +6805,25 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				thickness_fallback: aluminumThickness,
 			}),
 		});
+		// STT đánh liên tục theo thứ tự dòng đang hiển thị (không lấy index gốc
+		// của kết quả vì gom nhóm làm thứ tự khác đi; nhóm thu gọn không tính).
+		const sttMap = logic.detail_line_stt(groups, collapsed);
 		const body = groups.map((grp) => {
 			const toggledKey = "lines:" + grp.key;
 			const isCollapsed = !!collapsed[toggledKey];
 			// Cột Nhóm hiện đúng mã nhóm chi phí (cost_bucket) để người dùng đối
 			// chiếu với tab Cấu trúc chi phí; thiếu mã mới hiện nhãn trung tính.
+			// Tiêu đề đầu nhóm hiện NHÃN người đọc lấy động từ metadata AL Cost
+			// Bucket (`bucket_meta[].label` / `bucket_labels`), thiếu nhãn ⇒ mã.
 			const groupText = grp.code || __("Chưa phân nhóm");
+			const groupLabel = bucket_group_label_for(state, grp.code);
 			const rowsHtml = grp.rows.map(({ line, idx, metrics: m }) => {
+				const lineStt = sttMap[String(idx)] !== undefined ? sttMap[String(idx)] : "";
 				const name = line.item_name || line.line_label || line.line_name || __("Mặt hàng chưa đặt tên");
 				const code = line.item_code || "—";
 				// Bấm vào Mã vật tư để xem quy luật tra cứu giá (⛔ nút «?» riêng).
 				const codeHtml = (line.slug || line.item_code)
-					? `<a href="#" class="al-pc-line-code-link" data-line-explain="${idx}" title="${esc(__("Bấm để xem quy luật tra cứu giá của vật tư này"))}">${esc(code)}</a>`
+					? `<a href="#" class="al-pc-line-code-link" data-line-explain="${idx}" title="${esc(__("Xem cách tra cứu mã và vì sao ra số này"))}">${esc(code)}</a>`
 					: esc(code);
 				const colorCode = line_color_code(state, rowVars, line);
 				const installVal = String(line.install_position || "").trim();
@@ -6736,8 +6841,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					? `<span class="al-pc-line-manual-badge" title="${esc(__("Dòng này đã sửa SL tay — máy chủ tính lại theo số lượng này; nhập lại số lượng khác nếu cần."))}">${esc(__("SL sửa tay"))}</span>`
 					: "";
 				return `<tr class="al-pc-lines-group-row" data-line-idx="${idx}">
-					<td>${idx + 1}</td>
-					<td class="left">${esc(groupText)}</td>
+					<td data-line-stt>${lineStt}</td>
+					<td class="left" title="${esc(groupLabel)}">${esc(groupText)}</td>
 					<td class="left">${codeHtml}</td>
 					<td class="left">${esc(name)}</td>
 					<td class="num">${dim(m.display_width)}</td>
@@ -6771,7 +6876,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					<td colspan="19" class="left">
 						<div class="al-pc-lines-group-head-row">
 							${collapse_button_html("data-lines-group-toggle", grp.key, isCollapsed, "al-pc-lines-group-toggle")}
-							<span class="al-pc-lines-group-title"><b>${esc(groupText)}</b><span class="al-pc-small-muted">${esc(__("{0} dòng vật tư", [grp.rows.length]))}</span></span>
+							<span class="al-pc-lines-group-title"><b title="${esc(groupText)}">${esc(groupLabel)}</b><span class="al-pc-small-muted">${esc(__("{0} dòng vật tư", [grp.rows.length]))}</span></span>
 						</div>
 					</td>
 					<td class="num al-pc-lines-group-total"><b>${esc(logic.format_money(grp.total))}</b></td>
@@ -6783,12 +6888,12 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			<div class="al-pc-table-wrap">
 				<table class="al-pc-table al-pc-table-compact al-pc-lines-table">
 					<thead><tr>
-						<th>${esc(__("STT"))}</th><th class="left">${esc(__("Nhóm"))}</th><th class="left">${esc(__("Mã vật tư"))}</th>
-						<th class="left">${esc(__("Tên vật tư"))}</th>
+						<th>${esc(__("STT"))}</th><th>${esc(__("Nhóm"))}</th><th>${esc(__("Mã vật tư"))}</th>
+						<th>${esc(__("Tên vật tư"))}</th>
 						<th class="num">${esc(__("Rộng (mm)"))}</th><th class="num">${esc(__("Cao (mm)"))}</th><th class="num">${esc(__("Dày (mm)"))}</th>
-						<th class="num">${esc(__("SL"))}</th><th class="num">${esc(__("Tổng SL"))}</th>
+						<th class="num" title="${esc(__("SL là số lượng theo cấu hình BOM cho 1 bộ."))}">${esc(__("SL"))}</th><th class="num" title="${esc(__("Tổng SL = SL × số lượng dòng báo giá."))}">${esc(__("Tổng SL"))}</th>
 						<th class="num" title="${esc(__("Vật tư dạng dài: Tổng Dài = Rộng × Tổng SL (mm). Kính/tấm 2D không có Tổng Dài."))}">${esc(__("Tổng Dài"))}<span class="al-pc-col-unit">${esc(__("mm · vật tư dạng dài"))}</span></th>
-						<th class="num">${esc(__("Trọng lượng"))}</th>
+						<th class="num" title="${esc(__("Trọng lượng đơn vị (kg/m) của vật tư dạng dài."))}">${esc(__("Trọng lượng"))}</th>
 						<th class="num" title="${esc(__("KL: nhôm/VTP dạng dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm = Tổng SL. Không kèm đơn vị trong ô."))}">${esc(__("KL"))}<span class="al-pc-col-unit">${esc(__("kg · SL"))}</span></th><th>${esc(__("ĐVT"))}</th>
 						<th>${esc(__("Màu sắc"))}</th><th>${esc(__("Nơi cấp"))}</th><th>${esc(__("Vị trí lắp đặt"))}</th>
 						<th>${esc(__("Góc cắt"))}</th><th>${esc(__("Ghi chú"))}</th>
@@ -6798,6 +6903,16 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				</table>
 			</div>
 			<div class="al-pc-small-muted">${esc(__("SL là số lượng theo cấu hình BOM cho 1 bộ; Tổng SL = SL × số lượng báo giá. Tổng Dài chỉ dành cho vật tư dạng dài (mm) = Rộng × Tổng SL; kính/tấm 2D không có Tổng Dài. KL: nhôm/VTP dạng dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm số lượng = Tổng SL. Ô Tổng Dài và KL không kèm đơn vị; giá trị 0 hoặc trống hiển thị «—». Sửa được SL, màu sắc, nơi cấp, vị trí lắp đặt, góc cắt, ghi chú: sửa SL sẽ tính lại Thành tiền, Cấu trúc chi phí và Phân tích chi phí theo máy chủ; các cột kích thước, KL, đơn giá tính từ BOM nên khóa."))}</div>`;
+	}
+
+	// Đánh lại STT các dòng vật tư đang hiện mỗi khi thu gọn/mở nhóm — số liền
+	// mạch 1,2,3… theo thứ tự hiển thị, bỏ qua dòng của nhóm đang thu gọn.
+	function renumber_visible_line_stt($root) {
+		let counter = 0;
+		$root.find("tbody.al-pc-lines-group:not(.is-collapsed) tr.al-pc-lines-group-row").each(function () {
+			counter += 1;
+			$(this).find("[data-line-stt]").text(String(counter));
+		});
 	}
 
 	// Gắn ô chọn màu dạng Link (hiện tên màu đọc được, lưu mã màu) cho từng
@@ -6913,8 +7028,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		);
 		const group_rows_html = (rows, emptyText) => {
 			if (!rows.length) return `<div class="al-pc-small-muted">${esc(emptyText)}</div>`;
-			return rows.map((it) => `
+			return rows.map((it, idx) => `
 				<tr>
+					<td>${idx + 1}</td>
+					<td class="left"><code>${esc(it.code || "—")}</code></td>
 					<td class="left">${esc(it.label)}</td>
 					<td class="num">${esc(logic.format_cost_value(it.value, it.unit))}</td>
 					<td class="left">${esc(it.unit)}</td>
@@ -6925,6 +7042,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			<div class="al-pc-table-wrap">
 				<table class="al-pc-table al-pc-table-compact al-pc-analysis-table" data-analysis-table="materials">
 					<thead><tr>
+						<th>${esc(__("STT"))}</th>
+						<th class="left">${esc(__("Mã chi phí"))}</th>
 						<th class="left">${esc(__("Nhóm vật liệu"))}</th>
 						<th class="num">${esc(__("Tiền"))}</th>
 						<th class="left">${esc(__("ĐVT"))}</th>
@@ -6933,6 +7052,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					<tbody>
 						${group_rows_html(groups.material_rows, __("Chưa có nhóm vật liệu nào trong kết quả."))}
 						<tr class="is-strong al-pc-analysis-total">
+							<td>—</td>
+							<td class="left">—</td>
 							<td class="left"><b>${esc(__("Tổng chi phí NVL"))}</b></td>
 							<td class="num"><b>${esc(logic.format_cost_value(groups.material_total, groups.material_unit))}</b></td>
 							<td class="left">${esc(groups.material_unit)}</td>
@@ -6945,6 +7066,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			<div class="al-pc-table-wrap">
 				<table class="al-pc-table al-pc-table-compact al-pc-analysis-table" data-analysis-table="other">
 					<thead><tr>
+						<th>${esc(__("STT"))}</th>
+						<th class="left">${esc(__("Mã chi phí"))}</th>
 						<th class="left">${esc(__("Nhóm chi phí"))}</th>
 						<th class="num">${esc(__("Tiền"))}</th>
 						<th class="left">${esc(__("ĐVT"))}</th>
@@ -6953,6 +7076,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					<tbody>
 						${group_rows_html(groups.other_rows, __("Chưa có nhóm chi phí khác nào trong kết quả."))}
 						<tr class="is-strong al-pc-analysis-total">
+							<td>—</td>
+							<td class="left">—</td>
 							<td class="left"><b>${esc(__("Tổng chi phí khác"))}</b></td>
 							<td class="num"><b>${esc(logic.format_cost_value(groups.other_total, "VNĐ"))}</b></td>
 							<td class="left">${esc("VNĐ")}</td>
@@ -6966,13 +7091,15 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			<div class="al-pc-table-wrap">
 				<table class="al-pc-table al-pc-table-compact al-pc-analysis-table" data-analysis-table="summary">
 					<thead><tr>
+						<th>${esc(__("STT"))}</th>
 						<th class="left">${esc(__("Chỉ tiêu"))}</th>
 						<th class="num">${esc(__("Giá trị"))}</th>
 						<th class="left">${esc(__("ĐVT"))}</th>
 					</tr></thead>
 					<tbody>
-						${summary.rows.map((it) => `
+						${summary.rows.map((it, idx) => `
 							<tr class="${it.strong ? "is-strong" : ""}">
+								<td>${idx + 1}</td>
 								<td class="left">${esc(it.label)}</td>
 								<td class="num">${esc(logic.format_cost_value(it.value, it.unit))}</td>
 								<td class="left">${esc(it.unit)}</td>
@@ -6980,11 +7107,34 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					</tbody>
 				</table>
 			</div>`;
+		const chart = logic.analysis_chart_bars(groups, groups.material_unit);
+		const chartBody = chart.bars.length ? `
+			<div class="al-pc-chart" data-analysis-chart>
+				<div class="al-pc-chart-plot">
+					${chart.bars.map((bar, idx) => {
+						const isTotal = bar.kind === "total";
+						const valueText = logic.format_cost_value(bar.value, "VNĐ");
+						const shareSuffix = (bar.share === null || bar.share === undefined)
+							? "" : " · " + logic.format_number(Number(bar.share), 2) + "% " + __("tổng chi phí");
+						const tip = bar.label + ": " + valueText + " " + __("VNĐ") + shareSuffix;
+						const toneClass = isTotal ? "is-total" : "al-pc-chart-tone-" + (idx % 8);
+						return `<div class="al-pc-chart-col${isTotal ? " is-total" : ""}" data-chart-bar="${esc(bar.key)}" data-chart-kind="${esc(bar.kind || "")}" title="${esc(tip)}">
+							<div class="al-pc-chart-value">${esc(valueText)}</div>
+							<div class="al-pc-chart-track">
+								<div class="al-pc-chart-bar ${toneClass}" style="height:${esc(bar.pct)}%"></div>
+							</div>
+							<div class="al-pc-chart-label">${esc(bar.label)}</div>
+						</div>`;
+					}).join("")}
+				</div>
+				<div class="al-pc-small-muted">${esc(__("Đơn vị: VNĐ. Mỗi cột là một nhóm chi phí tiền (vật liệu và chi phí khác); cột «Toàn bộ chi phí» bằng tổng các nhóm tiền đó, không gồm khoản khác đơn vị như diện tích."))}</div>
+			</div>` : `<div class="al-pc-small-muted">${esc(__("Chưa có nhóm chi phí tiền nào để vẽ biểu đồ."))}</div>`;
 		return `
 			<div class="al-pc-analysis">
 				${section_html("analysis_materials", __("Chi phí NVL"), materialBody, "al-pc-analysis-materials")}
 				${section_html("analysis_other", __("Các nhóm chi phí khác"), otherBody, "al-pc-analysis-other")}
 				${section_html("analysis_summary", __("Giá thành / bộ & tổng hợp"), summaryBody, "al-pc-analysis-summary")}
+				${section_html("analysis_chart", __("Biểu đồ chi phí"), chartBody, "al-pc-analysis-chart")}
 			</div>`;
 	}
 
@@ -9675,6 +9825,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			});
 		});
 
+		const $linesTable = $main.find("table.al-pc-lines-table");
+		if ($linesTable.length) renumber_visible_line_stt($linesTable);
 		sync_collapse_button($main.find('[data-action="toggle-all"]'), collapse);
 	}
 
@@ -9718,6 +9870,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		$tbody.find("[data-lines-group-toggle]").each(function () {
 			sync_collapse_button($(this), collapsed);
 		});
+		const $table = $tbody.closest("table.al-pc-lines-table");
+		if ($table.length) renumber_visible_line_stt($table);
 	}
 
 	function toggle_analysis_from(state, $trigger) {

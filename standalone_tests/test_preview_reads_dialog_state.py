@@ -440,6 +440,65 @@ def test_variable_set_loc_bien_phu_kien_cu_khi_doi_bo():
     assert names_old <= names_missing, names_missing
 
 
+def test_variable_set_bo_phu_kien_ten_hien_thi_khong_bao_not_found():
+    """BOM.default_accessory_set lưu tên hiển thị ⇒ resolve ra docname.
+
+    ⛔ gọi `get_cached_doc` với tên hiển thị (Frappe ghi «not found» vào
+    message_log nổi lên UI), vẫn lấy đúng biến lựa chọn của bộ.
+    """
+    _setup()
+    STUB.utils.cint = lambda value=0: int(value or 0)
+    STUB.utils.escape_html = lambda value: str(value or "")
+    STUB.utils.getdate = lambda value: value
+    STUB.utils.today = lambda: "2026-12-24"
+    STUB.set_doc("AL Variable Library", "loai_khoa", {
+        "var_name": "loai_khoa", "var_label": "Loại khóa",
+        "var_type": "Select", "select_options": "Cũ 1\nCũ 2",
+        "default_value": "Cũ 1", "usage": "Người dùng nhập",
+        "is_system": 0, "is_input": 1, "group_label": "Phụ kiện",
+        "link_doctype": "", "description": "",
+    })
+    STUB.set_doc("AL Variable Set", "VS-1", {
+        "set_code": "VS-1", "set_name": "Bộ biến",
+        "items": [base.FakeDoc({
+            "variable": "loai_khoa", "var_label": "Loại khóa",
+            "var_type": "Select", "is_required": 1,
+            "link_doctype": "", "default_value": "",
+            "select_options": "Cũ 1\nCũ 2", "sort_order": 10})],
+    })
+    STUB.set_doc("AL Accessory Set", "ACC-A", {
+        "set_code": "ACC-A", "set_name": "Bộ A",
+        "items": [
+            {"selection_group": "loai_khoa", "selection_value": "Khóa A",
+             "is_required": 1},
+        ],
+    })
+    STUB.set_get_all("AL Accessory Set", [
+        {"name": "ACC-A", "set_code": "ACC-A", "set_name": "Bộ A"},
+    ])
+    bom_doc = STUB.docs[("AL BOM", "BOM-1")]
+    bom_doc._data["variable_set"] = "VS-1"
+    bom_doc._data["default_accessory_set"] = "Bộ A"
+
+    calls = []
+
+    def _spy_get_cached_doc(doctype, name):
+        calls.append((doctype, name))
+        return base.FakeFrappe.get_cached_doc(STUB, doctype, name)
+
+    STUB.get_cached_doc = _spy_get_cached_doc
+    try:
+        res = api.get_variable_set_for_bom("BOM-1", None)
+    finally:
+        del STUB.get_cached_doc
+    assert res["accessory_set_code"] == "ACC-A", res
+    assert res["accessory_set_name"] == "Bộ A", res
+    assert ("AL Accessory Set", "Bộ A") not in calls, calls
+    var = next(v for v in res["variables"] if v["var_name"] == "loai_khoa")
+    assert var["select_options"] == "Khóa A", var
+    assert var["is_required"] == 1, var
+
+
 def test_variable_set_dong_moi_dung_params():
     """Dòng MỚI chưa có trong DB: có params ⇒ vẫn dựng đúng nhóm kính + giá.
 

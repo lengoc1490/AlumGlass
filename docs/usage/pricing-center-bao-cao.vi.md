@@ -48,28 +48,41 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
    - Ba tab:
      - **Chi tiết vật tư**: gom nhóm động theo mã `cost_bucket` của từng dòng
        (`VL_NHOM`, `VL_KINH`, `VL_VTP`, `VL_PK`, nhóm mới theo BOM tự hiện).
-       Cột **Nhóm** và tiêu đề nhóm hiện đúng mã `cost_bucket`; tiêu đề nhóm
-       cộng **tổng Thành tiền** các dòng và đặt nút thu gọn **bên trái** tiêu
-       đề. Bấm vào **Mã vật tư** mở hộp giải thích quy luật tra cứu giá của
-       đúng dòng đang thấy (không có nút `?` riêng). Sửa được SL, màu sắc, nơi
-       cấp, vị trí lắp đặt, góc cắt, ghi chú; **chỉ sửa SL** mới gửi máy chủ
-       tính lại (`line_edits`) để buckets, cấu trúc chi phí, phân tích và giá
-       đồng bộ; màu/nơi cấp/vị trí/góc cắt/ghi chú chỉ cập nhật dữ liệu dòng.
-       Cột **Thành tiền** tính từ BOM theo SL hiện tại (sửa SL làm đổi thành
-       tiền); chỉ kích thước, KL, đơn giá tính từ BOM nên khóa. Dòng có SL sửa
-       tay hiện nhãn nhỏ **SL sửa tay** kèm chú thích.
+       Hàng tiêu đề cột căn **giữa** toàn bộ các cột; ô dữ liệu bên dưới vẫn
+       căn trái/số như cũ. Cột **STT** đánh số **liên tục 1,2,3… theo thứ tự
+       dòng đang hiển thị** (không tính hàng tiêu đề nhóm; thu gọn/mở nhóm thì
+       đánh lại để số trong các nhóm đang mở không bị nhảy quãng). Cột **Nhóm**
+       ở từng dòng vẫn hiện đúng mã `cost_bucket` (có `title` nhãn người đọc để
+       không phải nhớ mã); hàng tiêu đề nhóm hiện
+       **nhãn người đọc** lấy động từ metadata **AL Cost Bucket** (chưa có nhãn
+       thì fallback mã; không có mã thì **"Chưa phân nhóm"**); tiêu đề nhóm cộng
+       **tổng Thành tiền** các dòng và đặt nút thu gọn **bên trái** tiêu đề. Bấm
+       vào **Mã vật tư** mở hộp giải thích quy luật tra cứu giá của đúng dòng
+       đang thấy (không có nút `?` riêng). Sửa được SL, màu sắc, nơi cấp, vị trí
+       lắp đặt, góc cắt, ghi chú; **chỉ sửa SL** mới gửi máy chủ tính lại
+       (`line_edits`) để buckets, cấu trúc chi phí, phân tích và giá đồng bộ;
+       màu/nơi cấp/vị trí/góc cắt/ghi chú chỉ cập nhật dữ liệu dòng. Cột
+       **Thành tiền** tính từ BOM theo SL hiện tại (sửa SL làm đổi thành tiền);
+       chỉ kích thước, KL, đơn giá tính từ BOM nên khóa. Dòng có SL sửa tay hiện
+       nhãn nhỏ **SL sửa tay** kèm chú thích.
      - **Cấu trúc chi phí**: bảng STT, Mã khoản mục, Khoản mục, Công thức,
        Giá trị / bộ và cột **ĐVT** riêng (tiền `VNĐ`, diện tích `m2`); ô giá
        trị chỉ hiện số theo ĐVT (SL/tiền nguyên bỏ đuôi `,00`; diện tích/tỷ lệ
        giữ 2 số).
-     - **Phân tích chi phí**: chia 3 khối — (1) **Chi phí NVL** theo nhóm vật
-       liệu động của BOM kèm Tiền, ĐVT, `% / tổng NVL` và dòng **Tổng chi phí
-       NVL**; (2) **Các nhóm chi phí khác** lấy từ mẫu tính giá (bỏ công thức và
-       dòng tổng hợp để không cộng trùng, hợp thêm bucket chi phí mới có trong
-       kết quả BOM mà mẫu chưa khai), tính `% / tổng chi phí khác` trừ dòng diện
-       tích (`m2` không tính `%`); (3) **Giá thành / bộ & tổng hợp** gồm giá
-       thành, lợi nhuận, giá bán (chưa/đã VAT), VAT, diện tích/bộ, SL, tổng
-       diện tích, tổng thành tiền (chưa/đã VAT), mỗi dòng có cột ĐVT.
+     - **Phân tích chi phí**: lưới **4 khối, 2 hàng × 2 cột** (màn hẹp xuống 1
+       cột): (1) **Chi phí NVL** theo nhóm vật liệu động của BOM kèm cột STT,
+       Mã chi phí, Tiền, ĐVT, `% / tổng NVL` và dòng **Tổng chi phí NVL**; (2)
+       **Các nhóm chi phí khác** lấy từ mẫu tính giá (bỏ công thức và dòng tổng
+       hợp để không cộng trùng, hợp thêm bucket chi phí mới có trong kết quả BOM
+       mà mẫu chưa khai), cũng có cột STT, Mã chi phí, tính `% / tổng chi phí
+       khác` trừ dòng diện tích (`m2` không tính `%`); (3) **Giá thành / bộ &
+       tổng hợp** gồm giá thành, lợi nhuận, giá bán (chưa/đã VAT), VAT, diện
+       tích/bộ, SL, tổng diện tích, tổng thành tiền (chưa/đã VAT), mỗi dòng có
+       cột STT + ĐVT; (4) **Biểu đồ chi phí** — biểu đồ cột từng nhóm chi phí
+       tiền (nhãn người đọc, không dùng mã nhóm) và cột **Toàn bộ chi phí**
+       bằng tổng các nhóm tiền, cột bắt đầu từ mép trên khung và cao tỷ lệ
+       theo giá trị lớn nhất, mỗi cột tối thiểu 84px và cuộn ngang khi nhiều
+       nhóm; khoản khác đơn vị như diện tích không đưa vào cột tiền.
    - Đổi tham số/cấu hình sau khi đã tính giá ⇒ sản phẩm chuyển trạng thái
      **Tham số đã đổi — cần tính lại** và **không được cộng vào tổng** / không
      cho tạo báo giá tới khi bấm **Tính lại**.
@@ -124,11 +137,15 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
   hệ nhôm / lựa chọn phụ kiện; ô Select ghi đúng lựa chọn đang hiển thị; đủ
   đầu vào thì tự tính lại (kể cả khi người dùng không nhập lại các tham số đã
   có giá trị).
-- **Chi tiết vật tư**: cột Nhóm (mã `cost_bucket`), Mã vật tư căn trái như Tên
-  vật tư; tách kích thước **Rộng / Cao / Dày** (kèm Dài cho nhôm); có SL, Tổng
-  SL, ĐVT, Trọng lượng, KL, Màu sắc, Nơi cấp, Vị trí lắp đặt, Góc cắt, Ghi
-  chú, Đơn giá, Thành tiền. Nhóm vật tư gom động theo mã `cost_bucket`; tiêu
-  đề nhóm cộng tổng Thành tiền và nút thu gọn nằm bên trái tiêu đề. Bấm vào
+- **Chi tiết vật tư**: hàng tiêu đề cột căn giữa toàn bộ; cột STT đánh liên
+  tục theo thứ tự dòng đang hiển thị. Cột Nhóm (mã `cost_bucket`, có tooltip
+  nhãn người đọc), Mã vật tư
+  căn trái như Tên vật tư; tách kích thước **Rộng / Cao / Dày** (kèm Dài cho
+  nhôm); có SL, Tổng SL, ĐVT, Trọng lượng, KL, Màu sắc, Nơi cấp, Vị trí lắp
+  đặt, Góc cắt, Ghi chú, Đơn giá, Thành tiền. Nhóm vật tư gom động theo mã
+  `cost_bucket`; tiêu đề nhóm hiện **nhãn người đọc** từ metadata **AL Cost
+  Bucket** (fallback mã khi chưa có nhãn, **"Chưa phân nhóm"** khi không có
+  mã), cộng tổng Thành tiền và nút thu gọn nằm bên trái tiêu đề. Bấm vào
   Mã vật tư mở hộp giải thích quy luật tra cứu giá. Sửa được SL, màu sắc, nơi
   cấp, vị trí lắp đặt, góc cắt, ghi chú; chỉ sửa SL mới kích hoạt tính lại
   máy chủ để Thành tiền, Cấu trúc chi phí và Phân tích chi phí đồng bộ; các
@@ -142,10 +159,12 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
 - **Cấu trúc chi phí**: bảng gồm STT, Mã khoản mục, Khoản mục, Công thức, Giá
   trị / bộ và cột **ĐVT** (tiền: `VNĐ`, diện tích: `m2`); ô giá trị chỉ hiện
   số, không lặp mã tiền tệ.
-- **Phân tích chi phí**: 3 khối gồm **Chi phí NVL** (nhóm vật liệu động theo
-  BOM, `% / tổng NVL`), **Các nhóm chi phí khác** (dòng chi phí lá của mẫu tính
-  giá, dòng diện tích hiện riêng không tính `%`) và **Giá thành / bộ & tổng
-  hợp** (giá thành, giá bán, VAT, SL, diện tích, thành tiền kèm ĐVT).
+- **Phân tích chi phí**: lưới 4 khối 2×2 gồm **Chi phí NVL** (nhóm vật liệu
+  động theo BOM, cột STT + Mã chi phí + `% / tổng NVL`), **Các nhóm chi phí
+  khác** (dòng chi phí lá của mẫu tính giá, cột STT + Mã chi phí, dòng diện
+  tích hiện riêng không tính `%`), **Giá thành / bộ & tổng hợp** (giá thành,
+  giá bán, VAT, SL, diện tích, thành tiền kèm ĐVT) và **Biểu đồ chi phí**
+  (biểu đồ cột từng nhóm chi phí tiền + cột toàn bộ chi phí).
 - **Mở rộng / thu gọn**: mọi khối/nhóm dùng chung một kiểu nút (icon ▾/▸,
   nhãn **Thu gọn** / **Mở rộng**, `aria-expanded`); phần lớn nút nằm cuối hàng
   tiêu đề bên phải, riêng tiêu đề nhóm vật tư đặt nút thu gọn **bên trái**
@@ -174,7 +193,7 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
 - **Thu gọn**: bấm cả hàng tiêu đề hoặc nút (cùng icon/nhãn/vị trí/aria) để
   thu gọn/mở rộng các khối Chọn BOM & cấu hình, Tham số sản phẩm, Biến hệ
   thống, Kính theo vị trí, Màu sắc theo nhóm, Chi tiết vật tư & chi phí; từng
-  nhóm tham số đầu vào; từng nhóm vật tư; ba khối Phân tích chi phí; và hai
+  nhóm tham số đầu vào; từng nhóm vật tư; bốn khối Phân tích chi phí; và hai
   khối Khách hàng / Tổng hợp báo giá.
 - **Hãng phụ kiện**: chọn hãng từ danh mục thương hiệu; mặc định lấy theo bộ
   phụ kiện của BOM; danh sách bộ phụ kiện và lựa chọn phụ kiện được lọc theo
@@ -406,6 +425,10 @@ Trang chỉ đọc các cờ/nhãn này; thiếu metadata thì hiển thị nhã
 - **Chọn BOM & cấu hình**: bỏ khối diễn giải chỉ-đọc (BOM/Loại sản phẩm/Bộ
   biến/Mã sản phẩm) vì đã có các ô cấu hình tương ứng.
 - **Chi tiết vật tư**:
+  - Hàng tiêu đề cột căn **giữa** toàn bộ các cột (ô dữ liệu bên dưới vẫn căn
+    trái/số như cũ). Cột **STT** đánh liên tục 1,2,3… theo thứ tự dòng đang
+    hiển thị, không tính hàng tiêu đề nhóm; thu gọn/mở nhóm thì đánh lại để
+    số trong nhóm đang mở không nhảy quãng.
   - **Chỉ sửa SL** mới kích hoạt tính lại máy chủ: param gửi preview kèm
     `line_edits` theo dòng nên máy chủ tính lại buckets, mẫu chi phí, giá và
     mọi tab/thẻ/tổng/thanh tổng dùng đúng kết quả mới; SL không bị áp hai lần.
@@ -414,9 +437,11 @@ Trang chỉ đọc các cờ/nhãn này; thiếu metadata thì hiển thị nhã
     đúng), không tự tính lại hay nạp lại cấu hình. Các ô sửa tay được giữ và gửi
     kèm báo giá (payload tạo/cập nhật Quotation có kết quả và `line_edits` mới
     nhất).
-  - Cột **Nhóm** và tiêu đề nhóm hiện mã `cost_bucket` (theo dữ liệu BOM, thêm
-    nhóm mới tự hiện). Tiêu đề nhóm cộng **tổng Thành tiền** của các dòng và
-    đặt nút thu gọn bên trái tiêu đề. Dòng có SL sửa tay hiện nhãn nhỏ **SL sửa
+  - Cột **Nhóm** ở từng dòng vẫn hiện mã `cost_bucket` (theo dữ liệu BOM, thêm
+    nhóm mới tự hiện); **tiêu đề nhóm** hiện nhãn người đọc lấy động từ metadata
+    **AL Cost Bucket** (chưa có nhãn thì fallback mã; không có mã thì **"Chưa
+    phân nhóm"**). Tiêu đề nhóm cộng **tổng Thành tiền** của các dòng và đặt
+    nút thu gọn bên trái tiêu đề. Dòng có SL sửa tay hiện nhãn nhỏ **SL sửa
     tay** kèm chú thích; SL nhập phải lớn hơn 0 (để trống hoặc 0 bị chặn, giữ
     nguyên số lượng cũ của dòng).
   - Bấm vào **Mã vật tư** mở hộp giải thích quy luật tra cứu giá của dòng đang
@@ -425,18 +450,32 @@ Trang chỉ đọc các cờ/nhãn này; thiếu metadata thì hiển thị nhã
 - **Cấu trúc chi phí**: tách thêm cột **ĐVT** (tiền: `VNĐ`, diện tích: `m2`);
   ô giá trị chỉ hiện số, không lặp mã tiền tệ; SL/tiền nguyên bỏ đuôi `,00`,
   diện tích/tỷ lệ giữ 2 số.
-- **Phân tích chi phí** chia đúng 3 khối:
+- **Phân tích chi phí** chia lưới **4 khối, 2 hàng × 2 cột** (màn hẹp dưới
+  900px xuống 1 cột); các khối không tràn/đè nhau, bảng rộng cuộn ngang trong
+  khối:
   1. **Chi phí NVL** — nhóm vật liệu động theo kết quả BOM (thêm nhóm mới tự
-     hiện), cột Tiền + ĐVT + `% / tổng NVL`, có dòng **Tổng chi phí NVL**.
+     hiện), cột **STT**, **Mã chi phí**, Nhóm vật liệu, Tiền, ĐVT,
+     `% / tổng NVL`, có dòng **Tổng chi phí NVL** (để trống/«—» ở cột STT và
+     Mã chi phí).
   2. **Các nhóm chi phí khác** — lấy các dòng chi phí lá của mẫu tính giá (bỏ
      dòng tổng hợp để không cộng trùng, không hiện công thức) và **hợp thêm các
      bucket chi phí mới có trong `result.buckets` mà mẫu chưa khai** (không cộng
-     trùng dòng mẫu đã có), `% / tổng chi phí khác`; dòng diện tích (`m2`) hiện
-     riêng và không tính `%`. Mã bucket lạ chưa có trong AL Cost Bucket hiện
-     đúng mã `cost_bucket` thay vì «Nhóm khác».
+     trùng dòng mẫu đã có), cột **STT**, **Mã chi phí**, `% / tổng chi phí
+     khác`; dòng diện tích (`m2`) hiện riêng và không tính `%`. Mã bucket lạ
+     chưa có trong AL Cost Bucket hiện đúng mã `cost_bucket` thay vì «Nhóm
+     khác».
   3. **Giá thành / bộ & tổng hợp** — Giá thành/bộ, Lợi nhuận/bộ, Giá bán/bộ
      (chưa/đã VAT), VAT, Diện tích/bộ, SL, Tổng diện tích, Tổng thành tiền
-     (chưa/đã VAT) kèm cột ĐVT; SL hiện số nguyên không đuôi `,00`.
+     (chưa/đã VAT) kèm cột STT + ĐVT; SL hiện số nguyên không đuôi `,00`.
+  4. **Biểu đồ chi phí** — biểu đồ cột dựng bằng **CSS thuần** (không SVG, không
+     thư viện ngoài): một cột cho mỗi nhóm chi phí tiền (nhóm vật liệu + nhóm
+     chi phí khác, nhãn người đọc, không dùng mã nhóm) và cột **Toàn bộ chi
+     phí** bằng tổng các nhóm tiền đó; cột bắt đầu từ mép trên khung và cao tỷ
+     lệ theo giá trị lớn nhất, mỗi cột tối thiểu 84px, có giá trị tiền + tooltip
+     đầy đủ; nhiều cột thì cuộn ngang trong khối;
+     khoản khác đơn vị như diện tích (`m2`) không đưa vào cột tiền (ghi rõ
+     đơn vị VNĐ ở chú thích). Nhóm/mã lấy động từ kết quả và metadata, không
+     hardcode.
 
 ## Giới hạn / khác mẫu mockup
 

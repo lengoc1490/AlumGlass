@@ -1692,43 +1692,101 @@ def _accessory_row_value(row, fieldname, default=""):
 
 
 def _resolve_accessory_set_doc(ref):
-    """Tìm `AL Accessory Set` theo tên doc, `set_code` hoặc `set_name`."""
+    """Tìm `AL Accessory Set` theo tên doc, `set_code` hoặc `set_name`.
+
+    Phải kiểm tồn tại bằng `frappe.db.exists` TRƯỚC khi gọi `get_doc`:
+    Frappe ghi câu «AL Accessory Set … not found» vào message_log mỗi lần nạp
+    bản ghi không tồn tại, nên dữ liệu cũ lưu tên hiển thị sẽ làm lỗi rác nổi
+    lên UI dù đã `except`. Không phải docname thì tra `set_code`/`set_name`
+    bằng `get_all` rồi mới nạp theo tên trả về. Trả document hoặc None.
+    """
     ref = str(ref or "").strip()
     if not ref:
         return None
     perm_error = getattr(frappe, "PermissionError", PermissionError)
-    try:
-        doc = frappe.get_doc("AL Accessory Set", ref)
-        if doc:
-            return doc
-    except perm_error:
-        raise
-    except Exception:
-        pass
+
+    def _load(name):
+        name = str(name or "").strip()
+        if not name:
+            return None
+        try:
+            if not frappe.db.exists("AL Accessory Set", name):
+                return None
+        except Exception:
+            return None
+        try:
+            return frappe.get_doc("AL Accessory Set", name) or None
+        except perm_error:
+            raise
+        except Exception:
+            return None
+
+    doc = _load(ref)
+    if doc:
+        return doc
     for fieldname in ("set_code", "set_name"):
         try:
             rows = frappe.get_all(
                 "AL Accessory Set",
                 filters={fieldname: ref},
                 fields=["name"],
-                limit_page_length=1,
             ) or []
         except Exception:
             rows = []
         for row in rows:
             name = (row.get("name") if isinstance(row, dict)
                     else getattr(row, "name", None))
-            if not name:
-                continue
+            found = _load(name)
+            if found:
+                return found
+    return None
+
+
+def _normalize_accessory_set_vars(vars_dict, ref_map=None):
+    """Đổi `_accessory_set`/`accessory_set` lưu tên hiển thị/set_code về docname.
+
+    Dữ liệu cũ (Quotation đã lưu) có thể mang tên hiển thị («Bộ PK …») thay
+    vì docname. Resolve an toàn để lần lưu/tính sau dùng đúng docname; không
+    resolve được thì giữ nguyên giá trị cũ, không chạm các khoá khác.
+    `ref_map` (tuỳ chọn) là bộ nhớ đệm dùng chung cho cả lô dòng — tránh N+1.
+    """
+    if not isinstance(vars_dict, dict):
+        return vars_dict
+    wanted = []
+    for key in ("_accessory_set", "accessory_set"):
+        ref = str(vars_dict.get(key) or "").strip()
+        if ref and ref not in wanted:
+            wanted.append(ref)
+    if not wanted:
+        return vars_dict
+    resolved = {}
+    for ref in wanted:
+        if ref_map is not None and ref in ref_map:
+            doc = ref_map[ref]
+        else:
             try:
-                doc = frappe.get_doc("AL Accessory Set", name)
-            except perm_error:
-                raise
+                doc = _resolve_accessory_set_doc(ref)
             except Exception:
                 doc = None
-            if doc:
-                return doc
-    return None
+            if ref_map is not None:
+                ref_map[ref] = doc
+        if not doc:
+            continue
+        name = str(getattr(doc, "name", "") or "").strip()
+        if not name and isinstance(doc, dict):
+            name = str(doc.get("name") or "").strip()
+        if name:
+            resolved[ref] = name
+    if not resolved:
+        return vars_dict
+    out = dict(vars_dict)
+    for key in ("_accessory_set", "accessory_set"):
+        if key not in out:
+            continue
+        ref = str(out.get(key) or "").strip()
+        if ref in resolved:
+            out[key] = resolved[ref]
+    return out
 
 
 def _bom_current_version_map(bom_names):
@@ -1810,11 +1868,13 @@ def _resolve_quotation_payload(quotation):
     ]
     item_images = _item_image_map(missing_images)
     rows = []
+    accessory_ref_map = {}
     for idx, item in enumerate(pricing_items, 1):
         row = _quotation_item_to_row(
             item, idx, prepared_field, version_names,
             item_images=item_images,
             bom_current_versions=bom_current_versions,
+            accessory_ref_map=accessory_ref_map,
         )
         rows.append(row)
     if not rows:
@@ -1830,16 +1890,22 @@ def _resolve_quotation_payload(quotation):
 
 
 def _quotation_item_to_row(item, index, prepared_field="", version_names=None,
-                           item_images=None, bom_current_versions=None):
+                           item_images=None, bom_current_versions=None,
+                           accessory_ref_map=None):
     """Chuyển 1 Quotation Item đã lưu thành dòng của trang Pricing Center.
 
     `item_images`/`bom_current_versions` (tuỳ chọn) là bản đồ tra theo lô đã
     nạp sẵn — tránh N+1. Thiếu Quotation Item.image thì lấy ảnh Item hiện tại;
     BOM đã xuất bản phiên bản mới thì dùng phiên bản hiện tại và đánh dấu
     «cần tính lại» (trung tính, ⛔ tự báo cảnh báo trước khi bấm tính).
+    `_accessory_set`/`accessory_set` trong `al_bom_vars` được chuẩn hoá về
+    docname nếu dữ liệu cũ lưu tên hiển thị/set_code.
     """
     result = _parse_json_obj(item.get("al_bom_result"))
     vars_dict = _parse_json_obj(item.get("al_bom_vars"))
+    if isinstance(vars_dict, dict):
+        vars_dict = _normalize_accessory_set_vars(
+            vars_dict, ref_map=accessory_ref_map)
     line_edits = _normalize_line_edits(item.get("al_line_edits"))
     raw_desc = item.get("description") or ""
     desc_text, params_text = _split_description_and_params(raw_desc)
@@ -3828,6 +3894,12 @@ def _load_variable_set_for_bom(**kwargs):
     return get_variable_set_for_bom(**kwargs)
 
 
+def _preview_assert_parent_editable(parent):
+    """Điểm nối mỏng tới `bom_orchestrator.assert_parent_editable` (dễ chặn test)."""
+    from alumglass.engine.bom_orchestrator import assert_parent_editable
+    return assert_parent_editable(parent)
+
+
 def _preview_api_deps():
     from alumglass.api import (
         _enqueue_preview,
@@ -3839,6 +3911,7 @@ def _preview_api_deps():
         _require_quotation_permission,
     )
     return {
+        "_assert_parent_editable": _preview_assert_parent_editable,
         "_enqueue_preview": _enqueue_preview,
         "_estimate_bom_line_count": _estimate_bom_line_count,
         "_get_async_threshold": _get_async_threshold,
@@ -4114,12 +4187,9 @@ def preview_bom_pricing_batch(rows=None, price_list="", currency=""):
         try:
             parent = str(parsed.get("parent") or "").strip()
             deps["_require_quotation_permission"](parent, ptype="read")
-            try:
-                from alumglass.engine.bom_orchestrator import assert_parent_editable
-            except Exception:
-                assert_parent_editable = None
-            if assert_parent_editable:
-                assert_parent_editable(parent)
+            assert_editable = deps.get("_assert_parent_editable")
+            if assert_editable:
+                assert_editable(parent)
             if "al_bom" in parsed:
                 deps["_require_doc_read_permission"](
                     "AL BOM", parsed.get("al_bom"),

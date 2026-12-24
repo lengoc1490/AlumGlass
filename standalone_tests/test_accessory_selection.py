@@ -372,6 +372,116 @@ def test_engine_dong_khong_lua_chon_luon_duoc_tinh_du_inputs_rong():
     assert orch.bom_engine_errors == {}
 
 
+def test_engine_nap_bo_phu_kien_theo_ten_hien_thi_va_bao_khong_ton_tai():
+    """Dữ liệu cũ lưu tên hiển thị ⇒ nạp đúng bộ, ⛔ get_cached_doc tên sai.
+
+    Bộ resolve được ⇒ `accessory_set_code` đổi về docname chuẩn. Bộ không
+    còn tồn tại ⇒ ghi lỗi CÓ CẤU TRÚC `phu_kien_khong_ton_tai` (câu người-đọc-
+    được, ⛔ bỏ qua im lặng làm giá thấp đi) nhưng vẫn ⛔ get_cached_doc với
+    bản ghi lạ và ⛔ phát message rác.
+    """
+    base._reset_stub()
+    STUB.set_doc("AL Accessory Set", "ACC-SEL", {
+        "set_code": "ACC-SEL", "set_name": "Bộ PK thử",
+        "items": [_acc_row("luon", "AMS26-9A")],
+    })
+    # get_all trong stub đọc registry riêng — đăng ký để tra theo set_name.
+    STUB.set_get_all("AL Accessory Set", [
+        {"name": "ACC-SEL", "set_code": "ACC-SEL", "set_name": "Bộ PK thử"},
+    ])
+    calls = []
+
+    def _spy_get_cached_doc(doctype, name):
+        calls.append((doctype, name))
+        return base.FakeFrappe.get_cached_doc(STUB, doctype, name)
+
+    STUB.get_cached_doc = _spy_get_cached_doc
+    try:
+        orch = BomOrchestrator.__new__(BomOrchestrator)
+        orch.bom_items = []
+        orch.inputs = {}
+        orch.bom_engine_errors = {}
+        # `al_bom_vars._accessory_set` cũ lưu tên hiển thị.
+        orch.accessory_set_code = "Bộ PK thử"
+        bom_set = FakeDoc({"default_accessory_set": "ACC-SEL"}, "BS-SEL")
+        orch._load_accessories(bom_set)
+    finally:
+        del STUB.get_cached_doc
+    assert [item["slug"] for item in orch.bom_items] == ["luon"], orch.bom_items
+    assert orch.accessory_set_code == "ACC-SEL", orch.accessory_set_code
+    assert calls == [("AL Accessory Set", "ACC-SEL")], calls
+    assert orch.bom_engine_errors == {}, orch.bom_engine_errors
+
+    # Bộ trong BOM là tên hiển thị ⇒ cũng resolve đúng.
+    base._reset_stub()
+    STUB.set_doc("AL Accessory Set", "ACC-SEL", {
+        "set_code": "ACC-SEL", "set_name": "Bộ PK thử",
+        "items": [_acc_row("luon", "AMS26-9A")],
+    })
+    STUB.set_get_all("AL Accessory Set", [
+        {"name": "ACC-SEL", "set_code": "ACC-SEL", "set_name": "Bộ PK thử"},
+    ])
+    orch_bom = BomOrchestrator.__new__(BomOrchestrator)
+    orch_bom.bom_items = []
+    orch_bom.inputs = {}
+    orch_bom.bom_engine_errors = {}
+    orch_bom.accessory_set_code = None
+    orch_bom._load_accessories(
+        FakeDoc({"default_accessory_set": "Bộ PK thử"}, "BS-SEL"))
+    assert [item["slug"] for item in orch_bom.bom_items] == ["luon"]
+    assert orch_bom.accessory_set_code == "ACC-SEL"
+
+    # Bộ không tồn tại (ref là tên hiển thị cũ) ⇒ lỗi có cấu trúc kèm tên
+    # người đọc, ⛔ gọi get_cached_doc với bản ghi lạ.
+    base._reset_stub()
+    calls = []
+    STUB.get_cached_doc = _spy_get_cached_doc
+    try:
+        orch_missing = BomOrchestrator.__new__(BomOrchestrator)
+        orch_missing.bom_items = []
+        orch_missing.inputs = {}
+        orch_missing.bom_engine_errors = {}
+        orch_missing.accessory_set_code = None
+        orch_missing._load_accessories(
+            FakeDoc({"default_accessory_set": "Bộ PK Không Có"}, "BS-X"))
+    finally:
+        del STUB.get_cached_doc
+    assert orch_missing.bom_items == []
+    assert calls == [], calls
+    assert set(orch_missing.bom_engine_errors) == {"phu_kien_khong_ton_tai"}, (
+        orch_missing.bom_engine_errors)
+    msg_missing = orch_missing.bom_engine_errors["phu_kien_khong_ton_tai"]
+    assert "Bộ PK Không Có" in msg_missing, msg_missing
+    assert "không còn trong hệ thống" in msg_missing, msg_missing
+    assert "chọn bộ phụ kiện khác ở mục «Bộ phụ kiện» rồi tính lại" in msg_missing, msg_missing
+    assert "Tham số BOM" not in msg_missing, msg_missing
+    assert "«Tính lại»" not in msg_missing, msg_missing
+    assert "not found" not in msg_missing.lower(), msg_missing
+
+    # Ref là docname/mã kỹ thuật không còn tồn tại ⇒ ⛔ phơi mã ra câu người dùng.
+    base._reset_stub()
+    calls = []
+    STUB.get_cached_doc = _spy_get_cached_doc
+    try:
+        orch_missing_code = BomOrchestrator.__new__(BomOrchestrator)
+        orch_missing_code.bom_items = []
+        orch_missing_code.inputs = {}
+        orch_missing_code.bom_engine_errors = {}
+        orch_missing_code.accessory_set_code = None
+        orch_missing_code._load_accessories(
+            FakeDoc({"default_accessory_set": "ACC-DA-XOA-99"}, "BS-Y"))
+    finally:
+        del STUB.get_cached_doc
+    assert orch_missing_code.bom_items == []
+    assert calls == [], calls
+    msg_code = orch_missing_code.bom_engine_errors["phu_kien_khong_ton_tai"]
+    assert "ACC-DA-XOA-99" not in msg_code, msg_code
+    assert "not found" not in msg_code.lower(), msg_code
+    assert "không còn trong hệ thống" in msg_code, msg_code
+    assert "chọn bộ phụ kiện khác ở mục «Bộ phụ kiện» rồi tính lại" in msg_code, msg_code
+    assert "Tham số BOM" not in msg_code, msg_code
+
+
 # ═══════════════════════════════════════════════════════════════════
 # (4) Seed + patch idempotent
 # ═══════════════════════════════════════════════════════════════════

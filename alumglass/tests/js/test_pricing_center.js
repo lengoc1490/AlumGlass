@@ -2642,11 +2642,42 @@ test("2026-12-24: nhóm vật tư động theo cost_bucket + tổng tiền nhóm
 	const body = src.slice(start, src.indexOf("function mount_line_color_controls(", start));
 	assert(body.indexOf("logic.detail_line_groups(lines, rowQty") !== -1);
 	assert(body.indexOf("const groupText = grp.code || __(\"Chưa phân nhóm\")") !== -1,
-		"cột Nhóm + tiêu đề nhóm dùng mã cost_bucket");
+		"cột Nhóm trong dòng vẫn dùng mã cost_bucket");
+	assert(body.indexOf("bucket_group_label_for(state, grp.code)") !== -1,
+		"tiêu đề đầu nhóm phải lấy nhãn người đọc qua helper chung");
+	assert(body.indexOf('<b title="${esc(groupText)}">${esc(groupLabel)}</b>') !== -1,
+		"tiêu đề nhóm hiện nhãn, không phải mã");
+	assert(body.indexOf('<td class="left" title="${esc(groupLabel)}">${esc(groupText)}</td>') !== -1,
+		"cột Nhóm trong từng dòng vẫn hiện mã cost_bucket + title nhãn người đọc");
 	assert(body.indexOf('class="num al-pc-lines-group-total"') !== -1,
 		"tổng nhóm phải nằm dưới cột Thành tiền");
 	assert(body.indexOf("${collapse_button_html(\"data-lines-group-toggle\", grp.key, isCollapsed, \"al-pc-lines-group-toggle\")}") <
 		body.indexOf("al-pc-lines-group-title"), "nút thu gọn chuyển sang trái tiêu đề");
+});
+
+test("2026-12-24: nhãn đầu nhóm lấy từ metadata AL Cost Bucket, cột Nhóm vẫn mã", function () {
+	const state = {
+		bucket_meta: [
+			{ code: "VL_NHOM", label: "Vật liệu nhôm" },
+			{ code: "VL_KINH", name: "VL_KINH", label: "VL_KINH" }, // nhãn giống mã ⇒ bỏ
+		],
+		bucket_labels: { VL_THEP: "Vật liệu thép" },
+	};
+	assert.strictEqual(logic.bucket_group_label_for(state, "VL_NHOM"), "Vật liệu nhôm",
+		"ưu tiên meta.label của AL Cost Bucket");
+	assert.strictEqual(logic.bucket_group_label_for(state, "VL_THEP"), "Vật liệu thép",
+		"lấy thêm từ bucket_labels máy chủ trả");
+	assert.strictEqual(logic.bucket_group_label_for(state, "VL_KINH"), "VL_KINH",
+		"nhãn giống mã kỹ thuật ⇒ fallback chính mã");
+	assert.strictEqual(logic.bucket_group_label_for(state, "VL_MOI"), "VL_MOI",
+		"nhóm lạ chưa có tên ⇒ fallback mã, ⛔ gộp «Nhóm khác»");
+	assert.strictEqual(logic.bucket_group_label_for(state, ""), "Chưa phân nhóm",
+		"thiếu mã ⇒ nhãn trung tính cho đầu nhóm");
+	// `bucket_label_for` giữ nguyên hành vi cũ cho bảng phân tích.
+	assert.strictEqual(logic.bucket_label_for(state, ""), "Nhóm khác");
+	assert.strictEqual(logic.bucket_label_for(state, "VL_NHOM"), "Vật liệu nhôm");
+	assert.strictEqual(logic.resolve_bucket_label, undefined,
+		"trang chạy đơn lẻ không giả định nhân bản helper của lõi");
 });
 
 test("2026-12-24: bấm Mã vật tư mở dialog giải thích quy luật, ⛔ nút «?»", function () {
@@ -3105,6 +3136,164 @@ test("2026-12-24 UX1-2: đổi Bảng giá / Loại tiền đánh dấu dòng c�
 		logic.calc_signature(base, { price_list: "BG-A", currency: "VNĐ" }),
 		logic.calc_signature(base, { price_list: "BG-A", currency: "USD" })
 	);
+});
+
+test("2026-12-24: Chi tiết vật tư — header căn giữa, dữ liệu dưới giữ căn cũ", function () {
+	const css = fs.readFileSync(path.join(
+		__dirname, "..", "..", "al_selling", "page", "pricing_center", "pricing_center.css"
+	), "utf8");
+	assert(/\.al-pc-table\.al-pc-lines-table thead th\s*\{[^}]*text-align:\s*center/.test(css),
+		"CSS phải căn giữa toàn bộ tiêu đề cột bảng Chi tiết vật tư (đủ mạnh thắng th.left/th:first-child)");
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const start = src.indexOf("function detail_lines_panel(");
+	const body = src.slice(start, src.indexOf("function renumber_visible_line_stt(", start));
+	const head = body.slice(body.indexOf("<thead><tr>"), body.indexOf("</tr></thead>"));
+	assert(head.indexOf('class="left"') === -1, "th tiêu đề không còn class left");
+	assert(head.indexOf('class="num"') !== -1, "th cột số vẫn giữ nowrap như cũ");
+	assert(body.indexOf('<td class="left" title="${esc(groupLabel)}">${esc(groupText)}</td>') !== -1,
+		"ô dữ liệu Nhóm vẫn căn trái (kèm title nhãn người đọc)");
+	assert(body.indexOf('<td class="left">${esc(name)}</td>') !== -1,
+		"ô dữ liệu Tên vật tư vẫn căn trái");
+	assert(body.indexOf('<td class="num">${dim(m.display_width)}</td>') !== -1,
+		"ô số liệu vẫn căn phải");
+});
+
+test("2026-12-24: Chi tiết vật tư — STT liên tục theo thứ tự hiển thị, bỏ qua hàng tiêu đề nhóm", function () {
+	const lines = [
+		{ slug: "a", cost_bucket: "VL_NHOM", qty: 1, unit_qty: 1, total_qty: 1, unit_price: 10, line_total: 10 },
+		{ slug: "b", cost_bucket: "VL_KINH", qty: 1, unit_qty: 1, total_qty: 1, unit_price: 20, line_total: 20 },
+		{ slug: "c", cost_bucket: "VL_NHOM", qty: 1, unit_qty: 1, total_qty: 1, unit_price: 30, line_total: 30 },
+		{ slug: "d", cost_bucket: "VL_THEP", qty: 1, unit_qty: 1, total_qty: 1, unit_price: 40, line_total: 40 },
+	];
+	const groups = logic.detail_line_groups(lines, 1, { line_opts: function () { return {}; } });
+	const stt = logic.detail_line_stt(groups, {});
+	// Thứ tự hiển thị theo nhóm: VL_NHOM (idx 0, 2) → VL_KINH (idx 1) → VL_THEP (idx 3).
+	assert.deepStrictEqual(stt, { "0": 1, "2": 2, "1": 3, "3": 4 },
+		"STT không được lấy idx+1 gốc; phải liên tục theo thứ tự hiển thị và không tính hàng tiêu đề nhóm");
+	assert.deepStrictEqual(Object.keys(stt).map(Number).sort(function (a, b) { return a - b; }),
+		[0, 1, 2, 3], "mọi dòng vật tư đều có STT, hàng tiêu đề nhóm không chiếm số");
+	// Thu gọn nhóm VL_KINH ⇒ các dòng đang hiện đánh lại liên tục 1,2,3.
+	const collapsed = logic.detail_line_stt(groups, { "lines:VL_KINH": true });
+	assert.deepStrictEqual(collapsed, { "0": 1, "2": 2, "3": 3 },
+		"nhóm thu gọn không chiếm STT của dòng đang hiển thị");
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const start = src.indexOf("function detail_lines_panel(");
+	const body = src.slice(start, src.indexOf("function renumber_visible_line_stt(", start));
+	assert(body.indexOf("logic.detail_line_stt(groups, collapsed)") !== -1,
+		"bảng phải đánh STT qua logic.detail_line_stt");
+	assert(body.indexOf("<td>${idx + 1}</td>") === -1, "bỏ STT idx+1 gốc");
+	assert(body.indexOf("<td data-line-stt>${lineStt}</td>") !== -1);
+	const renum = src.slice(src.indexOf("function renumber_visible_line_stt("),
+		src.indexOf("function mount_line_color_controls(", src.indexOf("function renumber_visible_line_stt(")));
+	assert(renum.indexOf("tbody.al-pc-lines-group:not(.is-collapsed)") !== -1,
+		"đánh lại STT chỉ cho nhóm đang mở");
+	const toggle = src.slice(src.indexOf("function toggle_lines_group_from("), src.indexOf("function toggle_analysis_from("));
+	assert(toggle.indexOf("renumber_visible_line_stt($table)") !== -1,
+		"thu gọn/mở nhóm phải đánh lại STT");
+});
+
+test("2026-12-24: Phân tích chi phí — lưới 4 khối 2x2 + STT + Mã chi phí", function () {
+	const css = fs.readFileSync(path.join(
+		__dirname, "..", "..", "al_selling", "page", "pricing_center", "pricing_center.css"
+	), "utf8");
+	const grid = css.match(/\.al-pc-analysis\s*\{([^}]*)\}/);
+	assert(grid, "thiếu CSS .al-pc-analysis");
+	assert(/display:\s*grid/.test(grid[1]), ".al-pc-analysis phải là lưới");
+	assert(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(grid[1]),
+		"desktop phải 2 cột (2 hàng × 2 cột)");
+	assert(/align-items:\s*start/.test(grid[1]), "khối trong lưới phải canh đầu");
+	assert(/@media\s*\(max-width:\s*900px\)\s*\{[^}]*\.al-pc-analysis\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/.test(css)
+		|| /@media\s*\(max-width:\s*700px\)[\s\S]*?\.al-pc-analysis\s*\{[^}]*minmax\(0,\s*1fr\)/.test(css),
+		"màn hẹp phải xuống 1 cột");
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const panel = src.slice(src.indexOf("function detail_analysis_panel("), src.indexOf("function render_summary("));
+	const sections = panel.match(/\$\{section_html\(/g) || [];
+	assert.strictEqual(sections.length, 4, "Phân tích chi phí phải có đúng 4 khối div");
+	["analysis_materials", "analysis_other", "analysis_summary", "analysis_chart"].forEach(function (key) {
+		assert(panel.indexOf('"' + key + '"') !== -1, "thiếu khối Phân tích: " + key);
+	});
+	const matHead = panel.slice(panel.indexOf('data-analysis-table="materials"'), panel.indexOf("material_rows"));
+	const othHead = panel.slice(panel.indexOf('data-analysis-table="other"'), panel.indexOf("other_rows"));
+	[matHead, othHead].forEach(function (head) {
+		assert(head.indexOf('__("STT")') !== -1, "bảng nhóm chi phí thiếu cột STT");
+		assert(head.indexOf('__("Mã chi phí")') !== -1, "bảng nhóm chi phí thiếu cột Mã chi phí");
+	});
+	const rowsBody = panel.slice(panel.indexOf("const group_rows_html"), panel.indexOf("const materialBody"));
+	assert(rowsBody.indexOf("${idx + 1}") !== -1, "STT dòng nhóm đánh 1,2,3");
+	assert(rowsBody.indexOf("<code>${esc(it.code || \"—\")}</code>") !== -1,
+		"cột Mã chi phí hiện mã nhóm (code)");
+});
+
+test("2026-12-24: Phân tích chi phí — biểu đồ cột từng nhóm tiền + toàn bộ chi phí, dữ liệu động", function () {
+	const meta = {
+		bucket_meta: [
+			{ code: "VL_NHOM", label: "Vật liệu nhôm", summary_role: "material", sort_order: 1, role: "LEAF" },
+			{ code: "VL_KINH", label: "Vật liệu kính", summary_role: "material", sort_order: 2, role: "LEAF" },
+			{ code: "CHIPHI_LA", label: "Chi phí lạ theo BOM", summary_role: "overhead", role: "LEAF" },
+			{ code: "NC_SX", label: "Nhân công SX", summary_role: "labor", role: "LEAF" },
+		],
+		cost_template_items: [
+			{ line_code: "NC_SX", line_label: "Nhân công sản xuất", cost_bucket: "NC_SX", summary_role: "labor" },
+			{ line_code: "AREA_LINE", line_label: "Tổng diện tích", unit: "m2" },
+		],
+	};
+	const result = {
+		buckets: { VL_NHOM: 100, VL_KINH: 50, NC_SX: 40, CHIPHI_LA: 10 },
+		cost_template: { NC_SX: 40, AREA_LINE: 14.72 },
+	};
+	const groups = logic.analysis_cost_groups(result, meta);
+	const chart = logic.analysis_chart_bars(groups, groups.material_unit);
+	const bars = chart.bars;
+	assert.deepStrictEqual(bars.map(function (b) { return b.key; }),
+		["VL_NHOM", "VL_KINH", "NC_SX", "CHIPHI_LA", "__total__"],
+		"mỗi nhóm tiền một cột (kể cả nhóm lạ), bỏ diện tích m2 khỏi cột tiền, cột cuối là toàn bộ chi phí");
+	const byKey = {};
+	bars.forEach(function (b) { byKey[b.key] = b; });
+	assert.strictEqual(byKey.VL_NHOM.label, "Vật liệu nhôm", "nhãn cột là nhãn người đọc, không phải mã");
+	assert.strictEqual(byKey.CHIPHI_LA.label, "Chi phí lạ theo BOM", "nhóm mới theo BOM tự vào biểu đồ");
+	assert.strictEqual(byKey.VL_NHOM.value, 100);
+	assert.strictEqual(byKey.NC_SX.value, 40);
+	assert.strictEqual(byKey.__total__.value, 200, "toàn bộ chi phí = tổng các nhóm tiền (100+50+40+10)");
+	assert.strictEqual(byKey.__total__.label, "Toàn bộ chi phí");
+	assert.strictEqual(byKey.__total__.share, null, "cột tổng không tính % trên chính nó");
+	assert.strictEqual(byKey.__total__.pct, 100, "cột toàn bộ chi phí cao nhất = 100%");
+	assert.strictEqual(byKey.VL_NHOM.pct, 50, "chiều cao tỷ lệ theo giá trị lớn nhất");
+	assert(Math.abs(byKey.VL_KINH.pct - 25) < 0.01);
+	assert(Math.abs(byKey.VL_NHOM.share - 50) < 0.01, "% trên tổng toàn bộ chi phí");
+	assert.strictEqual(chart.max, 200);
+	assert.strictEqual(chart.total, 200);
+	// Mọi nhóm chỉ có diện tích ⇒ không có cột tiền nào.
+	const onlyArea = logic.analysis_chart_bars({
+		material_rows: [],
+		other_rows: [{ code: "AREA_LINE", label: "Tổng diện tích", value: 14.72, unit: "m2" }],
+	}, "VNĐ");
+	assert.deepStrictEqual(onlyArea.bars, [], "khoản không cùng đơn vị tiền không vào biểu đồ");
+	const fnBody = logic.analysis_chart_bars.toString();
+	["VL_NHOM", "VL_KINH", "NC_SX", "VL_PK"].forEach(function (code) {
+		assert(fnBody.indexOf(code) === -1, "logic biểu đồ không được hardcode mã nhóm " + code);
+	});
+	// UX1 đợt trước: canh đầu cột để chân cột thẳng hàng khi nhãn 1/2 dòng;
+	// cột rộng tối thiểu 84px để số tiền lớn không đè nhau.
+	const css = fs.readFileSync(path.join(
+		__dirname, "..", "..", "al_selling", "page", "pricing_center", "pricing_center.css"
+	), "utf8");
+	const plot = css.match(/\.al-pc-chart-plot\s*\{([^}]*)\}/);
+	assert(plot, "thiếu CSS .al-pc-chart-plot");
+	assert(/align-items:\s*flex-start/.test(plot[1]),
+		".al-pc-chart-plot phải canh đầu (flex-start), ⛔ flex-end");
+	const col = css.match(/\.al-pc-chart-col\s*\{([^}]*)\}/);
+	assert(col, "thiếu CSS .al-pc-chart-col");
+	assert(/min-width:\s*84px/.test(col[1]), ".al-pc-chart-col min-width 84px");
+	assert(/flex:\s*1\s+1\s+84px/.test(col[1]), ".al-pc-chart-col flex-basis 84px");
+	const panel = (function () {
+		const src = fs.readFileSync(PAGE_JS, "utf8");
+		return src.slice(src.indexOf("function detail_analysis_panel("), src.indexOf("function render_summary("));
+	})();
+	assert(panel.indexOf("logic.analysis_chart_bars(groups, groups.material_unit)") !== -1);
+	assert(panel.indexOf("data-analysis-chart") !== -1, "thiếu khung biểu đồ");
+	assert(panel.indexOf('data-chart-bar') !== -1, "thiếu cột biểu đồ");
+	assert(panel.indexOf("__(\"Biểu đồ chi phí\")") !== -1, "thiếu tiêu đề khối biểu đồ");
+	assert(panel.indexOf("style=\"height:${esc(bar.pct)}%\"") !== -1, "chiều cao cột theo tỷ lệ giá trị");
 });
 
 console.log("");

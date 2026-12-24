@@ -5,6 +5,28 @@
 > **Tệp liên quan:** `alumglass/hooks.py`, `alumglass/setup/cache_bust.py`,
 > `alumglass/doctype/overrides/quotation.js`, `alumglass/public/js/quotation_dialog_core.js`
 >
+> **2026-12-24a (dấu build mới):** dialog quotation & Pricing Center — bảng
+> Chi tiết vật tư trong dialog quotation đủ 20 cột kèm cột STT (cùng thứ tự/cách
+> tính với Pricing Center), gom nhóm động theo `cost_bucket`: hàng đầu nhóm
+> hiện nhãn người đọc từ metadata AL Cost Bucket (fallback mã, không có mã thì
+> "Chưa phân nhóm") + số dòng + tổng Thành tiền, cột Nhóm từng dòng vẫn mã (có
+> tooltip nhãn người đọc); click Mã vật tư / "Chưa tra được mã" mở bảng giải
+> thích cách tra cứu (giữ nút ?). Ghi rõ phạm vi: thanh tổng và bảng Tổng theo
+> nhóm chi phí là **1 bộ** (cột `Thành tiền / bộ`, thêm STT · Mã nhóm · Diễn
+> giải · ĐVT — ĐVT luôn `VNĐ`), bảng Chi tiết nhân `row_qty` (N đơn vị) kèm
+> ghi chú dưới bảng; Trọng lượng hiện số trần (kg/m với vật tư dạng dài).
+> Pricing Center: tiêu đề nhóm hiện nhãn người đọc (cột Nhóm vẫn mã + tooltip);
+> biểu đồ chi phí dùng CSS thuần (không SVG), cột bắt đầu từ mép trên khung và
+> tối thiểu 84px; engine báo lỗi có cấu trúc `phu_kien_khong_ton_tai` khi bộ phụ
+> kiện không còn trong hệ thống (câu hướng người dùng chọn bộ phụ kiện khác ở
+> mục «Bộ phụ kiện» rồi tính lại). API `get_result_display`/`_normalize_bom_response` trả thêm
+> `bucket_labels`/`bucket_meta`, `thickness_fallback` và các trường độ dày/kính
+> (additive); `thickness_fallback` resolve theo metadata vai trò biến BOM cho cả
+> BOMDialog và Preview giá toàn bộ.
+> Bump `quotation_dialog_core.js?v=1.0.15`, `build_beacon.js?v=0.0.23`; dấu
+> `__build__` / `alumglass_build_expected` = `2026-12-24a`. Sau khi kéo mã:
+> `bench build --app alumglass` + hard reload (không đổi schema DB).
+>
 > **2026-12-22 (patch biến CDMQ-4C):** patch `v1_0.sync_sample_master_data_20261222`
 > tạo bù 4 biến `AL Variable Library` còn thiếu của `BOM-CDMQ-4C`
 > (`TransomHeightTop`, `TransomHeightBottom`, `SideLiteWidth`,
