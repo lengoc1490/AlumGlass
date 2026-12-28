@@ -1089,6 +1089,9 @@
 .al-pc-tile-input { max-width: 190px; min-width: 110px; padding: 2px 6px; font-size: 12px; height: 26px; }
 .al-pc-panel.is-collapsed .al-pc-panel-body { display: none; }
 .al-pc-panel.is-collapsed .al-pc-panel-head { border-bottom: 0; }
+/* Nhóm chung «Cấu hình và thông số»: panel con lùi nền cho dễ phân tầng. */
+.al-pc-config-group > .al-pc-panel-body > .al-pc-detail-grid { gap: 10px; }
+.al-pc-config-group .al-pc-panel { background: var(--al-pc-surface-2); box-shadow: none; }
 .al-pc-panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .al-pc-var-group-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 8px 0 4px; }
 .al-pc-var-group-title { font-weight: 600; color: var(--al-pc-ink); min-width: 0; }

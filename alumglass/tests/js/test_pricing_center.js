@@ -3529,6 +3529,37 @@ test("2026-12-26: kết quả mới đồng bộ báo cáo/lưu + cập nhật �
 		"cập nhật báo giá nháp ⛔ tạo phiếu trùng, tải lại đúng phiếu");
 });
 
+test("2026-12-28: nhóm «Cấu hình và thông số» bọc 5 phần khai báo, panel lồng thu gọn riêng", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const a = src.indexOf('al-pc-config-group');
+	const b = src.indexOf('data-panel="tables"', a);
+	assert(a !== -1 && b !== -1, "thiếu nhóm Cấu hình và thông số trước panel Chi tiết vật tư");
+	const group = src.slice(a, b);
+	assert(group.indexOf("Cấu hình và thông số") !== -1, "thiếu tiêu đề nhóm");
+	assert(group.indexOf('data-detail-toggle-head="config"') !== -1
+		&& group.indexOf('toggleBtn("config")') !== -1, "nhóm phải thu gọn được");
+	["cfg", "input", "system", "glass", "color"].forEach(function (k) {
+		assert(group.indexOf('data-panel="' + k + '"') !== -1
+			&& group.indexOf('data-detail-toggle-head="' + k + '"') !== -1,
+			"nhóm thiếu phần " + k + " hoặc nút thu gọn riêng");
+	});
+	["cfg_fields", "input_fields", "extra_vars", "system_fields", "glass_fields", "color_fields"].forEach(function (r) {
+		assert(group.indexOf('data-role="' + r + '"') !== -1, "nhóm thiếu data-role " + r);
+	});
+	assert(group.indexOf("Xem định nghĩa BOM") !== -1
+		&& group.indexOf("Đổi cấu hình đầy đủ…") !== -1
+		&& group.indexOf("Khôi phục mặc định") !== -1, "mất nút hiện có trong nhóm");
+	// Thu gọn phải chỉ đổi head/nút của chính panel — không gán nhầm cho panel con lồng nhau.
+	const toggle = src.slice(src.indexOf("function toggle_detail_panel_from("),
+		src.indexOf("function toggle_var_group_from("));
+	assert(toggle.indexOf('$section.children(".al-pc-panel-head")') !== -1,
+		"toggle_detail_panel_from phải lấy head trực tiếp của panel");
+	const all = src.slice(src.indexOf("function toggle_all_sections("),
+		src.indexOf("function toggle_detail_panel_from("));
+	assert(all.indexOf('$section.children(".al-pc-panel-head")') !== -1,
+		"toggle_all_sections phải lấy head trực tiếp của từng panel");
+});
+
 console.log("");
 console.log("TOTAL: " + (passed + failed.length) + "  PASS: " + passed + "  FAIL: " + failed.length);
 if (failed.length) {

@@ -5979,58 +5979,68 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const toggleBtn = (key) => collapse_button_html("data-detail-toggle", key, !!panelsCollapsed[key]);
 		$body.html(`
 			<div class="al-pc-detail-grid">
-				<section class="al-pc-panel ${panelsCollapsed.cfg ? "is-collapsed" : ""}" data-panel="cfg">
-					<div class="al-pc-panel-head al-pc-collapsible-head" tabindex="0" data-detail-toggle-head="cfg" aria-expanded="${panelsCollapsed.cfg ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng khối"))}">
-						<h4>${esc(__("Chọn BOM & cấu hình"))}</h4>
-						<span class="al-pc-panel-actions">
-							<button type="button" class="btn btn-xs btn-default" data-detail-action="show-bom-detail">${esc(__("Xem định nghĩa BOM"))}</button>
-							<button type="button" class="btn btn-xs btn-default" data-detail-action="open-dialog">${esc(__("Đổi cấu hình đầy đủ…"))}</button>
-							${toggleBtn("cfg")}
-						</span>
+				<section class="al-pc-panel al-pc-span-full al-pc-config-group ${panelsCollapsed.config ? "is-collapsed" : ""}" data-panel="config">
+					<div class="al-pc-panel-head al-pc-collapsible-head" tabindex="0" data-detail-toggle-head="config" aria-expanded="${panelsCollapsed.config ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng khối"))}">
+						<h4>${esc(__("Cấu hình và thông số"))}</h4>
+						${toggleBtn("config")}
 					</div>
 					<div class="al-pc-panel-body">
-						<div class="al-pc-form-grid" data-role="cfg_fields"></div>
-					</div>
-				</section>
-				<section class="al-pc-panel ${panelsCollapsed.input ? "is-collapsed" : ""}" data-panel="input">
-					<div class="al-pc-panel-head al-pc-collapsible-head" tabindex="0" data-detail-toggle-head="input" aria-expanded="${panelsCollapsed.input ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng khối"))}">
-						<h4>${esc(__("Tham số sản phẩm · Biến đầu vào"))}</h4>
-						${toggleBtn("input")}
-					</div>
-					<div class="al-pc-panel-body">
-						<div class="al-pc-form-grid" data-role="input_fields"></div>
-						<div data-role="extra_vars"></div>
-					</div>
-				</section>
-				<section class="al-pc-panel ${panelsCollapsed.system ? "is-collapsed" : ""}" data-panel="system">
-					<div class="al-pc-panel-head al-pc-collapsible-head" tabindex="0" data-detail-toggle-head="system" aria-expanded="${panelsCollapsed.system ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng khối"))}">
-						<h4>${esc(__("Biến hệ thống (tự động)"))}</h4>
-						<span class="al-pc-panel-actions">
-							<button type="button" class="btn btn-xs btn-default" data-detail-action="reset-system">${esc(__("Khôi phục mặc định"))}</button>
-							${toggleBtn("system")}
-						</span>
-					</div>
-					<div class="al-pc-panel-body">
-						<div class="al-pc-card-sub">${esc(__("Giá trị lấy theo cấu hình BOM / hệ nhôm. Sửa được nếu cần — bấm «Tính lại» sau khi sửa."))}</div>
-						<div class="al-pc-form-grid" data-role="system_fields"></div>
-					</div>
-				</section>
-				<section class="al-pc-panel ${panelsCollapsed.glass ? "is-collapsed" : ""}" data-panel="glass">
-					<div class="al-pc-panel-head al-pc-collapsible-head" tabindex="0" data-detail-toggle-head="glass" aria-expanded="${panelsCollapsed.glass ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng khối"))}">
-						<h4>${esc(__("Kính theo vị trí"))}</h4>
-						${toggleBtn("glass")}
-					</div>
-					<div class="al-pc-panel-body">
-						<div class="al-pc-form-grid" data-role="glass_fields"></div>
-					</div>
-				</section>
-				<section class="al-pc-panel ${panelsCollapsed.color ? "is-collapsed" : ""}" data-panel="color">
-					<div class="al-pc-panel-head al-pc-collapsible-head" tabindex="0" data-detail-toggle-head="color" aria-expanded="${panelsCollapsed.color ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng khối"))}">
-						<h4>${esc(__("Màu sắc theo nhóm"))}</h4>
-						${toggleBtn("color")}
-					</div>
-					<div class="al-pc-panel-body">
-						<div class="al-pc-form-grid" data-role="color_fields"></div>
+						<div class="al-pc-detail-grid">
+							<section class="al-pc-panel ${panelsCollapsed.cfg ? "is-collapsed" : ""}" data-panel="cfg">
+								<div class="al-pc-panel-head al-pc-collapsible-head" tabindex="0" data-detail-toggle-head="cfg" aria-expanded="${panelsCollapsed.cfg ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng khối"))}">
+									<h4>${esc(__("Chọn BOM & cấu hình"))}</h4>
+									<span class="al-pc-panel-actions">
+										<button type="button" class="btn btn-xs btn-default" data-detail-action="show-bom-detail">${esc(__("Xem định nghĩa BOM"))}</button>
+										<button type="button" class="btn btn-xs btn-default" data-detail-action="open-dialog">${esc(__("Đổi cấu hình đầy đủ…"))}</button>
+										${toggleBtn("cfg")}
+									</span>
+								</div>
+								<div class="al-pc-panel-body">
+									<div class="al-pc-form-grid" data-role="cfg_fields"></div>
+								</div>
+							</section>
+							<section class="al-pc-panel ${panelsCollapsed.input ? "is-collapsed" : ""}" data-panel="input">
+								<div class="al-pc-panel-head al-pc-collapsible-head" tabindex="0" data-detail-toggle-head="input" aria-expanded="${panelsCollapsed.input ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng khối"))}">
+									<h4>${esc(__("Tham số sản phẩm · Biến đầu vào"))}</h4>
+									${toggleBtn("input")}
+								</div>
+								<div class="al-pc-panel-body">
+									<div class="al-pc-form-grid" data-role="input_fields"></div>
+									<div data-role="extra_vars"></div>
+								</div>
+							</section>
+							<section class="al-pc-panel ${panelsCollapsed.system ? "is-collapsed" : ""}" data-panel="system">
+								<div class="al-pc-panel-head al-pc-collapsible-head" tabindex="0" data-detail-toggle-head="system" aria-expanded="${panelsCollapsed.system ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng khối"))}">
+									<h4>${esc(__("Biến hệ thống (tự động)"))}</h4>
+									<span class="al-pc-panel-actions">
+										<button type="button" class="btn btn-xs btn-default" data-detail-action="reset-system">${esc(__("Khôi phục mặc định"))}</button>
+										${toggleBtn("system")}
+									</span>
+								</div>
+								<div class="al-pc-panel-body">
+									<div class="al-pc-card-sub">${esc(__("Giá trị lấy theo cấu hình BOM / hệ nhôm. Sửa được nếu cần — bấm «Tính lại» sau khi sửa."))}</div>
+									<div class="al-pc-form-grid" data-role="system_fields"></div>
+								</div>
+							</section>
+							<section class="al-pc-panel ${panelsCollapsed.glass ? "is-collapsed" : ""}" data-panel="glass">
+								<div class="al-pc-panel-head al-pc-collapsible-head" tabindex="0" data-detail-toggle-head="glass" aria-expanded="${panelsCollapsed.glass ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng khối"))}">
+									<h4>${esc(__("Kính theo vị trí"))}</h4>
+									${toggleBtn("glass")}
+								</div>
+								<div class="al-pc-panel-body">
+									<div class="al-pc-form-grid" data-role="glass_fields"></div>
+								</div>
+							</section>
+							<section class="al-pc-panel ${panelsCollapsed.color ? "is-collapsed" : ""}" data-panel="color">
+								<div class="al-pc-panel-head al-pc-collapsible-head" tabindex="0" data-detail-toggle-head="color" aria-expanded="${panelsCollapsed.color ? "false" : "true"}" title="${esc(__("Bấm để thu gọn hoặc mở rộng khối"))}">
+									<h4>${esc(__("Màu sắc theo nhóm"))}</h4>
+									${toggleBtn("color")}
+								</div>
+								<div class="al-pc-panel-body">
+									<div class="al-pc-form-grid" data-role="color_fields"></div>
+								</div>
+							</section>
+						</div>
 					</div>
 				</section>
 				<section class="al-pc-panel al-pc-span-full ${panelsCollapsed.tables ? "is-collapsed" : ""}" data-panel="tables">
@@ -9852,13 +9862,14 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 
 		$main.find("section.al-pc-panel").each(function () {
 			const $section = $(this);
-			const $head = $section.find("[data-detail-toggle-head]");
+			// Chỉ đọc head của chính panel này — panel lồng nhau (nhóm Cấu hình và thông số) không được lẫn key.
+			const $head = $section.children(".al-pc-panel-head");
 			const key = $head.attr("data-detail-toggle-head");
 			if (!key) return;
 			if (collapse) state.collapsed_panels[key] = true; else delete state.collapsed_panels[key];
 			$section.toggleClass("is-collapsed", collapse);
 			$head.attr("aria-expanded", collapse ? "false" : "true");
-			$section.find("[data-detail-toggle]").each(function () {
+			$head.find("[data-detail-toggle]").each(function () {
 				sync_collapse_button($(this), collapse);
 			});
 		});
@@ -9912,9 +9923,11 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		const collapsed = logic.toggle_collapsed(state.collapsed_panels, key);
 		const $section = $trigger.closest("section.al-pc-panel");
 		if (!$section.length) return;
+		// Chỉ đổi head/nút của chính panel được bấm, giữ nguyên trạng thái riêng của panel con.
+		const $head = $section.children(".al-pc-panel-head");
 		$section.toggleClass("is-collapsed", collapsed);
-		$section.find("[data-detail-toggle-head]").attr("aria-expanded", collapsed ? "false" : "true");
-		$section.find("[data-detail-toggle]").each(function () {
+		$head.attr("aria-expanded", collapsed ? "false" : "true");
+		$head.find("[data-detail-toggle]").each(function () {
 			sync_collapse_button($(this), collapsed);
 		});
 	}
