@@ -29,6 +29,7 @@
   "qty",
   "qty_helper_html",
   "calc_pattern",
+  "uom",
   "input_vars",
   "section_3",
   "price_base_item",
@@ -202,6 +203,13 @@
    "options": "AL Quantity Calc Method"
   },
   {
+   "description": "Đơn vị tính dòng vật tư (ví dụ Kg cho nhôm, m2 cho kính, m hoặc Nos cho vật tư phụ). Để trống = hệ thống lấy theo phương pháp tính số lượng, rồi theo đơn vị tính của mã hàng.",
+   "fieldname": "uom",
+   "fieldtype": "Link",
+   "label": "Đơn vị tính",
+   "options": "UOM"
+  },
+  {
    "description": "Các giá trị biến phụ của phương pháp tính số lượng (do hệ thống quản lý theo phương pháp đã chọn; tự bổ sung tên biến còn thiếu khi lưu).",
    "fieldname": "input_vars",
    "fieldtype": "JSON",
@@ -278,7 +286,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-12-21 10:00:00.000000",
+ "modified": "2026-12-26 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "AL Bom Engine",
  "name": "AL Bom Item",

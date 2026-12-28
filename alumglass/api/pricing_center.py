@@ -24,6 +24,12 @@ import frappe
 from frappe import _
 from frappe.utils import cint, escape_html, flt, getdate, today
 
+#: Đơn vị tính mặc định của sản phẩm AlumGlass khi AL BOM/AL Accessory Set chưa khai `uom`.
+DEFAULT_PRODUCT_UOM = "Bộ"
+#: Giá trị ĐVT sản phẩm cũ cần đồng bộ lại về `AL BOM.uom` (mặc định Bộ).
+#: So khớp chính xác hoa/thường; `m`, `m2`, `m²`, `Kg`, `Cái`, `Set`… là UOM hợp lệ.
+_LEGACY_PRODUCT_UOMS = {"", "Nos", "nos", "NOS", "kg"}
+
 
 # ══════════════════════════════════════════════════════════════════════════
 # Tiện ích
@@ -1517,8 +1523,9 @@ def _row_materials_xlsx_rows(row, row_index):
             total_length = None
         elif kind == "length":
             length_mm = width if width is not None else height
-            total_length = (length_mm * total_sl) if length_mm is not None and total_sl > 0 else None
-            kl_val = (total_length * weight_per_unit / 1000.0) if total_length and weight_per_unit > 0 else 0.0
+            total_length = ((length_mm * total_sl / 1000.0)
+                            if length_mm is not None and total_sl > 0 else None)
+            kl_val = (total_length * weight_per_unit) if total_length and weight_per_unit > 0 else 0.0
             kl = kl_val if kl_val > 0 else None
         else:
             length_mm = None
@@ -1789,6 +1796,154 @@ def _normalize_accessory_set_vars(vars_dict, ref_map=None):
     return out
 
 
+def _load_uom_master_cached():
+    """Đọc UOM master 1 lần mỗi request: `casefold -> tên chuẩn`; lỗi ⇒ None."""
+    def _load():
+        try:
+            rows = frappe.get_all(
+                "UOM", fields=["name"], limit_page_length=0) or []
+        except Exception:
+            return None
+        out = {}
+        for row in rows:
+            name = str((row or {}).get("name") or "").strip()
+            if name:
+                out[name.casefold()] = name
+        return out
+    return _request_cache_obj("uom_master", "all", _load)
+
+
+def _resolve_product_uom(value="", bom_uom="", accessory_uom="", uom_master=None):
+    """ĐVT sản phẩm: giá trị người dùng khai → `AL BOM.uom` → `AL Accessory Set.uom` → «Bộ».
+
+    Bỏ giá trị rỗng/legacy (`Nos`/`nos`/`NOS`/`kg`) và tên không có trong UOM
+    master; master rỗng/không đọc được thì giữ tên đã khai.
+    """
+    master = _load_uom_master_cached() if uom_master is None else uom_master
+    for raw in (value, bom_uom, accessory_uom):
+        text = str(raw or "").strip()
+        if not text or text in _LEGACY_PRODUCT_UOMS:
+            continue
+        if master:
+            text = str(master.get(text.casefold()) or "")
+            if not text:
+                continue
+        return text
+    return DEFAULT_PRODUCT_UOM
+
+
+def _bom_uom_map(bom_names):
+    """Tra ĐVT sản phẩm theo lô: `AL BOM.uom` → `AL Accessory Set.uom` → «Bộ»."""
+    names = sorted({str(n or "").strip() for n in (bom_names or [])} - {""})
+    if not names:
+        return {}
+    fields = ["name", "uom"]
+    if _meta_has_field("AL BOM", "default_accessory_set"):
+        fields.append("default_accessory_set")
+    try:
+        if not _meta_has_field("AL BOM", "uom"):
+            return {}
+        rows = frappe.get_all(
+            "AL BOM",
+            filters={"name": ["in", names]},
+            fields=fields,
+            limit_page_length=len(names),
+        ) or []
+    except Exception:
+        return {}
+    acc_names = sorted({
+        str(row.get("default_accessory_set") or "").strip()
+        for row in rows
+        if isinstance(row, dict)
+    } - {""})
+    acc_uoms = {}
+    if acc_names and _meta_has_field("AL Accessory Set", "uom"):
+        try:
+            for row in frappe.get_all(
+                "AL Accessory Set",
+                filters={"name": ["in", acc_names]},
+                fields=["name", "uom"],
+                limit_page_length=len(acc_names),
+            ) or []:
+                if isinstance(row, dict):
+                    name = str(row.get("name") or "").strip()
+                    if name:
+                        acc_uoms[name] = str(row.get("uom") or "").strip()
+        except Exception:
+            acc_uoms = {}
+    master = _load_uom_master_cached()
+    out = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        acc_ref = str(row.get("default_accessory_set") or "").strip()
+        out[name] = _resolve_product_uom(
+            bom_uom=row.get("uom"),
+            accessory_uom=acc_uoms.get(acc_ref, ""),
+            uom_master=master,
+        )
+    return out
+
+
+def _variable_type_map():
+    """Kiểu khai của biến AL Variable Library theo lô (một query mỗi lượt lưu)."""
+    try:
+        rows = frappe.get_all(
+            "AL Variable Library",
+            fields=["var_name", "var_type"],
+            limit_page_length=0,
+        ) or []
+    except Exception:
+        return {}
+    out = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("var_name") or "").strip()
+        var_type = str(row.get("var_type") or "").strip()
+        if name and var_type:
+            out[name] = var_type
+    return out
+
+
+def _clean_numeric_vars(parsed_vars, var_types):
+    """Ép kiểu số cho biến khai numeric trong `al_bom_vars` trước khi lưu."""
+    if not isinstance(parsed_vars, dict) or not var_types:
+        return parsed_vars
+    try:
+        from alumglass.engine.bom_orchestrator import coerce_numeric_var_values
+    except Exception:
+        return parsed_vars
+    coerce_numeric_var_values(parsed_vars, var_types)
+    extra = parsed_vars.get("extra_vars")
+    if isinstance(extra, dict):
+        coerce_numeric_var_values(extra, var_types)
+    return parsed_vars
+
+
+def _ensure_uom_exists(uom_name):
+    """Bảo đảm UOM tồn tại trước khi lưu Quotation (mặc định «Bộ»)."""
+    name = str(uom_name or "").strip()
+    if not name:
+        return False
+    try:
+        if frappe.db.exists("UOM", name):
+            return True
+        doc = frappe.get_doc({"doctype": "UOM", "uom_name": name})
+        if hasattr(doc, "flags"):
+            doc.flags.ignore_permissions = True
+        doc.insert(ignore_permissions=True)
+        return True
+    except Exception:
+        try:
+            return bool(frappe.db.exists("UOM", name))
+        except Exception:
+            return False
+
+
 def _bom_current_version_map(bom_names):
     """Tra `AL BOM.current_version` theo lô — dữ liệu hiện tại, ⛔ cache cũ."""
     names = sorted({str(n or "").strip() for n in (bom_names or [])} - {""})
@@ -1859,6 +2014,8 @@ def _resolve_quotation_payload(quotation):
     bom_current_versions = _bom_current_version_map(
         [item.get("al_bom") for item in pricing_items]
     )
+    bom_uoms = _bom_uom_map([item.get("al_bom") for item in pricing_items])
+    uom_master = _load_uom_master_cached()
     wanted_versions = [item.get("al_bom_version") for item in pricing_items]
     wanted_versions.extend(bom_current_versions.values())
     version_names = _version_names_map(wanted_versions)
@@ -1875,6 +2032,8 @@ def _resolve_quotation_payload(quotation):
             item_images=item_images,
             bom_current_versions=bom_current_versions,
             accessory_ref_map=accessory_ref_map,
+            bom_uoms=bom_uoms,
+            uom_master=uom_master,
         )
         rows.append(row)
     if not rows:
@@ -1891,7 +2050,7 @@ def _resolve_quotation_payload(quotation):
 
 def _quotation_item_to_row(item, index, prepared_field="", version_names=None,
                            item_images=None, bom_current_versions=None,
-                           accessory_ref_map=None):
+                           accessory_ref_map=None, bom_uoms=None, uom_master=None):
     """Chuyển 1 Quotation Item đã lưu thành dòng của trang Pricing Center.
 
     `item_images`/`bom_current_versions` (tuỳ chọn) là bản đồ tra theo lô đã
@@ -1949,6 +2108,10 @@ def _quotation_item_to_row(item, index, prepared_field="", version_names=None,
                 image = ""
 
     al_bom = str(item.get("al_bom") or "").strip()
+    bom_uom = str((bom_uoms or {}).get(al_bom) or "").strip() or DEFAULT_PRODUCT_UOM
+    saved_uom = str(item.get("uom") or "").strip()
+    row_uom = _resolve_product_uom(
+        saved_uom, bom_uom=bom_uom, uom_master=uom_master)
     saved_version = str(item.get("al_bom_version") or "").strip()
     current_version = ""
     if bom_current_versions:
@@ -1979,7 +2142,7 @@ def _quotation_item_to_row(item, index, prepared_field="", version_names=None,
         "description": description,
         "params_text": params_text,
         "qty": qty,
-        "uom": str(item.get("uom") or ""),
+        "uom": row_uom,
         "unit_price": rate,
         "price_before_vat": rate,
         "amount": amount,
@@ -2425,7 +2588,7 @@ def _xlsx_write_quote_sheets(wb, info, rows_data):
     headers2 = [
         _("STT"), _("Sản phẩm"), _("Nhóm chi phí"), _("Mã vật tư"), _("Tên vật tư"),
         _("Rộng (mm)"), _("Cao (mm)"), _("Dày (mm)"), _("SL"),
-        _("Tổng SL"), _("Tổng Dài"), _("Trọng lượng (kg/m)"), _("KL"),
+        _("Tổng SL"), _("Tổng Dài (m)"), _("Trọng lượng (kg/m)"), _("KL"),
         _("ĐVT"), _("Màu sắc"), _("Nơi cấp"), _("Vị trí lắp đặt"), _("Góc cắt"),
         _("Ghi chú"), _("Đơn giá"), _("Thành tiền"),
     ]
@@ -2480,8 +2643,8 @@ def _xlsx_write_quote_sheets(wb, info, rows_data):
             unit_note = None
     if not unit_note:
         unit_note = _(
-            "Đơn vị: Tổng Dài chỉ tính cho vật tư dạng dài, theo mm; kính và tấm 2D "
-            "không hiển thị Tổng Dài. KL: nhôm và VTP dạng dài = Tổng Dài × Trọng lượng / 1000; "
+            "Đơn vị: Tổng Dài (m) chỉ tính cho vật tư dạng dài = chiều dài × Tổng SL / 1000; "
+            "kính và tấm 2D không hiển thị Tổng Dài. KL: nhôm và VTP dạng dài = Tổng Dài (m) × Trọng lượng; "
             "kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện và VTP đếm số lượng = Tổng SL. "
             "«—» = không có số liệu."
         )
@@ -2601,6 +2764,7 @@ def get_bom_catalog(search="", limit=30, page=1, brand="", accessory_brand="",
     wanted_fields = [
         "name", "bom_code", "bom_name", "representative_item", "product_type",
         "brand", "profile_system", "default_accessory_set", "current_version",
+        "uom",
     ]
     fields = [f for f in wanted_fields if f == "name" or bom_meta.has_field(f)]
     try:
@@ -2709,17 +2873,24 @@ def get_bom_catalog(search="", limit=30, page=1, brand="", accessory_brand="",
     # của Item phụ kiện như trước.
     accessories = {}
     accessory_brand_by_set = {}
+    accessory_uom_by_set = {}
     if accessory_set_names:
         acc_fields = ["name", "set_code", "set_name"]
         has_acc_brand = False
+        has_acc_uom = False
         try:
             _acc_meta = frappe.get_meta("AL Accessory Set")
             has_acc_brand = bool(hasattr(_acc_meta, "has_field")
                                  and _acc_meta.has_field("brand"))
+            has_acc_uom = bool(hasattr(_acc_meta, "has_field")
+                               and _acc_meta.has_field("uom"))
         except Exception:
             has_acc_brand = False
+            has_acc_uom = False
         if has_acc_brand:
             acc_fields.append("brand")
+        if has_acc_uom:
+            acc_fields.append("uom")
         try:
             for r in frappe.get_all(
                     "AL Accessory Set",
@@ -2736,11 +2907,16 @@ def get_bom_catalog(search="", limit=30, page=1, brand="", accessory_brand="",
                 _brand = str(r.get("brand") or "").strip()
                 if _brand:
                     accessory_brand_by_set[_name] = _brand
+                _uom = str(r.get("uom") or "").strip()
+                if _uom:
+                    accessory_uom_by_set[_name] = _uom
         except Exception:
             accessories = {}
+            accessory_uom_by_set = {}
 
     # Nhãn phiên bản hiện hành (v1.0…) một lượt cho cả danh mục — ⛔ hiện docname thô.
     version_names = _version_names_map([b.get("current_version") for b in boms])
+    uom_master = _load_uom_master_cached()
 
     def _accessory_brands(acc_set):
         _set_name = str(acc_set or "").strip()
@@ -2787,7 +2963,11 @@ def get_bom_catalog(search="", limit=30, page=1, brand="", accessory_brand="",
             "item_description": description,
             "description": description,
             "item_image": item.get("image") or "",
-            "uom": item.get("stock_uom") or "",
+            "uom": _resolve_product_uom(
+                bom_uom=row.get("uom"),
+                accessory_uom=accessory_uom_by_set.get(row.get("default_accessory_set")),
+                uom_master=uom_master,
+            ),
             "product_type": row.get("product_type") or "",
             "product_type_code": pt.get("code") or "",
             "product_type_name": pt.get("name") or "",
@@ -2977,6 +3157,12 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
     acc_doc = (_resolve_accessory_set_doc(explicit_acc_ref)
                if explicit_acc_ref else _resolve_accessory_set_doc(default_acc_ref))
     acc_ref = (acc_doc.get("name") if acc_doc else "") or explicit_acc_ref or default_acc_ref
+    acc_uom = ""
+    if acc_doc:
+        try:
+            acc_uom = str(acc_doc.get("uom") or "").strip()
+        except Exception:
+            acc_uom = ""
     has_acc_brand = False
     try:
         _acc_meta = frappe.get_meta("AL Accessory Set")
@@ -3234,7 +3420,8 @@ def get_bom_config(bom_code, bom_version="", profile_system="", accessory_set=""
         "item_code": item.get("name") or rep,
         "item_name": item.get("item_name") or bom.get("bom_name") or "",
         "item_image": item.get("image") or "",
-        "uom": item.get("stock_uom") or "",
+        "uom": _resolve_product_uom(
+            bom_uom=bom.get("uom"), accessory_uom=acc_uom),
         "product_type": bom.get("product_type") or "",
         "product_type_code": product_type_code,
         "product_type_name": product_type_name,
@@ -4976,11 +5163,18 @@ def _save_quotation_from_rows(quotation=None, customer=None, transaction_date=No
                 items_by_code[it["name"]] = it
         except Exception:
             items_batch_ok = False
+    bom_uoms = _bom_uom_map([
+        r.get("al_bom") for r in rows_list if isinstance(r, dict)
+    ])
+    uom_master = _load_uom_master_cached()
+    # Gồm cả ĐVT khai trên AL BOM: dòng cũ/payload thiếu uom sẽ đồng bộ về đó.
     wanted_uoms = sorted({
         str(r.get("uom") or "").strip()
         for r in rows_list
         if isinstance(r, dict) and str(r.get("uom") or "").strip()
-    })
+    } | {
+        str(u or "").strip() for u in (bom_uoms or {}).values() if str(u or "").strip()
+    } | {DEFAULT_PRODUCT_UOM})
     existing_uoms = set()
     if wanted_uoms:
         try:
@@ -4992,6 +5186,11 @@ def _save_quotation_from_rows(quotation=None, customer=None, transaction_date=No
             ))
         except Exception:
             existing_uoms = set()
+    if uom_master:
+        existing_uoms.update(uom_master.values())
+    var_types = _variable_type_map()
+    if DEFAULT_PRODUCT_UOM not in existing_uoms and _ensure_uom_exists(DEFAULT_PRODUCT_UOM):
+        existing_uoms.add(DEFAULT_PRODUCT_UOM)
 
     # Kiểm trạng thái từng dòng TRƯỚC khi tạo phiếu — liệt kê đúng dòng + lối xử lý.
     def _row_tag(idx, r):
@@ -5088,6 +5287,8 @@ def _save_quotation_from_rows(quotation=None, customer=None, transaction_date=No
                 raise ValueError("not dict")
         except Exception:
             frappe.throw(_("Dòng {0}: tham số BOM bị hỏng. Mở lại «Chọn tham số & tính giá» rồi áp dụng lại.").format(index))
+        parsed_vars = _clean_numeric_vars(parsed_vars, var_types)
+        al_bom_vars = json.dumps(parsed_vars, ensure_ascii=False)
         if len(al_bom_vars) > 512 * 1024:
             frappe.throw(_("Dòng {0}: tham số BOM quá lớn để lưu. Rút gọn biến mở rộng rồi thử lại.").format(index))
         # Sửa tay dòng vật tư: nhận dict hoặc chuỗi JSON (kể cả `al_line_edits`);
@@ -5131,15 +5332,25 @@ def _save_quotation_from_rows(quotation=None, customer=None, transaction_date=No
         description = "".join(desc_parts) or "<p>{0}</p>".format(escape_html(item_name))
 
         row_uom = _clean_text(row.get("uom") or "", 50, _("Đơn vị tính dòng {0}").format(index))
+        bom_uom = str(bom_uoms.get(al_bom) or "").strip() or DEFAULT_PRODUCT_UOM
+        row_uom = _resolve_product_uom(
+            row_uom, bom_uom=bom_uom, uom_master=uom_master)
+        if row_uom and row_uom not in existing_uoms and row_uom == DEFAULT_PRODUCT_UOM:
+            if _ensure_uom_exists(row_uom):
+                existing_uoms.add(row_uom)
         if row_uom and row_uom in existing_uoms:
             uom = row_uom
         else:
             uom = ""
-            for fname in ("stock_uom", "sales_uom"):
-                value = item_info.get(fname)
-                if value:
-                    uom = value
-                    break
+            fallback_uom = bom_uom
+            if fallback_uom in existing_uoms:
+                uom = fallback_uom
+            if not uom:
+                for fname in ("stock_uom", "sales_uom"):
+                    value = item_info.get(fname)
+                    if value:
+                        uom = value
+                        break
             if not uom:
                 uom = _resolve_item_uom(item_code)
         if not uom:
@@ -5826,7 +6037,7 @@ def get_product_item_info(item_code, current_bom=""):
         "item_code": code,
         "item_name": str(item.get("item_name") or "").strip(),
         "item_image": _safe_image_field(item.get("image") or ""),
-        "uom": str(item.get("stock_uom") or "").strip(),
+        "uom": DEFAULT_PRODUCT_UOM,
         "brand": str(item.get("brand") or "").strip(),
         "description": description,
         "bom": "",
@@ -5847,7 +6058,7 @@ def get_product_item_info(item_code, current_bom=""):
     _require_read("AL BOM")
     bom_fields = ["name", "bom_code", "bom_name", "representative_item",
                   "current_version", "product_type", "brand", "profile_system",
-                  "default_accessory_set"]
+                  "default_accessory_set", "uom"]
     try:
         bom_meta = frappe.get_meta("AL BOM")
         has_field = getattr(bom_meta, "has_field", None)
@@ -5906,12 +6117,13 @@ def get_product_item_info(item_code, current_bom=""):
             except Exception:
                 info["profile_system_name"] = ""
             info["profile_system"] = info["profile_system_name"] or ps_ref
+        acc_uom = ""
         acc_ref = str(chosen.get("default_accessory_set") or "").strip()
         if acc_ref:
             try:
                 acc = frappe.db.get_value(
                     "AL Accessory Set", acc_ref,
-                    ["set_name", "brand"], as_dict=True) or {}
+                    ["set_name", "brand", "uom"], as_dict=True) or {}
             except Exception:
                 try:
                     acc = frappe.db.get_value(
@@ -5921,6 +6133,9 @@ def get_product_item_info(item_code, current_bom=""):
             info["accessory_set"] = str(acc.get("set_name") or acc_ref).strip()
             info["accessory_set_name"] = info["accessory_set"]
             info["accessory_brand"] = str(acc.get("brand") or "").strip()
+            acc_uom = str(acc.get("uom") or "").strip()
+        info["uom"] = _resolve_product_uom(
+            bom_uom=chosen.get("uom"), accessory_uom=acc_uom)
         if not info["brand"]:
             info["brand"] = str(chosen.get("brand") or "").strip()
     return info

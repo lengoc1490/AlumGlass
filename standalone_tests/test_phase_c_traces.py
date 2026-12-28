@@ -1446,6 +1446,7 @@ def test_glass_groups_without_quotation_item_keeps_contract():
 
     _setup_glass_group_case(dict(_GLASS_LINE_NO_DEFAULT), saved_map={})
     result = api.get_variable_set_for_bom("BOM-1")
+    assert result["uom"] == "Bộ", result.get("uom")
     group = _one_glass_group(result)
     # Field cũ — hợp đồng trước Pha 3.
     assert group["rep"] == "__slug__kinh_tren", group
@@ -1511,6 +1512,69 @@ def test_get_variable_set_for_bom_accessory_does_not_shadow_translation():
     assert len(accessory_groups) == 1, result["color_groups"]
     assert accessory_groups[0]["category_label"] == "Phụ kiện", \
         accessory_groups[0]
+
+
+def test_get_variable_set_for_bom_uom_falls_back_to_accessory_set():
+    """ĐVT sản phẩm: BOM chưa khai `uom` ⇒ lấy `AL Accessory Set.uom`;
+    cả hai chưa khai ⇒ «Bộ»."""
+    import alumglass.api as api
+
+    line = dict(_GLASS_LINE_NO_DEFAULT)
+    st = _setup_glass_group_case(line, saved_map={})
+    st.set_doc("AL BOM", "BOM-1", {
+        "current_version": "ALBOMV-1",
+        "bom_code": "BOM-1", "bom_name": "BOM kính", "items": [line],
+        "default_accessory_set": "ALAS-1",
+    })
+    st.set_doc("AL Accessory Set", "ALAS-1", {
+        "set_code": "ALAS-1", "set_name": "Bộ phụ kiện", "uom": "m",
+        "items": [{"slug": "ke_nhua", "line_name": "Ke nhựa",
+                   "item_code": "PK-01", "default_color": "MAU-TRANG"}],
+    })
+    st.has_permission = lambda *a, **k: True
+
+    result = api.get_variable_set_for_bom("BOM-1", "QI-0001")
+    assert result["uom"] == "m", result.get("uom")
+
+    # Chưa khai cả hai ⇒ mặc định «Bộ».
+    st.set_doc("AL Accessory Set", "ALAS-1", {
+        "set_code": "ALAS-1", "set_name": "Bộ phụ kiện",
+        "items": [{"slug": "ke_nhua", "line_name": "Ke nhựa",
+                   "item_code": "PK-01", "default_color": "MAU-TRANG"}],
+    })
+    result = api.get_variable_set_for_bom("BOM-1", "QI-0001")
+    assert result["uom"] == "Bộ", result.get("uom")
+
+
+def test_get_variable_set_for_bom_uom_prefers_bom_uom():
+    """BOM đã khai `uom` hợp lệ ⇒ thắng `AL Accessory Set.uom`; `uom` legacy
+    như «Nos» bị bỏ qua ⇒ lấy theo bộ phụ kiện."""
+    import alumglass.api as api
+
+    line = dict(_GLASS_LINE_NO_DEFAULT)
+    st = _setup_glass_group_case(line, saved_map={})
+    st.set_doc("AL BOM", "BOM-1", {
+        "current_version": "ALBOMV-1",
+        "bom_code": "BOM-1", "bom_name": "BOM kính", "items": [line],
+        "default_accessory_set": "ALAS-1", "uom": "Kg",
+    })
+    st.set_doc("AL Accessory Set", "ALAS-1", {
+        "set_code": "ALAS-1", "set_name": "Bộ phụ kiện", "uom": "m",
+        "items": [{"slug": "ke_nhua", "line_name": "Ke nhựa",
+                   "item_code": "PK-01", "default_color": "MAU-TRANG"}],
+    })
+    st.has_permission = lambda *a, **k: True
+
+    result = api.get_variable_set_for_bom("BOM-1", "QI-0001")
+    assert result["uom"] == "Kg", result.get("uom")
+
+    st.set_doc("AL BOM", "BOM-1", {
+        "current_version": "ALBOMV-1",
+        "bom_code": "BOM-1", "bom_name": "BOM kính", "items": [line],
+        "default_accessory_set": "ALAS-1", "uom": "Nos",
+    })
+    result = api.get_variable_set_for_bom("BOM-1", "QI-0001")
+    assert result["uom"] == "m", result.get("uom")
 
 
 def test_get_glass_master_price_checks_permission():

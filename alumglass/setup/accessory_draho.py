@@ -178,6 +178,9 @@ def ensure_master_data():
     if not fr.db.exists("UOM", "Nos"):
         _insert(fr, {"doctype": "UOM", "uom_name": "Nos"})
         created["uom"] = True
+    from alumglass.setup.product_uom import ensure_product_uom
+    if ensure_product_uom():
+        created["product_uom"] = True
     return created
 
 
@@ -320,7 +323,9 @@ def ensure_accessory_set():
         "set_name": DRAHO_ACCESSORY_SET_NAME,
         "product_type": DRAHO_PRODUCT_TYPE,
         "variable_set": DRAHO_VARIABLE_SET,
+        "uom": "Bộ",
     })
+    item_uoms = {row[0]: row[4] for row in DRAHO_ITEMS}
     for slug, item_code, qty, group, value in DRAHO_ACCESSORY_ROWS:
         doc.append("items", {
             "slug": slug,
@@ -329,6 +334,7 @@ def ensure_accessory_set():
             "selection_group": group,
             "selection_value": value,
             "is_required": 0,
+            "uom": item_uoms.get(item_code) or "Nos",
         })
     doc.insert(ignore_permissions=True)
     return True

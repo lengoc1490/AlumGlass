@@ -596,8 +596,8 @@ check("(7c) line_table_metrics — nhôm dạng dài/kính 2D/phụ kiện đế
     eq(alu.display_thickness, 1.4, "lấy độ dày nhôm dự phòng");
     eq(alu.sl, 2);
     eq(alu.total_sl, 6, "Tổng SL = SL × row_qty");
-    eq(alu.total_length, 36000, "Tổng Dài = chiều dài × Tổng SL");
-    eq(alu.kl, 43.2, "KL dài = Tổng Dài × Trọng lượng / 1000");
+    eq(alu.total_length, 36, "Tổng Dài (m) = chiều dài × Tổng SL / 1000");
+    eq(Math.round(alu.kl * 100) / 100, 43.2, "KL dài = Tổng Dài (m) × Trọng lượng");
     eq(alu.amount, 60, "Thành tiền = line_total × row_qty");
 
     const glass = alumglass.line_table_metrics({
@@ -650,8 +650,8 @@ check("(7d) Bảng Chi tiết vật tư đủ 20 cột đúng thứ tự, header
     ], "đủ 20 cột đúng thứ tự Pricing Center (luôn có 5 cột thông tin)");
     ths.forEach((t) => assert(/text-center/.test(t.attrs), "header phải căn giữa: " + t.text));
     // Đơn vị phụ + tooltip cột giống Pricing Center.
-    assert(ths[9].raw.indexOf("mm · vật tư dạng dài") !== -1,
-        "cột Tổng Dài phải có dòng đơn vị mm · vật tư dạng dài");
+    assert(ths[9].raw.indexOf("m · vật tư dạng dài") !== -1,
+        "cột Tổng Dài phải có dòng đơn vị m · vật tư dạng dài");
     assert(/title="[^"]*Rộng × Tổng SL/.test(ths[9].attrs), "thiếu title cột Tổng Dài");
     assert(ths[11].raw.indexOf("kg · SL") !== -1, "cột KL phải có đơn vị kg · SL");
     assert(/title="[^"]*1\.000\.000/.test(ths[11].attrs), "thiếu title cột KL");
@@ -755,9 +755,9 @@ check("(7f) Cột tính toán của dòng: SL/Tổng SL/Tổng Dài/Trọng lư�
     eq(cells[6], "1.4", "Dày");
     eq(cells[7], "2", "SL = line.qty");
     eq(cells[8], "6", "Tổng SL = SL × row_qty");
-    eq(cells[9], "36,000", "Tổng Dài = chiều dài × Tổng SL");
+    eq(cells[9], "36", "Tổng Dài (m) = chiều dài × Tổng SL / 1000");
     eq(cells[10], "1.2", "Trọng lượng = weight_per_unit (số trần như Pricing Center)");
-    eq(cells[11], "43.2", "KL = Tổng Dài × Trọng lượng / 1000");
+    eq(cells[11], "43.2", "KL = Tổng Dài (m) × Trọng lượng");
     assert(cells[19].indexOf("60 đ") !== -1, "Thành tiền = line_total × row_qty: " + cells[19]);
 
     // Kính 2D: không Dày, không Tổng Dài; KL theo diện tích; row_qty nhân.
@@ -1035,8 +1035,8 @@ check("(7j) Phạm vi số liệu: thanh tổng & Tổng nhóm là 1 bộ; ghi c
     assert(textOne.indexOf("Tổng SL = SL ×") === -1,
         "ghi chú row_qty=1 ⛔ nhắc phép nhân row_qty");
     ["SL là số lượng theo BOM cho 1 bộ",
-     "Tổng Dài (mm) chỉ dành cho vật tư dạng dài = chiều dài × Tổng SL; kính/tấm 2D để «—»",
-     "KL: nhôm/VTP dạng dài = Tổng Dài × Trọng lượng / 1000",
+     "Tổng Dài (m) chỉ dành cho vật tư dạng dài = chiều dài × Tổng SL / 1000; kính/tấm 2D để «—»",
+     "KL: nhôm/VTP dạng dài = Tổng Dài (m) × Trọng lượng",
      "kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm = Tổng SL",
      "Trọng lượng là kg/m với vật tư dạng dài",
      "Ô Tổng Dài và KL không kèm đơn vị; giá trị 0 hoặc trống hiển thị «—»",

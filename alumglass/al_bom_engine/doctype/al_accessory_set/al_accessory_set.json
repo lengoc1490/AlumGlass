@@ -9,6 +9,7 @@
   "section_0",
   "set_code",
   "set_name",
+  "uom",
   "item_code",
   "category",
   "brand",
@@ -42,6 +43,14 @@
    "in_list_view": 1,
    "label": "Tên bộ phụ kiện",
    "reqd": 1
+  },
+  {
+   "default": "Bộ",
+   "description": "Đơn vị tính sản phẩm hoàn chỉnh dùng khi lập báo giá; dùng thay AL BOM.uom khi BOM chưa khai (chưa khai nữa ⇒ Bộ).",
+   "fieldname": "uom",
+   "fieldtype": "Link",
+   "label": "Đơn vị tính",
+   "options": "UOM"
   },
   {
    "fieldname": "category",
@@ -121,7 +130,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-19 10:00:00.000000",
+ "modified": "2026-12-26 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "AL Bom Engine",
  "name": "AL Accessory Set",

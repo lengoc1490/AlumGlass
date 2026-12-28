@@ -427,12 +427,17 @@ class TestSeedConsistency(unittest.TestCase):
                        if line.strip() and not line.strip().startswith("#")]
         self.assertEqual(
             entries[-1],
-            "alumglass.patches.v1_0.sync_sample_master_data_20261222")
+            "alumglass.patches.v1_0.ensure_product_uom_20261226")
         self.assertLess(
             entries.index(
                 "alumglass.patches.v1_0.sync_sample_master_data_20261221"),
             entries.index(
                 "alumglass.patches.v1_0.sync_sample_master_data_20261222"))
+        self.assertLess(
+            entries.index(
+                "alumglass.patches.v1_0.sync_sample_master_data_20261222"),
+            entries.index(
+                "alumglass.patches.v1_0.ensure_product_uom_20261226"))
 
 
 if __name__ == "__main__":

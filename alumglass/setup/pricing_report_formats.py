@@ -16,7 +16,7 @@ REPORT_PRINT_FORMATS = [
         "template": "templates/print_formats/bao_cao_vat_tu.html",
         "description": "Tổng hợp chi tiết vật tư theo nhóm (nhôm, kính, phụ kiện, vật tư phụ), "
                        "gom theo mã vật tư trên toàn báo giá; có Rộng/Cao/Dày (mm), "
-                       "Tổng Dài (chỉ vật tư dạng dài, mm), KL, ĐVT sau KL, Màu sắc, "
+                       "Tổng Dài (m; chỉ vật tư dạng dài), KL, ĐVT sau KL, Màu sắc, "
                        "Nơi cấp (CT/NM), Vị trí lắp đặt, Góc cắt. "
                        "Đọc kết quả tính giá đã lưu của Quotation, không tính lại.",
     },

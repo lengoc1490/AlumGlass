@@ -49,6 +49,51 @@ from alumglass.engine.formula_messages import (
 # lưu dữ liệu". Một chỗ khai báo, tránh 2 bản chuỗi trôi lệch nhau.
 ZERO_PRICE_TRACE_PREFIX = "Chưa tìm được dòng giá cho mã này"
 
+#: Kiểu biến AL Variable Library cần ép về số khi client/DB gửi chuỗi.
+NUMERIC_VAR_TYPES = ("Float", "Int", "Currency", "Percent")
+
+
+def coerce_numeric_var_values(values, var_types):
+    """Ép kiểu số tại chỗ cho biến khai numeric; trả về chính dict `values`.
+
+    Chỉ đổi giá trị dạng chuỗi số (`"2400"`, `"1.200,5"`, `"1.200"`) của
+    biến khai Float/Int/Currency/Percent. Bỏ qua bool, Select/Link/Data/Check,
+    khoá kỹ thuật `_...`, dict/list và chuỗi không phải số.
+    """
+    if not isinstance(values, dict):
+        return values
+    types = var_types if isinstance(var_types, dict) else {}
+    for key in list(values.keys()):
+        name = str(key or "")
+        if not name or name.startswith("_"):
+            continue
+        var_type = types.get(name)
+        if var_type not in NUMERIC_VAR_TYPES:
+            continue
+        raw = values[key]
+        if isinstance(raw, bool) or not isinstance(raw, str):
+            continue
+        text = raw.strip()
+        if not text:
+            continue
+        if "," in text and "." in text:
+            if text.rfind(",") > text.rfind("."):
+                text = text.replace(".", "").replace(",", ".")
+            else:
+                text = text.replace(",", "")
+        elif "," in text:
+            text = text.replace(",", ".")
+        elif re.match(r"^\d{1,3}(\.\d{3})+$", text):
+            # Dấu chấm ngăn nghìn kiểu VN (`1.200`, `1.200.000`) — ⛔ hiểu là 1,2.
+            text = text.replace(".", "")
+        try:
+            number = float(text)
+        except ValueError:
+            continue
+        if math.isfinite(number):
+            values[key] = int(number) if var_type == "Int" and number.is_integer() else number
+    return values
+
 
 #: `qty` formula dạng ĐƠN GIẢN `lookup_rule('MÃ'[, INPUT]) [* MULT]` — dùng
 #: để giải thích "con số số lượng ở đâu ra". Chỉ nhận ĐÚNG 1 lời gọi,
@@ -709,6 +754,9 @@ class BomOrchestrator:
         self._rule_meta = {}
         self._rule_matches = {}        # (rule_code, input) -> {rule_name, range}
         self._item_names = {}          # item_code -> item_name
+        self._item_stock_uoms = {}     # item_code -> Item.stock_uom
+        self._variable_library_meta = None  # (percent names, labels, types)
+
         self._price_list_names = {}    # price_list -> price_list_name
         self._dimension_meta = None    # variable_name -> {label, link_doctype}
         self._link_value_cache = {}    # (doctype, name) -> tên hiển thị
@@ -1008,12 +1056,56 @@ class BomOrchestrator:
         # RULE-HEIGHT-MULT thay vì NameError → NC_LD=0.
         self._resolve_user_variable_defaults()
 
+        # ── 1.6b Ép kiểu số cho biến khai kiểu số (Float/Int/Currency/
+        #     Percent) nếu client/DB gửi chuỗi ("2400") — tránh H_mm - 50
+        #     lỗi TypeError và phép cộng chuỗi kiểu "2400" + "2400" ghép
+        #     chuỗi. Chỉ đổi biến khai numeric; ⛔ đụng Select/Link/Data/
+        #     Check hay biến kỹ thuật/khoá `_...`/dict.
+        self._coerce_numeric_inputs()
+
         # ── 1.7 (V6 P7 — Phase 0b): chuẩn hoá biến phần trăm ─────────
         # System var phần trăm lưu PHẦN TRĂM NGUYÊN (8/12/16/3/3/10) → chia
         # 100 → 0.08 trước khi dùng trong công thức. Golden-safe: 8/100=0.08
         # không đổi giá trị đầu vào cost template. Chạy SAU CÙNG (sau FB merge
         # + user vars) để cover mọi nguồn resolve.
         self._normalize_percent_inputs()
+
+    def _variable_library_metadata(self):
+        """Đọc 1 lần var_label + var_type từ AL Variable Library (cache theo lượt).
+
+        Trả `(tập tên biến Percent, map nhãn, map kiểu)`. Lỗi đọc thư viện
+        KHÔNG làm chết luồng — trả rỗng và ghi log.
+        """
+        cached = getattr(self, "_variable_library_meta", None)
+        if cached is not None:
+            return cached
+        try:
+            rows = frappe.get_all(
+                "AL Variable Library",
+                fields=["var_name", "var_label", "var_type"],
+            ) or []
+        except Exception as exc:
+            frappe.log_error(
+                title="AlumGlass: không đọc được AL Variable Library",
+                message="Quotation Item %s — %s" % (self.quotation_item_name, exc))
+            result = (set(), {}, {})
+            self._variable_library_meta = result
+            return result
+        declared = set()
+        labels = {}
+        types = {}
+        for row in rows:
+            name = row.get("var_name")
+            if not name:
+                continue
+            var_type = str(row.get("var_type") or "").strip()
+            types[name] = var_type
+            if var_type == "Percent":
+                declared.add(name)
+            labels[name] = row.get("var_label") or name
+        result = (declared, labels, types)
+        self._variable_library_meta = result
+        return result
 
     def _percent_var_metadata(self):
         """F6 — đọc 1 lần var_type + var_label từ AL Variable Library.
@@ -1022,26 +1114,21 @@ class BomOrchestrator:
         Lỗi đọc thư viện KHÔNG làm chết luồng — rơi về cách đoán theo hậu tố
         tên (hành vi cũ), chỉ ghi log.
         """
-        try:
-            rows = frappe.get_all(
-                "AL Variable Library",
-                fields=["var_name", "var_label", "var_type"],
-            ) or []
-        except Exception as exc:
-            frappe.log_error(
-                title="AlumGlass: không đọc được AL Variable Library (chuẩn hoá %)",
-                message="Quotation Item %s — %s" % (self.quotation_item_name, exc))
-            return set(), {}
-        declared = set()
-        labels = {}
-        for row in rows:
-            name = row.get("var_name")
-            if not name:
-                continue
-            if row.get("var_type") == "Percent":
-                declared.add(name)
-            labels[name] = row.get("var_label") or name
+        declared, labels, _types = self._variable_library_metadata()
         return declared, labels
+
+    NUMERIC_VAR_TYPES = NUMERIC_VAR_TYPES
+
+    def _coerce_numeric_inputs(self):
+        """Ép kiểu số cho các biến đầu vào khai kiểu số (xem helper module).
+
+        Chỉ áp cho biến khai `Float`/`Int`/`Currency`/`Percent` trong AL
+        Variable Library; chuỗi không phải số, biến Select/Link/Data/Check
+        và khoá kỹ thuật (`_...`, dict) giữ nguyên.
+        """
+        _declared, labels, types = self._variable_library_metadata()
+        self._var_labels = labels
+        coerce_numeric_var_values(self.inputs, types)
 
     def _normalize_percent_inputs(self):
         """Chuẩn hoá biến phần trăm: phần trăm nguyên (8) → decimal (0.08).
@@ -1560,6 +1647,7 @@ class BomOrchestrator:
                 # AL Accessory Item) — bỏ trống = mặc định COUNT/VL_PK
                 # (100% backward-compat với record cũ).
                 "calc_pattern": acc.get("calc_pattern") or "COUNT",
+                "uom": str(acc.get("uom") or "").strip(),
                 "cost_bucket": acc.get("cost_bucket") or "VL_PK",
                 "category": "",
                 "default_glass_master": "",
@@ -1834,12 +1922,13 @@ class BomOrchestrator:
         ))
         if name_codes:
             item_fields = self._full_fieldnames_for(
-                "Item", ["name", "weight_per_unit", "item_name"])
+                "Item", ["name", "weight_per_unit", "item_name", "stock_uom"])
             for it in frappe.get_all(
                     "Item", filters={"name": ("in", name_codes)},
                     fields=item_fields):
                 weights[it["name"]] = it.get("weight_per_unit", 0)
                 self._item_names[it["name"]] = it.get("item_name") or ""
+                self._item_stock_uoms[it["name"]] = str(it.get("stock_uom") or "").strip()
                 item_master_records[it["name"]] = dict(it)
         for canonical, gm in glass_masters.items():
             if gm.get("glass_name") and canonical not in self._item_names:
@@ -2046,9 +2135,10 @@ class BomOrchestrator:
             for it in frappe.get_all("Item",
                                       filters={"name": ("in", list(resolved_item_names))},
                                       fields=["name", "weight_per_unit",
-                                              "item_name"]):
+                                              "item_name", "stock_uom"]):
                 weights[it["name"]] = it.get("weight_per_unit", 0)
                 self._item_names[it["name"]] = it.get("item_name") or ""
+                self._item_stock_uoms[it["name"]] = str(it.get("stock_uom") or "").strip()
             # F5-6/D4 (audit 2026-10):
             #  1) Dùng ĐÚNG price_list của nhánh FB-max (nếu có binding cấu
             #     hình) thay vì luôn _default_price_list() — trước đây cùng 1
@@ -5536,8 +5626,14 @@ class BomOrchestrator:
                 "unit_price": lit.get("unit_price", 0),
                 "line_total": result.get(f"{slug}__line_total", 0),
                 "cost_bucket": item.get("cost_bucket", ""),
-                # V6 P8 (Phase 1e): contract renderer — ĐVT + Trọng lượng + trace
-                "unit": pattern_units.get(item.get("calc_pattern", ""), ""),
+                # V6 P8 (Phase 1e): contract renderer — ĐVT + Trọng lượng + trace.
+                # Ưu tiên ĐVT khai trên dòng BOM → output_unit của phương pháp
+                # tính → Item.stock_uom (dữ liệu cũ chưa khai `uom`).
+                "unit": (
+                    str(item.get("uom") or "").strip()
+                    or str(pattern_units.get(item.get("calc_pattern", ""), "") or "").strip()
+                    or str(self._item_stock_uoms.get(item_code_resolved, "") or "").strip()
+                ),
                 "weight_per_unit": lit.get("weight_per_unit", 0),
                 "has_weight": lit.get("has_weight", 0),
                 "trace": line_trace,

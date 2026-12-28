@@ -40,12 +40,22 @@ parameter section in place (no new window, no flicker).
 ## Parameter section
 
 - The parameter form is generated from the BOM's variable set, **3-column**
-  layout.
+  layout. Each label shows its descriptive label plus the variable code in
+  square brackets, e.g. *Chiều rộng (mm) [W_mm]* (never duplicated).
 - **Input variables**: width/height, panel count, color, origin, thickness,
   surface… Dimensions used for pricing are **optional** — leaving one empty makes
   the system ignore that dimension when picking a price.
 - **System variables** show their full label and default value and are
-  **editable**. The **↺ Restore system variable defaults** button resets them.
+  **editable** (even ones flagged technical/hidden are shown in this block, and
+  they never block automatic recalculation). The **↺ Restore system variable
+  defaults** button resets them.
+- **Product unit**: the quotation line uses `AL BOM.uom` → `AL Accessory Set.uom`
+  (default **Bộ**), not the sales item's `Nos`/`Kg`; a valid user-chosen UoM is kept
+  (`m`, `m2`, `Kg`…), only `""`/`Nos`/`nos`/`NOS`/`kg` count as unset, and changing
+  the BOM resets the UoM to the new BOM. Material lines carry their own unit: the
+  line's `uom` first, then the calculation method, then `Item.stock_uom` (aluminium
+  `Kg`, glass `m2`); the UoM column has a tooltip distinguishing it from the
+  product UoM.
 - Some variables show a source note, e.g. *"ĐÃ RESOLVE từ …"* or
   *"Default · Resolve … khi chạy BOM"*.
 - To add a parameter not in the variable set, use the **Extra variables** table
@@ -89,7 +99,7 @@ Both the 📐 window and the 🖥️ window use the **same layout**:
    Unit · Color · Source · Install position · Cut angle · Note · Unit price ·
    Amount**.
    - The table scrolls horizontally when the window is narrow; column headers
-     are centred; **Total Length** has the sub-unit *mm · long stock*, **Weight**
+     are centred; **Total Length** has the sub-unit *m · long stock*, **Weight**
      has *kg · Qty*, with tooltips explaining **Qty**, **Total Qty**,
      **Unit weight**, **Total Length**, **Weight**.
    - Rows are grouped dynamically by cost bucket code (`cost_bucket`, in order
@@ -106,11 +116,11 @@ Both the 📐 window and the 🖥️ window use the **same layout**:
      (Width/Height are **"—"**). Aluminium thickness can come from the BOM's
      thickness variable when a line leaves it empty (all 3 dialog paths).
    - **Qty** = quantity per set; **Total Qty** = Qty × the quotation line
-     quantity; **Total Length** = length × Total Qty (long stock only; 2D glass
-     sheets show **"—"**).
+     quantity; **Total Length (m)** = length (mm) × Total Qty / 1000 (long
+     stock only; 2D glass sheets show **"—"**).
    - **Unit weight** is the unit weight (kg/m) of long stock, shown **bare**;
      lines without weight show **"—"**. **Weight** follows the Pricing Center
-     rules: long stock = Total Length × Unit weight / 1000; glass = Width ×
+     rules: long stock = Total Length (m) × Unit weight (kg/m); glass = Width ×
      Height × Total Qty / 1,000,000; counted accessories = Total Qty. Empty/0
      values show **"—"**.
    - **Unit price** = item unit price; **Amount** = line amount × the quotation

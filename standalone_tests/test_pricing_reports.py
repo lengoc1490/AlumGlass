@@ -533,7 +533,7 @@ def test_materials_aggregate_by_code_and_length():
     assert "Độ dài (m)" not in html, "đổi cột Dài cũ thành Tổng Dài"
     assert "Dùng cho SP" not in html, "bỏ liệt kê theo sản phẩm"
     assert html.count("NHOM-01") == 1
-    assert "12.000" in html, "tổng dài nhôm = rộng × tổng SL (12.000 mm)"
+    assert '<td class="num">12</td>' in html, "Tổng Dài (m) nhôm = rộng × Tổng SL / 1000"
     print("ok - vật tư: gom theo mã, nhôm có Tổng Dài, bỏ cột Dùng cho SP")
 
 
@@ -1030,7 +1030,7 @@ def test_materials_new_columns_dims_length_kl_and_order():
     alu = by_code["NHOM-01"]
     assert alu["width_mm"] == 2400 and alu["height_mm"] is None
     assert alu["thickness_mm"] == 1.4
-    assert abs(alu["total_length_mm"] - 2400 * 4) < 1e-6
+    assert abs(alu["total_length_m"] - (2400 * 4 / 1000)) < 1e-6
     assert abs(alu["kl"] - (2400 * 4 / 1000 * 1.2)) < 1e-6
     assert alu["color"] == "Trắng sứ"
     assert alu["supplier"] == "CT" and alu["install_position"] == "Cánh mở"
@@ -1040,11 +1040,11 @@ def test_materials_new_columns_dims_length_kl_and_order():
     # Kính tấm 2D: chỉ Rộng × Cao, không điền Dày; ⛔ Tổng Dài (để «—»);
     # KL = Rộng × Cao × Tổng SL / 1.000.000.
     assert glass["thickness_mm"] is None
-    assert glass["total_length_mm"] is None
+    assert glass["total_length_m"] is None
     assert abs(glass["kl"] - (1200 * 1800 * 2 / 1_000_000)) < 1e-6
     vtp = by_code["VTP-01"]
     assert vtp["width_mm"] == 1000 and vtp["height_mm"] is None
-    assert abs(vtp["total_length_mm"] - 1000 * 4) < 1e-6
+    assert abs(vtp["total_length_m"] - 1000 * 4 / 1000) < 1e-6
     assert vtp["kl"] is None, "VTP dạng dài thiếu trọng lượng ⇒ KL «—»"
     assert vtp["install_position"] == ""
     pk = by_code["PK-01"]
@@ -1054,29 +1054,30 @@ def test_materials_new_columns_dims_length_kl_and_order():
     html = mod.render_report_html("materials", [row], {"currency": "VND"}, options)
     labels = re.findall(r"<th[^>]*>(.*?)</th>", html)
     order = [
-        "Rộng (mm)", "Cao (mm)", "Dày (mm)", "Tổng SL", "Tổng Dài",
+        "Rộng (mm)", "Cao (mm)", "Dày (mm)", "Tổng SL", "Tổng Dài (m)",
         "KL", "ĐVT", "Màu sắc", "Nơi cấp", "Vị trí lắp đặt", "Góc cắt",
     ]
     positions = [labels.index(label) for label in order]
     assert positions == sorted(positions), labels
-    assert labels.index("Tổng Dài") == labels.index("Tổng SL") + 1
+    assert labels.index("Tổng Dài (m)") == labels.index("Tổng SL") + 1
     assert labels.index("ĐVT") == labels.index("KL") + 1
     assert "Trắng sứ" in html and "WHITE" not in html
     assert "45°" in html
     assert ">CT<" in html and ">NM<" in html
     assert "Công ty" not in html and "Nhà máy" not in html, "đổi hẳn sang viết tắt CT/NM"
     assert "11,52" in html and "11,52 kg" not in html, "KL bỏ đơn vị đi kèm"
-    assert "9.600" in html, "nhôm: Tổng Dài = Rộng × Tổng SL"
-    assert "Tổng Dài chỉ tính cho vật tư dạng dài, theo mm" in html
+    assert '<td class="num">9,6</td>' in html, "nhôm: Tổng Dài (m) = Rộng × Tổng SL / 1000"
+    assert "Tổng Dài (m) chỉ tính cho vật tư dạng dài = chiều dài × Tổng SL / 1000" in html
     assert "kính và tấm 2D không hiển thị Tổng Dài" in html
     assert "kính = Rộng × Cao × Tổng SL / 1.000.000" in html
     assert "kính/tấm 2D tính bằng m²" not in html, "bỏ ghi chú m² cũ"
     assert "«—» = không có số liệu" in html
     # Căn lề: chữ trái, số phải; cột mới có class.
-    for label in ("Rộng (mm)", "Cao (mm)", "Dày (mm)", "Tổng SL", "Tổng Dài", "KL"):
+    for label in ("Rộng (mm)", "Cao (mm)", "Dày (mm)", "Tổng SL", "Tổng Dài (m)", "KL"):
         assert '<th class="num">%s</th>' % label in html, label
-    for label in ("Màu sắc", "Nơi cấp", "Vị trí lắp đặt", "Góc cắt", "ĐVT"):
+    for label in ("Màu sắc", "Nơi cấp", "Vị trí lắp đặt", "Góc cắt"):
         assert '<th class="left">%s</th>' % label in html, label
+    assert '<th class="left" title="ĐVT của dòng vật tư' in html, "ĐVT cần tooltip phân biệt dòng vs sản phẩm"
     print("ok - chi tiết vật tư: Rộng/Cao/Dày, Tổng Dài, KL không đơn vị, ĐVT sau KL")
 
 
@@ -1317,7 +1318,7 @@ def test_description_templates_a_b_and_metadata_keys():
 
 
 def test_weight_formulas_three_kinds_and_materials_html():
-    """Tổng Dài chỉ mm cho dạng dài; KL 3 công thức; kính/2D ⛔ Tổng Dài."""
+    """Tổng Dài (m) cho dạng dài; KL 3 công thức; kính/2D ⛔ Tổng Dài."""
     mod = _load_reports_module()
     result = {
         "lines": [
@@ -1357,29 +1358,29 @@ def test_weight_formulas_three_kinds_and_materials_html():
     options = {"bucket_labels": BUCKET_LABELS}
     data = mod.build_materials_report([row], {}, options)
     by = {r["code"]: r for g in data["groups"] for r in g["rows"]}
-    # Nhôm: Tổng Dài = 2000 × (3 × 2) = 12.000 mm; KL = 12.000 × 1,5 / 1000 = 18.
-    assert abs(by["NHOM-01"]["total_length_mm"] - 12000) < 1e-6
+    # Nhôm: Tổng Dài (m) = 2000 × (3 × 2) / 1000 = 12; KL = 12 × 1,5 = 18.
+    assert abs(by["NHOM-01"]["total_length_m"] - 12) < 1e-6
     assert abs(by["NHOM-01"]["kl"] - 18) < 1e-6
-    # VTP dạng dài: Tổng Dài = 1500 × (2 × 2) = 6.000 mm; KL = 6.000 × 0,5 / 1000 = 3.
-    assert abs(by["VTP-DAI"]["total_length_mm"] - 6000) < 1e-6
+    # VTP dạng dài: Tổng Dài (m) = 1500 × (2 × 2) / 1000 = 6; KL = 6 × 0,5 = 3.
+    assert abs(by["VTP-DAI"]["total_length_m"] - 6) < 1e-6
     assert abs(by["VTP-DAI"]["kl"] - 3) < 1e-6
     # Kính 2D: ⛔ Tổng Dài; KL = 1000 × 2000 × (2 × 2) / 1.000.000 = 8.
-    assert by["KINH-01"]["total_length_mm"] is None
+    assert by["KINH-01"]["total_length_m"] is None
     assert abs(by["KINH-01"]["kl"] - 8) < 1e-6
     # Phụ kiện và VTP đếm số lượng: KL = Tổng SL.
-    assert by["PK-01"]["total_length_mm"] is None
+    assert by["PK-01"]["total_length_m"] is None
     assert abs(by["PK-01"]["kl"] - 10) < 1e-6
-    assert by["VTP-DEM"]["total_length_mm"] is None
+    assert by["VTP-DEM"]["total_length_m"] is None
     assert abs(by["VTP-DEM"]["kl"] - 8) < 1e-6
     note = mod.materials_unit_note()
-    assert "Tổng Dài chỉ tính cho vật tư dạng dài, theo mm" in note
+    assert "Tổng Dài (m) chỉ tính cho vật tư dạng dài = chiều dài × Tổng SL / 1000" in note
     assert "kính và tấm 2D không hiển thị Tổng Dài" in note
-    assert "Tổng Dài × Trọng lượng / 1000" in note
+    assert "Tổng Dài (m) × Trọng lượng" in note
     assert "Rộng × Cao × Tổng SL / 1.000.000" in note
     assert "m²" not in note, "bỏ ghi chú m² cũ"
     html = mod.render_report_html("materials", [row], {}, options)
     assert "Kính" in html and "18,00" in html and "3,00" in html and "8,00" in html
-    print("ok - Tổng Dài chỉ mm; KL đủ 3 công thức nhôm/VTP dài, kính, phụ kiện/đếm SL")
+    print("ok - Tổng Dài (m); KL đủ 3 công thức nhôm/VTP dài, kính, phụ kiện/đếm SL")
 
 
 def main():

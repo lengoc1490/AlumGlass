@@ -888,6 +888,7 @@ class TestPatchExecute(unittest.TestCase):
             module = self._module_for_test()
             module.frappe = frappe
             fake_pkg = types.ModuleType("alumglass.setup")
+            fake_pkg.__path__ = [os.path.join(_APP_ROOT, "alumglass", "setup")]
             fake_pkg.sample_bom_example = module
             saved["alumglass.setup"] = sys.modules.get("alumglass.setup")
             sys.modules["alumglass.setup"] = fake_pkg

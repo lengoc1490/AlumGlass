@@ -298,7 +298,7 @@ ITEM_GROUP_SPECS = (
     ("VTP", "All Item Groups", 0),
 )
 
-UOM_SPECS = ("Kg", "m", "m2", "Nos")
+UOM_SPECS = ("Kg", "m", "m2", "Nos", "Bộ")
 
 BRAND_SPECS = ("XINGFA",)
 
@@ -1330,6 +1330,7 @@ def _ensure_cost_template(stats):
 # 5. AL BOM + AL BOM Version
 # ═══════════════════════════════════════════════════════════════════
 def _bom_item_row(spec, glass_categories=None):
+    from alumglass.setup.product_uom import resolve_line_uom
     row = {
         "slug": spec["slug"],
         "category": spec["category"],
@@ -1347,6 +1348,9 @@ def _bom_item_row(spec, glass_categories=None):
         "height": spec.get("height") or "",
         "qty": spec.get("qty") or "",
         "calc_pattern": spec.get("calc_pattern") or None,
+        "uom": resolve_line_uom(
+            spec.get("category"), spec.get("item_code"),
+            spec.get("calc_pattern"), default=""),
         "cost_bucket": spec.get("cost_bucket") or None,
         "price_base_item": spec.get("price_base_item") or None,
         "default_glass_master": spec.get("default_glass_master") or None,
@@ -1371,6 +1375,7 @@ def _ensure_bom(stats):
         "variable_set": VARIABLE_SET,
         "default_accessory_set": ACCESSORY_SET,
         "default_cost_template": COST_TEMPLATE,
+        "uom": "Bộ",
         "is_active": 1,
     })
     glass_categories = set(frappe.get_all(

@@ -5,6 +5,38 @@
 > **Tệp liên quan:** `alumglass/hooks.py`, `alumglass/setup/cache_bust.py`,
 > `alumglass/doctype/overrides/quotation.js`, `alumglass/public/js/quotation_dialog_core.js`
 >
+> **2026-12-26a (dấu build mới, có đổi schema DB):** đợt sửa Owner 26/12/2026 —
+> · **Biến hệ thống hiện lại** trong khối «Biến hệ thống (tự động)» của Pricing
+>   Center (vẫn ẩn link nội bộ/màu; không chặn tính tự động).
+> · **Ép kiểu số** sau khi gom `al_bom_vars` cho biến khai
+>   `Float`/`Int`/`Currency`/`Percent` trong `AL Variable Library` (kể cả chuỗi
+>   `1.200,5`), ⛔ đụng Select/Link/Data/Check/khoá kỹ thuật; sửa lỗi công thức
+>   Cánh đứng / Kính trên / Gioăng và số `2.400.240.026.002.600,000`. Lưu báo
+>   giá cũng làm sạch `al_bom_vars` bằng cùng quy tắc.
+> · **Tổng Dài (m)** = chiều dài (mm) × Tổng SL / 1000; KL dạng dài = Tổng Dài
+>   (m) × Trọng lượng (kg/m) (bỏ `/1000` cũ); kính = Rộng × Cao × Tổng SL /
+>   1.000.000; phụ kiện đếm = Tổng SL. Áp cho Pricing Center, dialog Tham số
+>   BOM, báo cáo/bản in/Excel (trường `total_length_m`).
+> · **ĐVT**: thêm field `uom` (Link `UOM`) trên `AL BOM`, `AL Bom Item`,
+>   `AL Accessory Set`, `AL Accessory Item` (cần **`bench migrate`**). Sản phẩm
+>   mặc định **Bộ**; UOM `Bộ` được tạo tự động khi migrate/seed; dòng vật tư ưu
+>   tiên `uom` dòng → phương pháp tính → `Item.stock_uom` (nhôm `Kg`, kính
+>   `m2`). ĐVT sản phẩm: người dùng chọn (nếu hợp lệ) → `AL BOM.uom` →
+>   `AL Accessory Set.uom` → **Bộ**; chỉ các giá trị cũ đúng `""`, `Nos`, `nos`,
+>   `NOS`, `kg` mới đồng bộ lại, còn `m`/`m2`/`m²`/`Kg`… giữ nguyên. Patch
+>   `v1_0.ensure_product_uom_20261226` (post_model_sync) tạo UOM Bộ và điền
+>   `uom` còn trống cho dữ liệu cũ, ⛔ ghi đè giá trị đã khai.
+> · **Nhãn tham số** dạng `Nhãn (đơn vị) [mã biến]`, không lặp mã biến.
+> · **Đồng bộ sau tính toán/save**: mọi đường tính lại vẽ lại đủ tab Chi tiết
+>   vật tư / Cấu trúc chi phí / Phân tích chi phí, tổng hợp, báo cáo/bản in;
+>   «Cập nhật báo giá» gửi kết quả mới nhất, `al_bom_vars` sạch, ĐVT đồng bộ và
+>   tải lại đúng phiếu nháp (⛔ tạo phiếu trùng).
+> Bump `quotation_dialog_core.js?v=1.0.16`, `build_beacon.js?v=0.0.24`; dấu
+> `__build__` / `alumglass_build_expected` = `2026-12-26a`. Sau khi kéo mã:
+> **`bench migrate`** (thêm field DocType + chạy patch `ensure_product_uom_20261226`
+> + xoá cache form meta) → `bench build --app alumglass` → hard reload. Báo giá
+> cũ mở lại; nếu cần số theo quy cách mới thì bấm **Tính lại**.
+>
 > **2026-12-24a (dấu build mới):** dialog quotation & Pricing Center — bảng
 > Chi tiết vật tư trong dialog quotation đủ 20 cột kèm cột STT (cùng thứ tự/cách
 > tính với Pricing Center), gom nhóm động theo `cost_bucket`: hàng đầu nhóm

@@ -33,12 +33,22 @@ và vùng tham số **vẽ lại ngay trong cửa sổ** (không mở cửa sổ
 
 ## Vùng tham số
 
-- Form tham số sinh tự động từ bộ biến của BOM, bố cục **3 cột**.
+- Form tham số sinh tự động từ bộ biến của BOM, bố cục **3 cột**. Nhãn ô ghi nhãn
+  diễn giải kèm mã biến trong ngoặc vuông, ví dụ *Chiều rộng (mm) [W_mm]*; nhãn đã
+  chứa mã biến thì không lặp.
 - **Biến đầu vào**: kích thước, số cánh, màu, xuất xứ, độ dày, bề mặt… Biến nào là
   thông số tính giá thì **không bắt buộc** — để trống thì hệ thống bỏ qua thông số đó
   khi chọn giá.
-- **Biến hệ thống**: hiện đủ tên và giá trị mặc định, **sửa được**; nút
-  **↺ Khôi phục mặc định biến hệ thống** trả về giá trị chuẩn.
+- **Biến hệ thống**: hiện đủ tên và giá trị mặc định, **sửa được** (kể cả biến hệ
+  thống bị đánh dấu kỹ thuật/ẩn thì vẫn hiện trong khối này; biến hệ thống không chặn
+  tính tự động); nút **↺ Khôi phục mặc định biến hệ thống** trả về giá trị chuẩn.
+- **Đơn vị tính sản phẩm**: dòng hàng dùng `AL BOM.uom` → `AL Accessory Set.uom`
+  (mặc định **Bộ**), không lấy `Nos`/`Kg` của `Item.stock_uom`; ĐVT hợp lệ người dùng
+  chọn được giữ (`m`, `m2`, `Kg`…), chỉ `""`/`Nos`/`nos`/`NOS`/`kg` coi là chưa khai;
+  đổi BOM đặt lại ĐVT theo BOM mới. Dòng vật tư trong bảng kết quả dùng ĐVT riêng: ưu
+  tiên `uom` trên dòng vật tư, thiếu thì theo phương pháp tính, thiếu nữa theo
+  `Item.stock_uom` (nhôm `Kg`, kính `m2`); cột **ĐVT** có tooltip phân biệt ĐVT dòng
+  vật tư với ĐVT sản phẩm.
 - Cạnh mỗi biến có thể có dòng ghi nguồn giá trị, ví dụ *"ĐÃ RESOLVE từ …"* hoặc
   *"Default · Resolve … khi chạy BOM"* — cho biết số đang lấy từ đâu.
 - Muốn thêm tham số không có trong bộ biến: dùng bảng **Biến mở rộng** (thêm/xoá dòng).
@@ -85,7 +95,7 @@ Cửa sổ 📐 và cửa sổ 🖥️ dùng **cùng một kiểu bảng**:
    Rộng (mm) · Cao (mm) · Dày (mm) · SL · Tổng SL · Tổng Dài · Trọng lượng · KL · ĐVT ·
    Màu sắc · Nơi cấp · Vị trí lắp đặt · Góc cắt · Ghi chú · Đơn giá · Thành tiền**.
    - Bảng cuộn ngang khi cửa sổ hẹp; hàng tiêu đề cột căn giữa; cột **Tổng Dài** có
-     dòng đơn vị phụ *mm · vật tư dạng dài*, cột **KL** có *kg · SL*, kèm tooltip giải
+     dòng đơn vị phụ *m · vật tư dạng dài*, cột **KL** có *kg · SL*, kèm tooltip giải
      thích cho **SL**, **Tổng SL**, **Trọng lượng**, **Tổng Dài**, **KL**.
    - Các dòng gom động theo mã nhóm (`cost_bucket`, thứ tự xuất hiện). Hàng đầu nhóm
      hiện **nhãn người đọc** của nhóm lấy từ metadata **AL Cost Bucket** (chưa có nhãn
@@ -99,11 +109,12 @@ Cửa sổ 📐 và cửa sổ 🖥️ dùng **cùng một kiểu bảng**:
      và **Tổng SL** (Rộng/Cao để **"—"**). Độ dày nhôm có thể lấy từ biến độ dày của
      BOM khi dòng chưa khai (cả 3 đường dialog: Tham số BOM, Kết quả tính giá, Preview
      giá toàn bộ).
-   - **SL** = số lượng mỗi bộ; **Tổng SL** = SL × số lượng dòng báo giá; **Tổng Dài** =
-     chiều dài × Tổng SL (chỉ nhôm/vật tư dạng dài; kính tấm 2D hiện **"—"**).
+   - **SL** = số lượng mỗi bộ; **Tổng SL** = SL × số lượng dòng báo giá; **Tổng Dài (m)**
+     = chiều dài (mm) × Tổng SL / 1000 (chỉ nhôm/vật tư dạng dài; kính tấm 2D hiện
+     **"—"**).
    - **Trọng lượng** là trọng lượng đơn vị (kg/m) của vật tư dạng dài, hiện **số trần**;
      dòng không có trọng lượng hiện **"—"**. **KL** theo quy tắc Pricing Center: dạng
-     dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ
+     dài = Tổng Dài (m) × Trọng lượng (kg/m); kính = Rộng × Cao × Tổng SL / 1.000.000; phụ
      kiện đếm = Tổng SL. Giá trị trống/0 hiện **"—"**.
    - **Đơn giá** = đơn giá vật tư; **Thành tiền** = thành tiền dòng × số lượng dòng
      báo giá. Định dạng số/tiền theo kiểu Việt Nam như các bảng khác.

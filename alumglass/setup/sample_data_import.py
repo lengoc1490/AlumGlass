@@ -48,7 +48,7 @@ BASE_ITEM_GROUPS = (
     ("SAN_PHAM", "All Item Groups", 0),
 )
 
-BASE_UOMS = ("Kg", "m", "m2", "Nos", "Set")
+BASE_UOMS = ("Kg", "m", "m2", "Nos", "Set", "Bộ")
 BASE_PRODUCT_TYPES = {
     "DOOR": "Cửa đi",
     "WINDOW": "Cửa sổ",
@@ -767,8 +767,40 @@ def _accessory_row_signature(rows):
             _norm(_row_field(row, "selection_value", "")),
             _norm(int(_row_field(row, "is_required", 0) or 0)),
             _norm(_row_field(row, "unit_price", 0)),
+            _norm(_row_field(row, "uom", "")),
         ))
     return signature
+
+
+def _accessory_row_uom(row, stock_uoms, calc_units=None, uom_master=None):
+    from alumglass.setup.product_uom import normalize_uom, resolve_line_uom
+    explicit = normalize_uom(row.get("uom"), uom_master)
+    if explicit:
+        return explicit
+    code = str(row.get("item_code") or "").strip()
+    pattern = str(row.get("calc_pattern") or "").strip()
+    return resolve_line_uom(
+        "", code, pattern, default="Nos",
+        item_uom=(stock_uoms or {}).get(code, ""),
+        pattern_uom=(calc_units or {}).get(pattern, "") if pattern else "",
+        uom_master=uom_master,
+    )
+
+
+def _fetch_uom_field(doctype, names, field):
+    wanted = sorted({str(n or "").strip() for n in (names or [])} - {""})
+    if not wanted:
+        return {}
+    try:
+        rows = frappe.get_all(
+            doctype, filters={"name": ["in", wanted]},
+            fields=["name", field], limit_page_length=len(wanted)) or []
+    except Exception:
+        return {}
+    return {
+        r.get("name"): str(r.get(field) or "").strip()
+        for r in rows if isinstance(r, dict) and r.get("name")
+    }
 
 
 def ensure_accessory_sets(md, bo):
@@ -778,6 +810,21 @@ def ensure_accessory_sets(md, bo):
     for spec in list(md.get("accessory_sets") or []) + list(
             bo.get("sets") or []):
         merged.setdefault(spec["set_code"], spec)
+    codes = set()
+    patterns = set()
+    for spec in merged.values():
+        for row in (spec.get("rows") or []):
+            code = str(row.get("item_code") or "").strip()
+            if code:
+                codes.add(code)
+            pattern = str(row.get("calc_pattern") or "").strip()
+            if pattern:
+                patterns.add(pattern)
+    stock_uoms = _fetch_uom_field("Item", codes, "stock_uom")
+    calc_units = _fetch_uom_field(
+        "AL Quantity Calc Method", patterns, "output_unit")
+    from alumglass.setup.product_uom import load_uom_master
+    uom_master = load_uom_master()
     for set_code, spec in merged.items():
         header = {
             "set_name": spec["set_name"],
@@ -796,6 +843,9 @@ def ensure_accessory_sets(md, bo):
                 if not _same(doc.get(field), value):
                     doc.set(field, value)
                     changed = True
+            if not str(doc.get("uom") or "").strip():
+                doc.set("uom", "Bộ")
+                changed = True
             if _accessory_row_signature(doc.get("items")) != desired_rows:
                 doc.set("items", [])
                 for row in (spec.get("rows") or []):
@@ -806,6 +856,8 @@ def ensure_accessory_sets(md, bo):
                         "selection_group": row.get("selection_group") or "",
                         "selection_value": row.get("selection_value") or "",
                         "is_required": int(row.get("is_required") or 0),
+                        "uom": _accessory_row_uom(
+                            row, stock_uoms, calc_units, uom_master),
                     }
                     if row.get("unit_price") is not None:
                         values["unit_price"] = float(row["unit_price"])
@@ -822,6 +874,7 @@ def ensure_accessory_sets(md, bo):
             })
             for field, value in header.items():
                 doc.set(field, value)
+            doc.set("uom", "Bộ")
             for row in (spec.get("rows") or []):
                 values = {
                     "slug": row["slug"],
@@ -830,6 +883,8 @@ def ensure_accessory_sets(md, bo):
                     "selection_group": row.get("selection_group") or "",
                     "selection_value": row.get("selection_value") or "",
                     "is_required": int(row.get("is_required") or 0),
+                    "uom": _accessory_row_uom(
+                        row, stock_uoms, calc_units, uom_master),
                 }
                 if row.get("unit_price") is not None:
                     values["unit_price"] = float(row["unit_price"])

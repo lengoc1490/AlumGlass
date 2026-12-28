@@ -37,7 +37,16 @@ click **Save** on the quotation. Details: the canonical guide above.
 
 The result shows: selling price, VAT-inclusive price, material-line detail, totals
 by cost bucket, and the manufacturing-cost table with a step-by-step explanation.
-Every material line has a **"Why this number?"** button. Both the BOM Parameters
+**Total Length (m)** = length (mm) × Total Qty / 1000 (linear materials only);
+**Weight** = Total Length (m) × Unit weight for linear materials, Width × Height
+× Total Qty / 1,000,000 for glass, and Total Qty for counted accessories. The
+quotation line uses **UoM** from `AL BOM.uom`, then `AL Accessory Set.uom`
+(default **Bộ**); a valid user-chosen UoM is kept (`m`, `m2`, `Kg`…), only legacy
+`""`/`Nos`/`nos`/`NOS`/`kg` count as unset. Material lines use the line's `uom`,
+then the calculation method, then `Item.stock_uom` (the line UoM column has a
+tooltip distinguishing it from the product UoM).
+Parameter labels show `Label (unit) [variable_name]`. Every material line has a
+**"Why this number?"** button. Both the BOM Parameters
 dialog and the result dialog have an **"Expand all" / "Collapse all"** button at
 the top for every collapsible section; its label follows the current state.
 

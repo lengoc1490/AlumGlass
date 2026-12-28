@@ -8,6 +8,7 @@
   "section_0",
   "bom_code",
   "bom_name",
+  "uom",
   "column_0",
   "product_type",
   "brand",
@@ -48,6 +49,14 @@
    "fieldtype": "Data",
    "label": "Tên BOM",
    "in_list_view": 1
+  },
+  {
+   "default": "Bộ",
+   "description": "Đơn vị tính sản phẩm hoàn chỉnh dùng khi lập báo giá (mặc định Bộ).",
+   "fieldname": "uom",
+   "fieldtype": "Link",
+   "label": "Đơn vị tính",
+   "options": "UOM"
   },
   {
    "fieldname": "column_0",
@@ -170,7 +179,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-17 00:00:00.000000",
+ "modified": "2026-12-26 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "AL Bom Engine",
  "name": "AL BOM",

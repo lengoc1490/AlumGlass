@@ -82,6 +82,34 @@ def _resolve_accessory_set_ref(ref):
                 return found
     return None
 
+_LEGACY_PRODUCT_UOMS = {"", "Nos", "nos", "NOS", "kg"}
+
+
+def _resolve_product_uom(bom_uom="", accessory_uom=""):
+    """ĐVT sản phẩm: `AL BOM.uom` → `AL Accessory Set.uom` → «Bộ»."""
+    master = None
+    try:
+        rows = frappe.get_all(
+            "UOM", fields=["name"], limit_page_length=0) or []
+        master = {}
+        for row in rows:
+            name = str((row or {}).get("name") or "").strip()
+            if name:
+                master[name.casefold()] = name
+    except Exception:
+        master = None
+    for raw in (bom_uom, accessory_uom):
+        text = str(raw or "").strip()
+        if not text or text in _LEGACY_PRODUCT_UOMS:
+            continue
+        if master:
+            text = str(master.get(text.casefold()) or "")
+            if not text:
+                continue
+        return text
+    return "Bộ"
+
+
 # Registry field công thức (thay FORMULA_DOCTYPE_REGISTRY hardcode trong JS).
 # DEV3 tiêu thụ qua `frappe.call("alumglass.api.get_formula_fields", ...)`.
 # Import ở đây để endpoint có mặt trên module `alumglass.api` như API khác.
@@ -2222,7 +2250,7 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
     `read` trên Quotation cha (cùng cổng với `preview_bom`).
     """
     if not bom_code:
-        return {"variables": []}
+        return {"variables": [], "uom": "Bộ"}
 
     # Cổng quyền chạy trước khi xử lý tham số nào — kiểm trên ĐÚNG bản ghi
     # `bom_code` (không phải cấp DOCTYPE): user có quyền đọc module nhưng bị
@@ -2918,6 +2946,10 @@ def get_variable_set_for_bom(bom_code, quotation_item_name=None, params=None):
         "profile_system_code": profile_system_code,
         "profile_system_name": profile_system_name,
         "brand": brand,
+        "uom": _resolve_product_uom(
+            bom.get("uom"),
+            accessory_doc.get("uom") if accessory_doc else "",
+        ),
         "accessory_set_code": accessory_set_code,
         "accessory_set_name": accessory_set_name,
         "accessory_brand": accessory_brand,

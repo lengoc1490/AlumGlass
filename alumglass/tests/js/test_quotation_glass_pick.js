@@ -5587,6 +5587,80 @@ check("(28i) giá kính nhận mã chuẩn server trả (alias) + bỏ kết qu�
     assert(seen[seen.length - 1].state.price.state === "loading");
 });
 
+check("(29a) nhãn trường dialog: nhãn diễn giải kèm [mã biến], không lặp", () => {
+    const proto = quotation.quotation.ItemParamDialog.prototype;
+    const f1 = proto._var_to_field(
+        { var_name: "W_mm", var_label: "Chiều rộng", var_type: "Float" }, 1200);
+    eq(f1.label, "Chiều rộng [W_mm]", "phải kèm mã biến để đối chiếu công thức");
+    eq(f1.default, 1200, "giữ giá trị hiện tại");
+    const f2 = proto._var_to_field(
+        { var_name: "W_mm", var_label: "Chiều rộng W_mm", var_type: "Float" }, "");
+    eq(f2.label, "Chiều rộng W_mm", "nhãn đã chứa mã biến ⇒ ⛔ lặp");
+    const f3 = proto._var_to_field(
+        { var_name: "W_mm", var_label: "W_mm", var_type: "Float" }, "");
+    eq(f3.label, "W_mm", "nhãn trùng mã biến ⇒ hiện một lần");
+    const f4 = proto._var_to_field(
+        { var_name: "loai_kinh", var_type: "Select", select_options: "A\nB" }, "");
+    eq(f4.label, "Thông số chưa đặt tên [loai_kinh]", "thiếu var_label ⇒ nhãn thay thế + mã biến");
+    // Khớp mã biến theo biên từ, ⛔ substring: W nằm trong Width vẫn thêm [W].
+    const f5 = proto._var_to_field(
+        { var_name: "W", var_label: "Width", var_type: "Float" }, "");
+    eq(f5.label, "Width [W]", "W là từ riêng trong Width ⇒ vẫn kèm mã biến");
+    const f6 = proto._var_to_field(
+        { var_name: "W", var_label: "W width", var_type: "Float" }, "");
+    eq(f6.label, "W width", "nhãn đã chứa mã biến ⇒ ⛔ lặp");
+});
+
+check("(29b) ĐVT sản phẩm «Bộ» trong dialog: product_uom + collect/preview/state params", () => {
+    eq(quotation.product_uom(""), "Bộ");
+    eq(quotation.product_uom("Nos"), "Bộ");
+    eq(quotation.product_uom("nos"), "Bộ");
+    eq(quotation.product_uom("NOS"), "Bộ");
+    eq(quotation.product_uom("kg"), "Bộ");
+    eq(quotation.product_uom("m"), "m", "m là UOM hợp lệ, giữ nguyên");
+    eq(quotation.product_uom("m2"), "m2");
+    eq(quotation.product_uom("Kg"), "Kg");
+    eq(quotation.product_uom("Nos", "m"), "m", "Nos cũ ⇒ theo AL BOM.uom");
+    eq(quotation.product_uom("Nos", "Cái"), "Cái");
+    eq(quotation.product_uom("Cái", "Bộ"), "Cái");
+    const proto = quotation.quotation.ItemParamDialog.prototype;
+    const makeDlg = (uom) => {
+        const dlg = Object.create(proto);
+        dlg.child_doc = {
+            al_bom: "BOM-1", al_bom_version: "V1", al_bom_vars: "{}",
+            item_code: "SP-01", item_name: "Cửa", uom,
+        };
+        dlg._find_form_row = () => ({ uom });
+        dlg._dialog_field_value = () => undefined;
+        dlg._bom_meta = { item_code: "SP-01", item_name: "Cửa", uom: "Bộ" };
+        dlg.parent_name = "QTN-1";
+        return dlg;
+    };
+    eq(makeDlg("Nos")._collect_row_values().uom, "Bộ", "Nos cũ ⇒ theo AL BOM.uom");
+    eq(makeDlg("")._collect_row_values().uom, "Bộ", "rỗng ⇒ Bộ");
+    eq(makeDlg("Cái")._collect_row_values().uom, "Cái", "ĐVT hợp lệ giữ nguyên");
+    const dlg = makeDlg("Nos");
+    eq(dlg._dialog_state_params().uom, "Bộ");
+    dlg._find_form_row = () => ({ qty: 2, uom: "Nos" });
+    eq(dlg._preview_params({}).uom, "Bộ");
+    const src = require("fs").readFileSync(path.join(
+        __dirname, "..", "..", "public", "js", "quotation_dialog_core.js"), "utf8");
+    assert(src.indexOf('["al_bom", "al_bom_version", "item_code", "item_name", "uom"]') !== -1,
+        "_save phải ghi cả uom xuống dòng Quotation Item");
+    assert(src.indexOf('uom: values.uom || alumglass.product_uom("", meta.uom)') !== -1,
+        "_build_apply_payload phải gửi uom đã đồng bộ");
+    // Đổi BOM phải xoá ĐVT để nạp lại theo AL BOM.uom mới.
+    const onBom = src.slice(src.indexOf("    _on_bom_change() {"),
+        src.indexOf("    // Hãng nhôm", src.indexOf("    _on_bom_change() {")));
+    assert(onBom.indexOf('this.child_doc.uom = "";') !== -1,
+        "_on_bom_change phải xoá uom cũ khi đổi BOM");
+    assert(onBom.indexOf('this.child_doc.uom = alumglass.product_uom(') !== -1,
+        "_on_bom_change phải đặt uom theo AL BOM.uom mới");
+    // Tooltip cột ĐVT phân biệt ĐVT dòng vật tư với ĐVT sản phẩm.
+    assert(src.indexOf("ĐVT của dòng vật tư (nhôm Kg, kính m2, phụ kiện theo mã hàng)") !== -1,
+        "header ĐVT Chi tiết vật tư phải có tooltip phân biệt");
+});
+
 function printSummary() {    console.log("\n" + "=".repeat(60));
     console.log("  TOTAL: " + (passed + failed.length) + "  PASS: " + passed +
         "  FAIL: " + failed.length);

@@ -181,7 +181,7 @@ def test_row_materials_xlsx_rows_dimensions_and_kl():
     assert glass["amount"] == 800, glass
     assert alu["width"] is None and alu["length"] == 6000, alu
     assert alu["total_sl"] == 4, alu
-    assert alu["total_length"] == 6000 * 4, alu
+    assert alu["total_length"] == 6000 * 4 / 1000, alu
     assert abs(alu["kl"] - 6000 * 4 / 1000 * 1.2) < 1e-9, alu
     assert acc["length"] is None and acc["width"] is None and acc["total_length"] is None, acc
     assert acc["kl"] == 8, "phụ kiện: KL = Tổng SL"
@@ -220,6 +220,124 @@ def test_quotation_item_to_row_keeps_saved_result():
     row_bad = module._quotation_item_to_row(bad, 2)
     assert row_bad["calc_status"] == "error", row_bad
     assert "BOM thiếu giá" in row_bad["note"], row_bad
+
+
+def test_quotation_item_to_row_syncs_legacy_product_uom():
+    """Yêu cầu 26/12/2026: chỉ ĐVT cũ rỗng/Nos/nos/NOS/kg đổi về AL BOM.uom;
+    UOM hợp lệ (m, m2, m², Kg, Cái…) giữ nguyên."""
+    module, _ = _load_module()
+    item = {
+        "name": "QI-1", "item_code": "SP-01", "item_name": "Cửa",
+        "qty": 1, "al_bom": "BOM-01", "al_bom_vars": "{}",
+    }
+    for legacy in ("", "Nos", "Nos ", "nos", "NOS", "kg"):
+        row = module._quotation_item_to_row(
+            dict(item, uom=legacy), 1, bom_uoms={"BOM-01": ""})
+        assert row["uom"] == "Bộ", (legacy, row["uom"])
+    for valid in ("m", "m2", "m²", "Kg", "Cái", "Set"):
+        row = module._quotation_item_to_row(
+            dict(item, uom=valid), 1, bom_uoms={"BOM-01": ""})
+        assert row["uom"] == valid, (valid, row["uom"])
+    # AL BOM đã khai ĐVT riêng ⇒ đồng bộ theo AL BOM, ⛔ ép về Bộ.
+    row = module._quotation_item_to_row(
+        dict(item, uom="Nos"), 1, bom_uoms={"BOM-01": "Cái"})
+    assert row["uom"] == "Cái", row["uom"]
+    # ĐVT không có trong UOM master ⇒ không hợp lệ, fallback về AL BOM.uom.
+    row = module._quotation_item_to_row(
+        dict(item, uom="Không tồn tại"), 1, bom_uoms={"BOM-01": "Cái"},
+        uom_master={"bộ": "Bộ", "cái": "Cái"})
+    assert row["uom"] == "Cái", row["uom"]
+    row = module._quotation_item_to_row(
+        dict(item, uom="Không tồn tại"), 1, bom_uoms={"BOM-01": "Bộ"},
+        uom_master={"bộ": "Bộ"})
+    assert row["uom"] == "Bộ", row["uom"]
+
+
+def test_update_quotation_cleans_numeric_vars_and_syncs_uom():
+    """Yêu cầu 26/12/2026: lưu báo giá làm sạch al_bom_vars + đồng bộ ĐVT Bộ."""
+    module, frappe_mod = _load_module()
+    draft = _FakeQuotationDoc("QTN-01", {
+        "docstatus": 0, "company": "CT1", "party_name": "KH-CU", "items": [],
+    })
+    _setup_update_stubs(module, draft, uoms=())
+    created = []
+
+    def _exists(doctype, name, *a, **kw):
+        if doctype == "UOM" and name == "Bộ":
+            return any(u.get("uom_name") == "Bộ" for u in created)
+        if doctype == "Quotation":
+            return name == "QTN-01"
+        return doctype in ("Customer", "Price List", "User", "Currency")
+
+    def _get_doc(*a, **kw):
+        if len(a) == 1 and isinstance(a[0], dict):
+            values = dict(a[0])
+            doc = _FakeQuotationDoc(values.get("uom_name"), values)
+
+            def _insert(ignore_permissions=False):
+                created.append(dict(values))
+                return doc
+
+            doc.insert = _insert
+            return doc
+        return base_get_doc(*a, **kw)
+
+    base_get_doc = frappe_mod.get_doc
+    frappe_mod.db.exists = _exists
+    frappe_mod.get_doc = _get_doc
+    module._bom_uom_map = lambda names: {"BOM-1": ""}
+    module._variable_type_map = lambda: {
+        "W_mm": "Float", "H_mm": "Float", "n_panel": "Int",
+        "loai_kinh": "Select",
+    }
+    row = _sample_quotation_row()
+    row.update({
+        "uom": "Nos",
+        "al_bom_vars": json.dumps({
+            "W_mm": "1.200,5", "n_panel": "2", "loai_kinh": "Low-E",
+            "extra_vars": {"H_mm": "2200"},
+        }, ensure_ascii=False),
+    })
+    result = module.update_quotation_from_rows(
+        quotation="QTN-01", customer="KH-1", transaction_date="2026-12-26",
+        rows=json.dumps([row]),
+    )
+    assert result["quotation"] == "QTN-01" and result["updated"] is True, result
+    assert [u.get("uom_name") for u in created] == ["Bộ"], created
+    saved = draft.get("items")[0]
+    assert saved["uom"] == "Bộ", saved
+    parsed = json.loads(saved["al_bom_vars"])
+    assert parsed["W_mm"] == 1200.5 and isinstance(parsed["W_mm"], float), parsed
+    assert parsed["n_panel"] == 2 and isinstance(parsed["n_panel"], int), parsed
+    assert parsed["loai_kinh"] == "Low-E", parsed
+    assert parsed["extra_vars"]["H_mm"] == 2200.0, parsed
+
+    # AL BOM khai ĐVT khác ⇒ dòng cũ Nos về theo AL BOM; ĐVT hợp lệ giữ nguyên.
+    draft2 = _FakeQuotationDoc("QTN-01", {
+        "docstatus": 0, "company": "CT1", "items": [],
+    })
+    _setup_update_stubs(module, draft2, uoms=("Bộ", "Cái"))
+    module._bom_uom_map = lambda names: {"BOM-1": "Cái"}
+    row2 = _sample_quotation_row()
+    row2["uom"] = "Nos"
+    module.update_quotation_from_rows(
+        quotation="QTN-01", customer="KH-1", transaction_date="2026-12-26",
+        rows=json.dumps([row2]),
+    )
+    assert draft2.get("items")[0]["uom"] == "Cái", draft2.get("items")[0]
+
+    draft3 = _FakeQuotationDoc("QTN-01", {
+        "docstatus": 0, "company": "CT1", "items": [],
+    })
+    _setup_update_stubs(module, draft3, uoms=("Bộ", "Cái"))
+    module._bom_uom_map = lambda names: {"BOM-1": "Bộ"}
+    row3 = _sample_quotation_row()
+    row3["uom"] = "Cái"
+    module.update_quotation_from_rows(
+        quotation="QTN-01", customer="KH-1", transaction_date="2026-12-26",
+        rows=json.dumps([row3]),
+    )
+    assert draft3.get("items")[0]["uom"] == "Cái", draft3.get("items")[0]
 
 
 def test_quotation_quote_info_splits_terms_and_prepared():
@@ -854,11 +972,11 @@ def test_xlsx_quote_sheets_new_columns_order_and_fallback():
     header2 = [c.value for c in sheet2.rows[0].cells]
     assert header2 == [
         "STT", "Sản phẩm", "Nhóm chi phí", "Mã vật tư", "Tên vật tư",
-        "Rộng (mm)", "Cao (mm)", "Dày (mm)", "SL", "Tổng SL", "Tổng Dài",
+        "Rộng (mm)", "Cao (mm)", "Dày (mm)", "SL", "Tổng SL", "Tổng Dài (m)",
         "Trọng lượng (kg/m)", "KL", "ĐVT", "Màu sắc", "Nơi cấp",
         "Vị trí lắp đặt", "Góc cắt", "Ghi chú", "Đơn giá", "Thành tiền",
     ], header2
-    assert header2.index("Tổng Dài") == header2.index("Tổng SL") + 1
+    assert header2.index("Tổng Dài (m)") == header2.index("Tổng SL") + 1
     assert header2.index("ĐVT") == header2.index("KL") + 1
     assert "Dài (mm)" not in header2
     nhom_row = next(r for r in sheet2.rows[1:] if r.cells[3].value == "NHOM-01")
@@ -866,7 +984,7 @@ def test_xlsx_quote_sheets_new_columns_order_and_fallback():
     assert nhom_row.cells[5].value == 2400 and nhom_row.cells[6].value == "—", "0/trống ⇒ «—»"
     assert nhom_row.cells[7].value == 1.4, "nhôm có Dày"
     assert nhom_row.cells[8].value == 2 and nhom_row.cells[9].value == 4
-    assert nhom_row.cells[10].value == 9600, "Tổng Dài nhôm = Rộng x Tổng SL"
+    assert abs(nhom_row.cells[10].value - 9.6) < 1e-9, "Tổng Dài (m) nhôm = Rộng x Tổng SL / 1000"
     assert abs(nhom_row.cells[12].value - 11.52) < 1e-6, "KL không kèm đơn vị"
     assert nhom_row.cells[13].value == "m", "ĐVT sau KL"
     assert nhom_row.cells[14].value == "Trắng sứ"
@@ -882,7 +1000,7 @@ def test_xlsx_quote_sheets_new_columns_order_and_fallback():
     assert kinh_row.cells[15].value == "NM", "Nơi cấp giữ viết tắt NM"
     # Ghi chú đơn vị dưới bảng.
     sheet2_text = " ".join(str(c.value) for r in sheet2.rows for c in r.cells)
-    assert "Tổng Dài chỉ tính cho vật tư dạng dài" in sheet2_text
+    assert "Tổng Dài (m) chỉ tính cho vật tư dạng dài" in sheet2_text
     assert "kính và tấm 2D" in sheet2_text
     assert "«—» = không có số liệu" in sheet2_text
     for r in sheet2.rows[1:]:
@@ -991,7 +1109,7 @@ def test_row_materials_display_columns_aluminum_and_glass():
     alu, glass = rows
     assert alu["kind"] == "length" and alu["display_width"] == 6000, alu
     assert alu["display_height"] is None and alu["display_thickness"] == 1.4, alu
-    assert alu["total_length"] == 6000 * 6, alu
+    assert alu["total_length"] == 6000 * 6 / 1000, alu
     assert alu["color"] == "WHITE" and alu["cut_angle"] == "45°", alu
     assert glass["kind"] == "area" and glass["display_width"] == 1200, glass
     assert glass["display_height"] == 2200 and glass["display_thickness"] is None, glass
@@ -1067,7 +1185,7 @@ def test_get_product_item_info_syncs_item_and_bom():
     frappe_mod.db.get_value = _db_get_value
     info = module.get_product_item_info("CDMQ-2C + FIX", "")
     assert info["item_name"].startswith("Cửa đi mở quay 2 cánh"), info
-    assert info["uom"] == "Nos" and info["item_image"] == "/files/sp.png", info
+    assert info["uom"] == "Bộ" and info["item_image"] == "/files/sp.png", info
     assert info["description"] == "Cửa đầy đủ", info
     assert info["bom"] == "BOM-CDMQ-2C" and info["bom_code"] == "BOM-CDMQ-2C", info
     assert info["version_name"] == "v1.0", info
@@ -1505,7 +1623,7 @@ class _FakeQuotationDoc:
 
 
 def _setup_update_stubs(module, existing_doc, allow_write=True, item_image="",
-                        line_edits_field=True):
+                        line_edits_field=True, uoms=("Bộ",)):
     frappe_mod = module.frappe
     state = {"new_doc": 0, "list_filters": None, "permissions": []}
 
@@ -1521,7 +1639,7 @@ def _setup_update_stubs(module, existing_doc, allow_write=True, item_image="",
         if doctype == "UOM":
             wanted = (filters or {}).get("name", ["in", []])
             names = wanted[1] if isinstance(wanted, list) and len(wanted) > 1 else []
-            found = [n for n in ("Bộ",) if n in names]
+            found = [n for n in uoms if n in names]
             return found if pluck else [{"name": n} for n in found]
         return []
 
@@ -2063,12 +2181,16 @@ def test_get_bom_config_doc_reads_current_data_each_call():
     assert first["profile_system_name"] == "Hệ nhôm A", first
     assert first["color_doctype"] == "AL Color Standard", first
     assert first["color_query"] == "alumglass.api.pricing_center.color_standard_query", first
+    # AL BOM chưa khai uom ⇒ mặc định Bộ (⛔ Item.stock_uom).
+    assert first["uom"] == "Bộ", first
     # BOM/hệ nhôm bị sửa sau lần đọc đầu ⇒ lần đọc lại thấy ngay giá trị mới.
     bom_state["bom_name"] = "Cửa B"
+    bom_state["uom"] = "Cái"
     ps_state["system_name"] = "Hệ nhôm B"
     second = module.get_bom_config("BOM-1")
     assert second["bom_name"] == "Cửa B", second
     assert second["profile_system_name"] == "Hệ nhôm B", second
+    assert second["uom"] == "Cái", second
     print("ok - get_bom_config đọc lại dữ liệu BOM/hệ nhôm hiện tại mỗi lần gọi")
 
 
@@ -2687,6 +2809,99 @@ def test_quotation_item_to_row_chuan_hoa_accessory_set_ve_docname():
     assert calls["messages"] == [], calls
 
 
+def test_bom_uom_map_falls_back_to_accessory_set_uom():
+    """ĐVT sản phẩm: AL BOM.uom → AL Accessory Set.uom → Bộ (batch, ⛔ N+1)."""
+    module, frappe_mod = _load_module()
+
+    def _get_all(doctype, filters=None, fields=None, **kw):
+        if doctype == "UOM":
+            return [{"name": n} for n in ("Bộ", "Cái", "m")]
+        if doctype == "AL BOM":
+            return [
+                {"name": "BOM-A", "uom": "", "default_accessory_set": "ACC-1"},
+                {"name": "BOM-B", "uom": "Cái", "default_accessory_set": "ACC-1"},
+                {"name": "BOM-C", "uom": "Nos", "default_accessory_set": "ACC-1"},
+                {"name": "BOM-D", "uom": "", "default_accessory_set": "ACC-KHONG"},
+            ]
+        if doctype == "AL Accessory Set":
+            return [{"name": "ACC-1", "uom": "m"}]
+        return []
+
+    frappe_mod.get_all = _get_all
+    frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=lambda fieldname: True, fields=[])
+    mapping = module._bom_uom_map(["BOM-A", "BOM-B", "BOM-C", "BOM-D"])
+    assert mapping == {
+        "BOM-A": "m", "BOM-B": "Cái", "BOM-C": "m", "BOM-D": "Bộ",
+    }, mapping
+
+
+def test_get_bom_config_uom_falls_back_to_accessory_set():
+    module, frappe_mod = _load_module()
+    bom_state = {
+        "name": "BOM-1", "bom_code": "BOM-1", "bom_name": "Cửa",
+        "product_type": "", "profile_system": "",
+        "default_accessory_set": "ACC-1", "variable_set": "",
+        "default_cost_template": "", "representative_item": "",
+        "current_version": "", "uom": "",
+    }
+    acc_state = {
+        "name": "ACC-1", "set_code": "ACC-1", "set_name": "Bộ PK",
+        "brand": "", "uom": "Cái", "items": [],
+    }
+
+    def _get_doc(doctype, name=None, *a, **k):
+        if doctype == "AL BOM":
+            return _FakeQuotationDoc(name or "BOM-1", bom_state)
+        if doctype == "AL Accessory Set":
+            return _FakeQuotationDoc(name or "ACC-1", acc_state)
+        return None
+
+    frappe_mod.get_doc = _get_doc
+    frappe_mod.get_all = lambda *a, **k: []
+    frappe_mod.get_meta = lambda doctype: types.SimpleNamespace(
+        has_field=lambda fieldname: True, fields=[])
+    frappe_mod.db = types.SimpleNamespace(
+        exists=lambda *a, **k: True,
+        get_value=lambda *a, **k: None,
+        get_single_value=lambda *a, **k: None,
+    )
+    frappe_mod.has_permission = lambda *a, **k: True
+    module._bucket_meta_by_code = lambda: {}
+    module._bucket_names = lambda: {}
+    module._cost_line_labels = lambda: {}
+    cfg = module.get_bom_config("BOM-1")
+    assert cfg["uom"] == "Cái", cfg
+    bom_state["uom"] = "m"
+    cfg2 = module.get_bom_config("BOM-1")
+    assert cfg2["uom"] == "m", cfg2
+
+
+def test_product_item_info_uom_falls_back_to_accessory_set():
+    module, frappe_mod = _load_module()
+
+    def _get_all(doctype, filters=None, fields=None, **kw):
+        if doctype == "Item":
+            return [{"name": "SP-1", "item_name": "Cửa", "image": "",
+                     "stock_uom": "Nos", "brand": "", "description": ""}]
+        if doctype == "AL BOM":
+            return [{"name": "BOM-1", "bom_code": "BOM-1", "bom_name": "BOM",
+                     "representative_item": "SP-1", "current_version": "",
+                     "product_type": "", "brand": "", "profile_system": "",
+                     "default_accessory_set": "ACC-1", "uom": ""}]
+        if doctype == "UOM":
+            return [{"name": "Cái"}, {"name": "Bộ"}]
+        return []
+
+    frappe_mod.get_all = _get_all
+    frappe_mod.db.get_value = lambda doctype, name, fields=None, *a, **k: (
+        {"set_name": "Bộ PK", "brand": "DRAHO", "uom": "cái"}
+        if doctype == "AL Accessory Set" else None
+    )
+    info = module.get_product_item_info("SP-1", "")
+    assert info["uom"] == "Cái", info
+
+
 def main():
     tests = [
         test_split_description_and_params,
@@ -2695,6 +2910,8 @@ def main():
         test_quotation_vat_rate_from_doc,
         test_row_materials_xlsx_rows_dimensions_and_kl,
         test_quotation_item_to_row_keeps_saved_result,
+        test_quotation_item_to_row_syncs_legacy_product_uom,
+        test_update_quotation_cleans_numeric_vars_and_syncs_uom,
         test_quotation_quote_info_splits_terms_and_prepared,
         test_default_validity_days_reads_config,
         test_line_group_kind_and_thickness,
@@ -2732,6 +2949,9 @@ def main():
         test_request_cache_per_request_and_no_mutation_leak,
         test_resolve_accessory_set_khong_goi_get_doc_bang_ten_hien_thi,
         test_quotation_item_to_row_chuan_hoa_accessory_set_ve_docname,
+        test_bom_uom_map_falls_back_to_accessory_set_uom,
+        test_get_bom_config_uom_falls_back_to_accessory_set,
+        test_product_item_info_uom_falls_back_to_accessory_set,
     ]
     passed = 0
     for fn in tests:

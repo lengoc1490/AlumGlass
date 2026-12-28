@@ -437,5 +437,21 @@ nghiệp vụ cần cách đọc dữ liệu riêng mới cần viết handler `
 | `v1_0.migrate_profile_offsets_to_system_variables` | `pre_model_sync` (cuối mục) | Chuyển 4 offset cũ sang bảng con; xóa `source_field` offset cũ; gỡ FVB offset cũ. |
 | `v1_0.clean_product_type_library_defaults` | `post_model_sync` (cuối mục) | Xóa `default_value` trùng ở Library/FVB cho 3 biến lấy từ `AL Product Type`. |
 | `v1_0.drop_supplier_price_list_doctypes` | `post_model_sync` (cuối mục) | Gỡ menu, xóa 2 DocType và DROP 2 bảng Supplier Price List. |
+| `v1_0.ensure_product_uom_20261226` | `post_model_sync` (cuối mục) | Tạo UOM **Bộ** nếu thiếu; điền `uom` còn trống cho `AL BOM`, `AL Accessory Set` (mặc định **Bộ**) và `AL Bom Item`, `AL Accessory Item` (nhôm `Kg`, kính `m2`, còn lại theo phương pháp tính → `Item.stock_uom` → `Nos`); ⛔ ghi đè giá trị người dùng đã khai. |
 
 Mọi patch đều idempotent: chạy lại không thêm dòng trùng, không xóa nhầm dữ liệu người dùng khai.
+
+### M. Đơn vị tính (đợt 26/12/2026)
+
+- `AL BOM.uom` và `AL Accessory Set.uom`: **Đơn vị tính** sản phẩm hoàn chỉnh, Link `UOM`,
+  mặc định **Bộ**; dùng khi lập báo giá thay cho `Item.stock_uom` (trước đây ra `Nos`/`Kg`).
+  Thứ tự lấy: ĐVT người dùng chọn (nếu hợp lệ) → `AL BOM.uom` → `AL Accessory Set.uom`
+  → **Bộ**.
+- `AL Bom Item.uom` và `AL Accessory Item.uom`: **Đơn vị tính** từng dòng vật tư/phụ kiện,
+  Link `UOM`, để trống thì engine lùi theo `AL Quantity Calc Method.output_unit` rồi
+  `Item.stock_uom`; mặc định seed: nhôm `Kg`, kính `m2`, VTP/phụ kiện theo `Item`/phương pháp.
+- Chỉ các giá trị `uom` cũ **đúng nguyên văn** `""`, `Nos`, `nos`, `NOS`, `kg` mới bị coi là
+  chưa khai và đồng bộ theo thứ tự `AL BOM.uom` → `AL Accessory Set.uom` → **Bộ** khi
+  nạp/lưu. ĐVT hợp lệ khác do người dùng khai hoặc do BOM khai (`m`, `m2`, `m²`, `Kg`, `Cái`…)
+  được giữ nguyên. Khi lưu báo giá, máy chủ bảo đảm UOM cần dùng tồn tại và làm sạch
+  `al_bom_vars` (ép kiểu số cho biến khai numeric).

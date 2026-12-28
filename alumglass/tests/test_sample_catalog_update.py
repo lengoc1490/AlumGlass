@@ -300,6 +300,7 @@ def _base_store():
             {"name": "Kg", "uom_name": "Kg"},
             {"name": "m2", "uom_name": "m2"},
             {"name": "Nos", "uom_name": "Nos"},
+            {"name": "Bộ", "uom_name": "Bộ"},
         ],
         "Brand": [
             {"name": "XINGFA", "brand": "XINGFA"},
@@ -525,7 +526,7 @@ class TestSampleProducts(unittest.TestCase):
                 row = items[code]
                 self.assertEqual(row["item_name"], name)
                 self.assertEqual(row["item_group"], "SAN_PHAM")
-                self.assertEqual(row["stock_uom"], "Nos")
+                self.assertEqual(row["stock_uom"], "Bộ")
                 self.assertEqual(row["is_stock_item"], 0)
                 self.assertNotIn("al_is_glass_representative", row)
 

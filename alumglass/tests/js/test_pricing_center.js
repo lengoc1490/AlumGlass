@@ -1131,7 +1131,7 @@ test("G: line_metrics tính SL, Tổng SL, KL theo Rộng×Cao (kính) và Dài�
 	assert.strictEqual(alu.length, 6000);
 	assert.strictEqual(alu.total_sl, 6);
 	assert(Math.abs(alu.kl - 6000 * 6 / 1000 * 1.2) < 1e-9, String(alu.kl));
-	assert.strictEqual(alu.total_length, 6000 * 6);
+	assert.strictEqual(alu.total_length, 6000 * 6 / 1000, "Tổng Dài (m)");
 	assert.strictEqual(alu.amount, 300);
 
 	const acc = logic.line_metrics({ qty: 4, total_qty: 4, unit: "Cái", unit_price: 10, line_total: 40 }, 2);
@@ -1468,8 +1468,8 @@ test("C: line_metrics quy ước cột mới — nhôm Rộng/Dày/Tổng Dài, 
 	assert.strictEqual(alu.display_width, 6000);
 	assert.strictEqual(alu.display_height, null);
 	assert.strictEqual(alu.display_thickness, 1.4);
-	assert.strictEqual(alu.total_length, 6000 * 6);
-	assert(Math.abs(alu.kl - 6000 * 6 * 1.2 / 1000) < 1e-9, String(alu.kl));
+	assert.strictEqual(alu.total_length, 6000 * 6 / 1000, "Tổng Dài (m)");
+	assert(Math.abs(alu.kl - 43.2) < 1e-9, String(alu.kl));
 	const glass = logic.line_metrics({ width: 1200, height: 2200, total_thick_mm: 10, qty: 2, unit: "m²", weight_per_unit: 0 }, 2, {
 		is_glass: true,
 	});
@@ -1487,11 +1487,11 @@ test("C: line_metrics quy ước cột mới — nhôm Rộng/Dày/Tổng Dài, 
 	const vtp = logic.line_metrics({ width: 2500, qty: 1, unit: "m" }, 2);
 	assert.strictEqual(vtp.kind, "length");
 	assert.strictEqual(vtp.display_width, 2500);
-	assert.strictEqual(vtp.total_length, 5000);
-	// VTP dạng dài: KL = Tổng Dài × Trọng lượng / 1000 (theo loại vật tư).
+	assert.strictEqual(vtp.total_length, 2500 * 2 / 1000, "Tổng Dài (m)");
+	// VTP dạng dài: KL = Tổng Dài (m) × Trọng lượng (kg/m).
 	const vtp_len = logic.line_metrics({ width: 2500, qty: 1, unit: "m", weight_per_unit: 0.8 }, 2);
 	assert.strictEqual(vtp_len.kind, "length");
-	assert(Math.abs(vtp_len.kl - 5000 * 0.8 / 1000) < 1e-9, String(vtp_len.kl));
+	assert(Math.abs(vtp_len.kl - 5 * 0.8) < 1e-9, String(vtp_len.kl));
 });
 
 test("C: apply_line_edit sửa thêm góc cắt, giữ khoá cột BOM", function () {
@@ -2016,6 +2016,8 @@ test("2026-12-21: pricing_center bật/tắt cờ calc_attempted và nối ghi c
 	const changeBomStart = src.indexOf("function change_row_bom(");
 	const changeBomBody = src.slice(changeBomStart, src.indexOf("function reload_active_meta(", changeBomStart));
 	assert(changeBomBody.indexOf("calc_attempted = false") !== -1, "đổi BOM phải tắt cờ");
+	assert(changeBomBody.indexOf('row.uom = ""') !== -1,
+		"đổi BOM phải xoá ĐVT dòng để nạp lại theo AL BOM.uom mới");
 	assert(src.indexOf("suppress_warnings") !== -1, "tự tính nền phải ẩn cảnh báo khi chưa bấm tính");
 	assert(src.indexOf("calc_attempted: !!row.calc_attempted") !== -1,
 		"ghi chú kính theo cờ bấm tính của dòng");
@@ -2301,6 +2303,23 @@ test("2026-12-21: chữ ký tính giá đổi theo tham số/Bảng giá/Loại 
 	assert.notStrictEqual(logic.calc_signature(Object.assign({}, row, { qty: 2 }), opts), sig);
 	assert.notStrictEqual(logic.calc_signature(row, { price_list: "BG-2", currency: "VND" }), sig);
 	assert.notStrictEqual(logic.calc_signature(row, { price_list: "BG-1", currency: "USD" }), sig);
+	// Chữ ký tính cùng ĐVT đã chuẩn hoá theo AL BOM.uom (bom_uom): dòng còn
+	// mang Nos cũ và dòng đã là m của cùng BOM phải ra CÙNG chữ ký.
+	const legacyRow = Object.assign({}, row, { uom: "Nos" });
+	const sigLegacy = logic.calc_signature(legacyRow, Object.assign({}, opts, { bom_uom: "m" }));
+	const sigNormalized = logic.calc_signature(
+		Object.assign({}, row, { uom: "m" }), Object.assign({}, opts, { bom_uom: "m" }));
+	assert.strictEqual(sigLegacy, sigNormalized, "calc_signature phải chuẩn hoá ĐVT theo bom_uom");
+	assert.notStrictEqual(sigLegacy, sig);
+	// Dòng chưa khai ĐVT (rỗng) lấy theo AL BOM.uom ⇒ đổi chữ ký khi BOM.uom đổi.
+	const emptyUomRow = Object.assign({}, row, { uom: "" });
+	assert.notStrictEqual(
+		logic.calc_signature(emptyUomRow, Object.assign({}, opts, { bom_uom: "m" })),
+		logic.calc_signature(emptyUomRow, Object.assign({}, opts, { bom_uom: "Bộ" })));
+	// Dòng đã khai ĐVT hợp lệ ("Bộ") thì giữ nguyên, không bị bom_uom đè.
+	assert.strictEqual(
+		logic.calc_signature(row, Object.assign({}, opts, { bom_uom: "m" })),
+		logic.calc_signature(row, opts));
 });
 
 test("2026-12-21: Pricing Center gọi API batch meta/preview, cache và chống tự tính lặp", function () {
@@ -3294,6 +3313,220 @@ test("2026-12-24: Phân tích chi phí — biểu đồ cột từng nhóm tiề
 	assert(panel.indexOf('data-chart-bar') !== -1, "thiếu cột biểu đồ");
 	assert(panel.indexOf("__(\"Biểu đồ chi phí\")") !== -1, "thiếu tiêu đề khối biểu đồ");
 	assert(panel.indexOf("style=\"height:${esc(bar.pct)}%\"") !== -1, "chiều cao cột theo tỷ lệ giá trị");
+});
+
+test("2026-12-26: quick_param_label thêm mã biến [var_name], không lặp", function () {
+	assert.strictEqual(
+		logic.quick_param_label("Chiều rộng", { ui_unit: "mm", var_name: "W_mm" }),
+		"Chiều rộng (mm) [W_mm]");
+	assert.strictEqual(
+		logic.quick_param_label("Chiều rộng (mm)", { ui_unit: "mm", var_name: "W_mm" }),
+		"Chiều rộng (mm) [W_mm]");
+	// Nhãn đã chứa mã biến ⇒ ⛔ lặp; nhãn trùng mã biến ⇒ chỉ hiện 1 lần.
+	assert.strictEqual(
+		logic.quick_param_label("Chiều rộng W_mm", { var_name: "W_mm" }),
+		"Chiều rộng W_mm");
+	assert.strictEqual(logic.quick_param_label("W_mm", { var_name: "W_mm" }), "W_mm");
+	assert.strictEqual(logic.quick_param_label("", { var_name: "W_mm" }), "");
+	// Thiếu metadata var_name ⇒ giữ hành vi cũ.
+	assert.strictEqual(logic.quick_param_label("Chiều rộng", { ui_unit: "mm" }), "Chiều rộng (mm)");
+	// Khớp mã biến theo biên từ, ⛔ substring: W nằm trong Width vẫn thêm [W].
+	assert.strictEqual(logic.quick_param_label("Width", { var_name: "W" }), "Width [W]");
+	assert.strictEqual(logic.quick_param_label("W width", { var_name: "W" }), "W width");
+});
+
+test("2026-12-26: ĐVT sản phẩm «Bộ» — product_uom + row/payload/normalize", function () {
+	assert.strictEqual(logic.DEFAULT_PRODUCT_UOM, "Bộ");
+	assert.strictEqual(logic.product_uom(""), "Bộ");
+	assert.strictEqual(logic.product_uom("Nos"), "Bộ");
+	assert.strictEqual(logic.product_uom("nos"), "Bộ");
+	assert.strictEqual(logic.product_uom("NOS"), "Bộ");
+	assert.strictEqual(logic.product_uom("kg"), "Bộ");
+	// Chỉ ĐVT cũ trên là legacy; m/m2/m²/Kg là UOM hợp lệ phải giữ nguyên.
+	assert.strictEqual(logic.product_uom("m"), "m");
+	assert.strictEqual(logic.product_uom("m2"), "m2");
+	assert.strictEqual(logic.product_uom("m²"), "m²");
+	assert.strictEqual(logic.product_uom("Kg"), "Kg");
+	assert.strictEqual(logic.product_uom("Kg", "Bộ"), "Kg");
+	assert.strictEqual(logic.product_uom("Bộ", "Kg"), "Bộ");
+	assert.strictEqual(logic.product_uom("Nos", "m"), "m", "ĐVT cũ ⇒ lấy AL BOM.uom");
+	assert.strictEqual(logic.product_uom("Nos", "Cái"), "Cái");
+	assert.strictEqual(logic.product_uom("", "Cái"), "Cái");
+	assert.strictEqual(logic.product_uom("Cái", "Bộ"), "Cái", "ĐVT hợp lệ người dùng khai giữ nguyên");
+	assert.strictEqual(logic.product_uom("Nos", "Nos"), "Bộ", "cả hai legacy ⇒ Bộ");
+	assert.strictEqual(logic.product_uom(null, null), "Bộ");
+	// Phân biệt hoa/thường: chỉ `kg` chữ thường mới là legacy.
+	assert.strictEqual(logic.product_uom("KG"), "KG");
+	assert.strictEqual(logic.is_legacy_product_uom("Nos"), true);
+	assert.strictEqual(logic.is_legacy_product_uom("kg"), true);
+	assert.strictEqual(logic.is_legacy_product_uom("Kg"), false);
+	assert.strictEqual(logic.is_legacy_product_uom("m"), false);
+
+	const applyNos = logic.row_from_apply({
+		product_code: "SP-01", item_name: "Cửa", qty: 1, price_before_vat: 100,
+		uom: "Nos", bom_meta: { uom: "Bộ" }, result: SAMPLE_RESULT,
+	});
+	assert.strictEqual(applyNos.uom, "Bộ");
+	const applyBom = logic.row_from_apply({
+		product_code: "SP-01", item_name: "Cửa", qty: 1, price_before_vat: 100,
+		uom: "", bom_meta: { uom: "Cái" }, result: SAMPLE_RESULT,
+	});
+	assert.strictEqual(applyBom.uom, "Cái");
+	const applyKeep = logic.row_from_apply({
+		product_code: "SP-01", item_name: "Cửa", qty: 1, price_before_vat: 100,
+		uom: "Cái", bom_meta: { uom: "Bộ" }, result: SAMPLE_RESULT,
+	});
+	assert.strictEqual(applyKeep.uom, "Cái");
+
+	const catalogOld = logic.row_from_catalog({ uom: "Nos", bom: "BOM-1" }, { uom: "Cái" });
+	assert.strictEqual(catalogOld.uom, "Cái", "catalog cũ Nos ⇒ về AL BOM.uom");
+	const catalogBom = logic.row_from_catalog({ bom: "BOM-1" }, { uom: "Cái" });
+	assert.strictEqual(catalogBom.uom, "Cái");
+	const catalogDefault = logic.row_from_catalog({ uom: "Nos", bom: "BOM-1" }, {});
+	assert.strictEqual(catalogDefault.uom, "Bộ");
+
+	const loadedOld = logic.normalize_loaded_row({ uom: "Nos", product_code: "SP-01" });
+	assert.strictEqual(loadedOld.uom, "Bộ");
+	const loadedKg = logic.normalize_loaded_row({ uom: "kg", product_code: "SP-01" });
+	assert.strictEqual(loadedKg.uom, "Bộ");
+	const loadedM = logic.normalize_loaded_row({ uom: "m", product_code: "SP-01" });
+	assert.strictEqual(loadedM.uom, "m", "ĐVT hợp lệ m ⇒ giữ nguyên");
+	const loadedKeep = logic.normalize_loaded_row({ uom: "Cái", product_code: "SP-01" });
+	assert.strictEqual(loadedKeep.uom, "Cái");
+
+	const legacyRow = {
+		item_code: "SP-01", item_name: "Cửa", qty: 1, uom: "Nos",
+		unit_price: 100, result: SAMPLE_RESULT, al_bom: "BOM-1",
+	};
+	const payload = logic.build_create_payload({ rows: [legacyRow] });
+	assert.strictEqual(payload.rows[0].uom, "Bộ");
+	// Có cấu hình AL BOM trong cache ⇒ dòng cũ Nos đồng bộ về AL BOM.uom.
+	const payloadBom = logic.build_create_payload({
+		rows: [legacyRow],
+		meta_cache: {
+			[logic.meta_key_for_row(legacyRow)]: { config: { uom: "Cái" } },
+		},
+	});
+	assert.strictEqual(payloadBom.rows[0].uom, "Cái");
+
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const fill = src.slice(src.indexOf("function fill_row_from_meta("),
+		src.indexOf("function ", src.indexOf("function fill_row_from_meta(") + 10));
+	assert(fill.indexOf('_product_uom(row.uom, cfg.uom || mm.uom || "")') !== -1,
+		"fill_row_from_meta phải đồng bộ ĐVT theo AL BOM/cấu hình");
+	const uomCtrl = src.slice(src.indexOf("const uomCtrl = make_control($uomCell"),
+		src.indexOf("state.detail_controls.uom = uomCtrl"));
+	["render_detail_header(state)", "render_tiles(state)", "render_summary(state)", "render_totals_bar(state)"]
+		.forEach(function (fn) {
+			assert(uomCtrl.indexOf(fn) !== -1, "đổi ĐVT phải vẽ lại: " + fn);
+		});
+	// Lọc UOM legacy khỏi ô chọn ĐVT sản phẩm; gõ/chọn legacy/rỗng thì đặt lại
+	// giá trị trước + báo ngắn màu cam (⛔ âm thầm đổi về Bộ).
+	assert(uomCtrl.indexOf('name: ["not in", LEGACY_PRODUCT_UOM_VALUES]') !== -1,
+		"get_query ô ĐVT phải loại UOM legacy");
+	assert(uomCtrl.indexOf("_is_legacy_product_uom(picked)") !== -1,
+		"phải kiểm giá trị legacy người dùng gõ/chọn");
+	assert(uomCtrl.indexOf('notify(__("ĐVT sản phẩm mặc định «Bộ»') !== -1,
+		"phải báo ngắn khi không nhận ĐVT legacy/rỗng");
+	assert(uomCtrl.indexOf("set_control(uomCtrl,") !== -1,
+		"phải đặt lại giá trị trước khi không nhận");
+});
+
+test("2026-12-26: biến hệ thống hiện ở khối tự động, không chặn tính tự động", function () {
+	const systemVar = {
+		var_name: "ch_offset_fixed", var_label: "Offset cố định", var_type: "Float",
+		is_system: 1, is_technical: 1, is_hidden: 1, is_required: 1, zone: "system",
+	};
+	const inputVar = { var_name: "W_mm", var_label: "Rộng", var_type: "Float", is_required: 1 };
+	assert.strictEqual(logic.vars_ready([systemVar, inputVar], {}), false);
+	assert.strictEqual(logic.vars_ready([systemVar, inputVar], { W_mm: 1200 }), true,
+		"biến hệ thống trống ⛔ chặn tính tự động khi biến nhập đã đủ");
+	assert.strictEqual(logic.vars_ready([systemVar], {}), true);
+
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const hidden = src.slice(src.indexOf("function _var_is_hidden("),
+		src.indexOf("function ", src.indexOf("function _var_is_hidden(") + 10));
+	assert(hidden.indexOf("if (include_system && item.is_system) return false;") !== -1,
+		"vùng Chi tiết phải cho biến is_system hiện dù bị gắn is_technical/is_hidden");
+	assert(hidden.indexOf("is_internal_link || item.is_color_link") !== -1,
+		"link nội bộ/màu vẫn ẩn");
+	const detailBody = src.slice(src.indexOf("function render_detail_body("),
+		src.indexOf("function render_detail_tabs("));
+	assert(detailBody.indexOf("_var_is_hidden(v, true)") !== -1,
+		"render_detail_body phải mở cờ include_system");
+	const zoneFn = src.slice(src.indexOf("function classify_var_zone("),
+		src.indexOf("function ", src.indexOf("function classify_var_zone(") + 10));
+	assert(zoneFn.indexOf('if (item.is_system || meta.is_system) return "system";') !== -1,
+		"biến is_system phải vào vùng system");
+	const readyFn = logic.vars_ready.toString();
+	assert(readyFn.indexOf("item.is_system || _var_is_hidden(item)") !== -1,
+		"vars_ready phải bỏ qua biến hệ thống");
+});
+
+test("2026-12-26: kết quả mới đồng bộ báo cáo/lưu + cập nhật đúng báo giá nháp", function () {
+	const oldResult = { lines: [{ qty: 1, total_qty: 1, unit_price: 1, line_total: 1 }],
+		cost_template: { GIA_BAN: 1 } };
+	const newResult = { lines: [{ qty: 2, total_qty: 2, unit_price: 9, line_total: 18 }],
+		cost_template: { GIA_BAN: 9, GIA_VAT: 9.9 } };
+	const row = {
+		id: "r1", item_code: "SP-01", product_name: "Cửa", qty: 2,
+		uom: "Nos", unit_price: 9, price_before_vat: 9, amount: 18,
+		calc_status: "priced", stale: false,
+		al_bom: "BOM-1", al_bom_version: "V1",
+		al_bom_vars: JSON.stringify({ W_mm: 1200 }),
+		result: newResult, al_bom_result: JSON.stringify(newResult),
+		line_edits: { "0": { qty: 2 } },
+	};
+	const state = {
+		loaded_quotation: "QTN-01", customer: "KH-1", quote_date: "2026-12-26",
+		rows: [row], meta: { variables: [] },
+	};
+	const req = logic.save_quotation_request(state);
+	assert.strictEqual(req.method, "alumglass.api.pricing_center.update_quotation_from_rows");
+	assert.strictEqual(req.updating, true);
+	assert.strictEqual(req.args.quotation, "QTN-01", "phải cập nhật đúng phiếu nháp đang tải");
+	const sentRows = JSON.parse(req.args.rows);
+	assert.strictEqual(sentRows[0].uom, "Bộ");
+	assert.strictEqual(sentRows[0].result.lines[0].qty, 2, "gửi kèm kết quả mới nhất");
+	assert(sentRows[0].al_bom_result.indexOf('"GIA_BAN":9') !== -1,
+		"al_bom_result phải theo kết quả mới");
+	assert.strictEqual(sentRows[0].line_edits["0"].qty, 2);
+	const report = logic.build_report_payload(state);
+	assert.strictEqual(report.rows[0].result, newResult);
+	assert.strictEqual(report.rows[0].result.lines[0].unit_price, 9);
+
+	const fresh = logic.save_quotation_request({ customer: "KH-1", rows: [row] });
+	assert.strictEqual(fresh.method, "alumglass.api.pricing_center.create_quotation_from_rows");
+	assert.strictEqual(fresh.args.quotation, undefined);
+
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const tabs = src.slice(src.indexOf("function render_detail_tabs("),
+		src.indexOf("function ", src.indexOf("function render_detail_tabs(") + 10));
+	assert(tabs.indexOf("meta_cache[meta_key_for(row)]") !== -1
+		&& tabs.indexOf("cached.config") !== -1,
+		"render_detail_tabs phải đọc cấu hình BOM của đúng dòng");
+	const recalc = src.slice(src.indexOf("function recalc_row("),
+		src.indexOf("function recalc_active_row("));
+	assert(recalc.indexOf("(active_row(state) || {}).id === updated.id") !== -1,
+		"callback tính lại phải xét dòng đang chọn tại lúc kết quả về, ⛔ cờ chụp cũ");
+	assert(!/const is_active\s*=/.test(recalc),
+		"⛔ giữ cờ is_active chụp trước khi gọi máy chủ");
+	assert(recalc.indexOf("render_detail_header(state)") !== -1
+		&& recalc.indexOf("render_detail_tabs(state)") !== -1,
+		"sau khi tính lại phải vẽ lại đầu dòng và tab chi tiết");
+	const batch = src.slice(src.indexOf("function apply_auto_batch_outcomes("),
+		src.indexOf("function update_recalc_all_ui("));
+	assert(batch.indexOf("if (activeChanged) render_detail_tabs(state)") !== -1,
+		"kết quả batch phải vẽ lại tab chi tiết của dòng đang chọn");
+	const all = src.slice(src.indexOf("function recalc_all_rows("),
+		src.indexOf("function ", src.indexOf("function recalc_all_rows(") + 10));
+	assert(all.indexOf("render_all(state)") !== -1,
+		"«Tính lại tất cả» xong phải vẽ lại toàn bộ màn hình");
+	const save = src.slice(src.indexOf("function create_quotation("),
+		src.indexOf("function ", src.indexOf("function create_quotation(") + 10));
+	assert(save.indexOf("state.created_quotation = \"\"") !== -1
+		&& save.indexOf("load_quotation(state, name, {") !== -1,
+		"cập nhật báo giá nháp ⛔ tạo phiếu trùng, tải lại đúng phiếu");
 });
 
 console.log("");

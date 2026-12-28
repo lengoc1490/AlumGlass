@@ -34,7 +34,7 @@ import frappe
 GLASS_REPRESENTATIVE_GROUP = "KINH"
 GLASS_REPRESENTATIVE_UOM = "m2"
 PRODUCT_ITEM_GROUP = "SAN_PHAM"
-PRODUCT_UOM = "Nos"
+PRODUCT_UOM = "Bộ"
 GLASS_REPRESENTATIVE_DEFAULT = "KINH-01"
 #: Bảng giá mẫu từng dùng cho `Item Price` kính đại diện (bản 2026-12-19) —
 #: giữ để dọn đúng các bản ghi mẫu cũ, ⛔ tạo lại.

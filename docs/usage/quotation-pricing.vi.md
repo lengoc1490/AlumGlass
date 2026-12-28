@@ -45,7 +45,13 @@ dòng vẫn hiện mã nhóm (có tooltip nhãn người đọc). Dưới bảng
 theo BOM cho 1 bộ; Tổng SL/Thành tiền dòng và tổng nhóm tính cho N đơn vị (N = số lượng
 dòng báo giá); thanh tổng phía trên và bảng Tổng theo nhóm chi phí phía dưới tính cho
 1 bộ. **Trọng lượng**
-hiện số trần (kg/m với vật tư dạng dài). Mỗi dòng vật tư có nút **"Vì sao ra số này?"**;
+hiện số trần (kg/m với vật tư dạng dài); **Tổng Dài (m)** = chiều dài (mm) × Tổng SL / 1000
+(chỉ vật tư dạng dài), **KL** dạng dài = Tổng Dài (m) × Trọng lượng, kính = Rộng × Cao ×
+Tổng SL / 1.000.000, phụ kiện/VTP đếm = Tổng SL. Dòng báo giá dùng **ĐVT** theo
+`AL BOM.uom` → `AL Accessory Set.uom` (mặc định **Bộ**); ĐVT hợp lệ người dùng
+chọn được giữ (`m`, `m2`, `Kg`…), chỉ `""`/`Nos`/`nos`/`NOS`/`kg` mới coi là chưa
+khai. Cột ĐVT dòng vật tư có tooltip phân biệt với ĐVT sản phẩm; dòng vật tư dùng
+`uom` dòng → phương pháp tính → `Item.stock_uom`. Nhãn tham số hiện `Nhãn (đơn vị) [mã biến]`. Mỗi dòng vật tư có nút **"Vì sao ra số này?"**;
 bấm vào **Mã vật tư** (hoặc **"Chưa tra được mã"** khi dòng có mã cần giải thích) cũng
 mở bảng giải thích cách tra cứu mã đó (tooltip thống nhất với nút `?`). Đầu dialog Tham
 số BOM và dialog Kết quả tính giá có nút **«Mở rộng tất cả» / «Thu gọn tất cả»** để

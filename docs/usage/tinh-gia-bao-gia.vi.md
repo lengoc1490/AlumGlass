@@ -39,7 +39,12 @@ doc_type: doctype
 2. Tại dòng hàng, bấm nút **📐** ở góc phải ô mã hàng (hoặc **bấm đúp** vào dòng).
    Cũng có thể mở rộng dòng rồi bấm **📐 Tham số BOM**.
 3. Chọn **BOM** và **BOM Version**. Điền tham số sản phẩm (kích thước, màu, xuất xứ,
-   độ dày, bề mặt…).
+   độ dày, bề mặt…). Nhãn tham số ghi kèm mã biến trong ngoặc vuông, ví dụ
+   *Chiều rộng (mm) [W_mm]*, để đối chiếu với công thức. **Biến hệ thống (tự động)**
+   vẫn hiện trong khối riêng để xem/sửa và không chặn tính tự động. Dòng sản phẩm dùng
+   **Đơn vị tính** lấy từ `AL BOM.uom` → `AL Accessory Set.uom` → **Bộ**, không lấy
+   `Nos` của hàng bán; ĐVT hợp lệ người dùng chọn được giữ (`m`, `m2`, `Kg`…), chỉ
+   các giá trị cũ `""`, `Nos`, `nos`, `NOS`, `kg` mới bị coi là chưa khai.
 4. Ngừng sửa khoảng vài giây — hệ thống **tự tính lại**. Trong lúc chờ, bảng kết quả
    hiện dòng nhắc vàng: *"Tham số vừa đổi — đang tự động tính lại giá..."*.
 5. Xem kết quả ngay trong cửa sổ. Muốn xem cửa sổ lớn: bấm **🖥️ Preview tính giá**.
@@ -78,7 +83,8 @@ Kết quả gồm 4 phần:
 - **Tóm tắt (cho 1 bộ)**: giá bán (chưa VAT / bộ), giá bán (đã VAT / bộ), tổng chi
   phí / bộ, lợi nhuận / bộ, diện tích (m²) / bộ, khối lượng (kg) / bộ, số dòng vật tư.
 - **Chi tiết vật tư**: đủ 20 cột, cùng thứ tự và cách tính với bảng Chi tiết vật tư ở
-  Pricing Center: **STT · Nhóm · Mã vật tư · Tên vật tư · Rộng (mm) · Cao (mm) ·
+  Pricing Center (cột ĐVT từng dòng lấy theo `uom` của dòng vật tư, thiếu thì theo
+  phương pháp tính/`Item.stock_uom`; dòng nhôm `Kg`, kính `m2`): **STT · Nhóm · Mã vật tư · Tên vật tư · Rộng (mm) · Cao (mm) ·
   Dày (mm) · SL · Tổng SL · Tổng Dài · Trọng lượng · KL · ĐVT · Màu sắc · Nơi cấp ·
   Vị trí lắp đặt · Góc cắt · Ghi chú · Đơn giá · Thành tiền** (bảng cuộn ngang khi
   cửa sổ hẹp). Các dòng gom theo mã nhóm theo thứ tự xuất hiện; hàng đầu nhóm hiện
@@ -86,17 +92,17 @@ Kết quả gồm 4 phần:
   hiện mã; không có mã thì **"Chưa phân nhóm"**), kèm số dòng vật tư và tổng Thành
   tiền của nhóm. Cột **Nhóm** từng dòng vẫn hiện mã nhóm (có tooltip nhãn người đọc).
   Cột **STT** đánh liên tục 1,2,3… theo thứ tự dòng đang hiển thị, không tính hàng
-  tiêu đề nhóm. Cột **Tổng Dài** có đơn vị phụ *mm · vật tư dạng dài*, cột **KL** có
+  tiêu đề nhóm. Cột **Tổng Dài** có đơn vị phụ *m · vật tư dạng dài*, cột **KL** có
   *kg · SL*, kèm tooltip cho **SL / Tổng SL / Trọng lượng / Tổng Dài / KL**;
   **Trọng lượng** là kg/m của vật tư dạng dài và hiện số trần.
   - **Ghi chú phạm vi dưới bảng**: SL theo BOM cho 1 bộ; **Tổng SL = SL × số lượng dòng
     báo giá**, Thành tiền từng dòng và tổng đầu nhóm tính cho **N đơn vị** (N = số lượng
     dòng báo giá); thanh tổng phía trên và bảng Tổng theo nhóm chi phí phía dưới đều
     tính cho **1 bộ**. Khi N khác 1, tiêu đề bảng ghi thêm *cho N đơn vị*; khi N = 1,
-    ghi chú bỏ các vế phạm vi N (đang là 1 / cho 1 đơn vị) cho gọn. **Tổng Dài** = chiều dài × Tổng
-    SL (chỉ vật tư dạng dài; kính 2D để **"—"**); **KL** theo quy tắc Pricing Center
-    (dạng dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL / 1.000.000;
-    phụ kiện đếm = Tổng SL).
+    ghi chú bỏ các vế phạm vi N (đang là 1 / cho 1 đơn vị) cho gọn. **Tổng Dài (m)** =
+    chiều dài (mm) × Tổng SL / 1000 (chỉ vật tư dạng dài; kính 2D để **"—"**); **KL**
+    theo quy tắc Pricing Center (dạng dài = Tổng Dài (m) × Trọng lượng (kg/m); kính =
+    Rộng × Cao × Tổng SL / 1.000.000; phụ kiện đếm = Tổng SL).
 - **Tổng theo nhóm chi phí**: 5 cột **STT · Mã nhóm · Diễn giải · Thành tiền / bộ ·
   ĐVT**, kèm nhãn *(cho 1 bộ)*; **Diễn giải** là nhãn người đọc của nhóm (fallback mã),
   **ĐVT** luôn `VNĐ` vì đây là tổng tiền theo nhóm (⛔ suy `m2` từ tên nhóm).

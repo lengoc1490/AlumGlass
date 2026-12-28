@@ -91,8 +91,8 @@ def supplier_location_label(value):
 def materials_unit_note():
     """Ghi chú đơn vị dưới bảng Chi tiết vật tư (báo cáo HTML + Excel dùng chung)."""
     return _(
-        "Đơn vị: Tổng Dài chỉ tính cho vật tư dạng dài, theo mm; kính và tấm 2D "
-        "không hiển thị Tổng Dài. KL: nhôm và VTP dạng dài = Tổng Dài × Trọng lượng / 1000; "
+        "Đơn vị: Tổng Dài (m) chỉ tính cho vật tư dạng dài = chiều dài × Tổng SL / 1000; "
+        "kính và tấm 2D không hiển thị Tổng Dài. KL: nhôm và VTP dạng dài = Tổng Dài (m) × Trọng lượng; "
         "kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện và VTP đếm số lượng = Tổng SL. "
         "«—» = không có số liệu."
     )
@@ -1611,8 +1611,8 @@ def _line_thickness_mm(line, vars_dict=None, group=None, options=None):
 def _line_screen_metrics(line, row_qty, group=None, vars_dict=None, options=None):
     """Số liệu hiển thị 1 dòng vật tư (bảng Chi tiết vật tư + Excel dùng chung).
 
-    - Vật tư dạng dài (nhôm, VTP dạng dài, kính dạng thanh): Tổng Dài = dài × Tổng SL (mm);
-      KL = Tổng Dài × Trọng lượng / 1000 (kg).
+    - Vật tư dạng dài (nhôm, VTP dạng dài, kính dạng thanh): Tổng Dài (m) = dài × Tổng SL / 1000;
+      KL = Tổng Dài (m) × Trọng lượng (kg/m).
     - Kính tấm 2D: Rộng × Cao, không điền Dày, KHÔNG có Tổng Dài (để «—»);
       KL = Rộng × Cao × Tổng SL / 1.000.000.
     - Phụ kiện và VTP đếm số lượng: KL = Tổng SL; không có Tổng Dài/Rộng/Cao.
@@ -1657,7 +1657,7 @@ def _line_screen_metrics(line, row_qty, group=None, vars_dict=None, options=None
     length_mm = None
     weight = _num(data.get("weight_per_unit"))
     kl = None
-    total_length_mm = None
+    total_length_m = None
     if kind == "area":
         width_out = width
         height_out = height
@@ -1670,11 +1670,11 @@ def _line_screen_metrics(line, row_qty, group=None, vars_dict=None, options=None
         width_out = length_mm
         thickness_out = thickness
         if length_mm and total_sl > 0:
-            total_length_mm = length_mm * total_sl
-            if total_length_mm <= 0:
-                total_length_mm = None
-            if weight > 0 and total_length_mm:
-                kl_val = total_length_mm * weight / 1000.0
+            total_length_m = length_mm * total_sl / 1000.0
+            if total_length_m <= 0:
+                total_length_m = None
+            if weight > 0 and total_length_m:
+                kl_val = total_length_m * weight
                 kl = kl_val if kl_val > 0 else None
     else:
         thickness_out = thickness if grp not in ("VL_PK",) else None
@@ -1688,7 +1688,7 @@ def _line_screen_metrics(line, row_qty, group=None, vars_dict=None, options=None
         "height": height_out,
         "thickness": thickness_out,
         "length_mm": length_mm,
-        "total_length_mm": total_length_mm,
+        "total_length_m": total_length_m,
         "weight_per_unit": weight if weight > 0 else None,
         "kl": kl,
     }
@@ -1807,7 +1807,7 @@ def build_materials_report(rows, quote_info=None, options=None):
                     "_widths": set(),
                     "_heights": set(),
                     "_thicknesses": set(),
-                    "total_length_mm": None,
+                    "total_length_m": None,
                     "kl": None,
                     "_colors": [],
                     "_suppliers": [],
@@ -1830,9 +1830,9 @@ def build_materials_report(rows, quote_info=None, options=None):
                 existing["_heights"].add(round(_num(metrics["height"]), 4))
             if metrics["thickness"] is not None:
                 existing["_thicknesses"].add(round(_num(metrics["thickness"]), 4))
-            if metrics["total_length_mm"] is not None:
-                existing["total_length_mm"] = _num(existing["total_length_mm"]) + _num(
-                    metrics["total_length_mm"]
+            if metrics["total_length_m"] is not None:
+                existing["total_length_m"] = _num(existing["total_length_m"]) + _num(
+                    metrics["total_length_m"]
                 )
             if metrics["kl"] is not None:
                 existing["kl"] = _num(existing["kl"]) + _num(metrics["kl"])
@@ -2649,11 +2649,14 @@ def _table(headers, body_rows, footer_html=None, min_width=None):
         if isinstance(h, dict):
             cls = h.get("cls") or ""
             label = h.get("label") or ""
+            title = h.get("title") or ""
         else:
             cls = ""
             label = h
+            title = ""
         cls_attr = ' class="{0}"'.format(_esc(cls)) if cls else ""
-        return "<th{0}>{1}</th>".format(cls_attr, _esc(label))
+        title_attr = ' title="{0}"'.format(_esc(title)) if title else ""
+        return "<th{0}{1}>{2}</th>".format(cls_attr, title_attr, _esc(label))
 
     head = "".join(_head_cell(h) for h in headers)
     style = ' style="min-width:{0}px"'.format(int(min_width)) if min_width else ""
@@ -2719,9 +2722,10 @@ def _render_materials(data, quote_info):
         {"label": _("Cao (mm)"), "cls": "num"},
         {"label": _("Dày (mm)"), "cls": "num"},
         {"label": _("Tổng SL"), "cls": "num"},
-        {"label": _("Tổng Dài"), "cls": "num"},
+        {"label": _("Tổng Dài (m)"), "cls": "num"},
         {"label": _("KL"), "cls": "num"},
-        {"label": _("ĐVT"), "cls": "left"},
+        {"label": _("ĐVT"), "cls": "left",
+         "title": _("ĐVT của dòng vật tư (nhôm Kg, kính m2, phụ kiện theo mã hàng) — khác ĐVT sản phẩm báo giá (mặc định Bộ).")},
         {"label": _("Màu sắc"), "cls": "left"},
         {"label": _("Nơi cấp"), "cls": "left"},
         {"label": _("Vị trí lắp đặt"), "cls": "left"},
@@ -2746,7 +2750,7 @@ def _render_materials(data, quote_info):
         for idx, row in enumerate(group["rows"], 1):
             qty_val = row.get("pieces") if _num(row.get("pieces")) > 0 else row["qty"]
             uom = row.get("uom") or group_uom or "—"
-            total_length = row.get("total_length_mm")
+            total_length = row.get("total_length_m")
             if total_length is not None and _num(total_length) <= 0:
                 total_length = None
             kl = row.get("kl")

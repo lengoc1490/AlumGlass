@@ -16,8 +16,21 @@ frappe.provide("alumglass.quotation");
 // vào form meta (`__js`) rồi CACHE ở Redis khi site tắt developer mode ⇒ kéo mã
 // mới + `bench restart` KHÔNG đủ; `bench migrate` xoá cache qua
 // `alumglass.setup.cache_bust.after_migrate`. Xem docs/ops/cap-nhat-ma-va-cache.md.
-alumglass.__build__ = "2026-12-24a";
+alumglass.__build__ = "2026-12-26a";
 console.info("AlumGlass quotation.js build", alumglass.__build__);
+
+// ĐVT sản phẩm AlumGlass: giữ ĐVT hợp lệ người dùng chọn; rỗng hoặc ĐVT cũ
+// của hàng bán (Nos/nos/NOS/kg chữ thường) ⇒ lấy AL BOM.uom, chưa khai ⇒
+// «Bộ». `m`, `m2`, `m²`, `Kg`… là UOM hợp lệ — so khớp chính xác hoa/thường.
+alumglass.DEFAULT_PRODUCT_UOM = "Bộ";
+alumglass.LEGACY_PRODUCT_UOMS = new Set(["", "Nos", "nos", "NOS", "kg"]);
+alumglass.product_uom = function (value, bom_uom) {
+    const raw = String(value === null || value === undefined ? "" : value).trim();
+    if (raw && !alumglass.LEGACY_PRODUCT_UOMS.has(raw)) return raw;
+    const bom = String(bom_uom === null || bom_uom === undefined ? "" : bom_uom).trim();
+    if (bom && !alumglass.LEGACY_PRODUCT_UOMS.has(bom)) return bom;
+    return alumglass.DEFAULT_PRODUCT_UOM;
+};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Hiển thị SỐ ĐO (Rộng/Cao) — thống nhất với cột Trọng lượng
@@ -145,9 +158,9 @@ alumglass._table_has_value = function (value) {
 // Số liệu 1 dòng vật tư cho bảng "Chi tiết vật tư" của dialog — CÙNG quy tắc
 // với `logic.line_metrics` của Pricing Center (xem pricing_center.js §1375):
 //   · Nhôm/VTP dạng dài (1D): Rộng = chiều dài, Dày điền nếu có (hoặc lấy
-//     `thickness_fallback` của bucket nhôm); Tổng Dài = Rộng × Tổng SL (mm).
+//     `thickness_fallback` của bucket nhôm); Tổng Dài (m) = Rộng × Tổng SL / 1000.
 //   · Kính/tấm 2D: Rộng × Cao, KHÔNG điền Dày; ⛔ không có Tổng Dài.
-//   · KL: dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng×Cao×Tổng SL/1e6;
+//   · KL: dài = Tổng Dài (m) × Trọng lượng; kính = Rộng×Cao×Tổng SL/1e6;
 //     phụ kiện/VTP đếm = Tổng SL.
 //   · Thành tiền (`amount`) = line_total × rowQty (số lượng báo giá).
 alumglass.line_table_metrics = function (line, rowQty, opts) {
@@ -188,9 +201,9 @@ alumglass.line_table_metrics = function (line, rowQty, opts) {
         total_length = null;
     } else if (kind === "length") {
         total_length = (length_per_unit !== null && total_sl > 0)
-            ? length_per_unit * total_sl : null;
+            ? length_per_unit * total_sl / 1000 : null;
         if (total_length !== null && weight > 0) {
-            kl = total_length * weight / 1000;
+            kl = total_length * weight;
             if (!(kl > 0)) kl = null;
         }
     } else {
@@ -615,10 +628,10 @@ alumglass.render_bom_result_display = function (display, opts) {
                 <th class="text-center">${__("Dày (mm)")}</th>
                 <th class="text-center" title="${alumglass.esc(__("SL là số lượng theo cấu hình BOM cho 1 bộ."))}">${__("SL")}</th>
                 <th class="text-center" title="${alumglass.esc(__("Tổng SL = SL × số lượng dòng báo giá."))}">${__("Tổng SL")}</th>
-                <th class="text-center" title="${alumglass.esc(__("Vật tư dạng dài: Tổng Dài = Rộng × Tổng SL (mm). Kính/tấm 2D không có Tổng Dài."))}">${__("Tổng Dài")}<span style="display:block;font-weight:400;font-size:10px;color:#64748b;">${__("mm · vật tư dạng dài")}</span></th>
+                <th class="text-center" title="${alumglass.esc(__("Vật tư dạng dài: Tổng Dài (m) = Rộng × Tổng SL / 1000. Kính/tấm 2D không có Tổng Dài."))}">${__("Tổng Dài")}<span style="display:block;font-weight:400;font-size:10px;color:#64748b;">${__("m · vật tư dạng dài")}</span></th>
                 <th class="text-center" title="${alumglass.esc(__("Trọng lượng đơn vị (kg/m) của vật tư dạng dài."))}">${__("Trọng lượng")}</th>
-                <th class="text-center" title="${alumglass.esc(__("KL: nhôm/VTP dạng dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm = Tổng SL. Không kèm đơn vị trong ô."))}">${__("KL")}<span style="display:block;font-weight:400;font-size:10px;color:#64748b;">${__("kg · SL")}</span></th>
-                <th class="text-center">${__("ĐVT")}</th>
+                <th class="text-center" title="${alumglass.esc(__("KL: nhôm/VTP dạng dài = Tổng Dài (m) × Trọng lượng; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm = Tổng SL. Không kèm đơn vị trong ô."))}">${__("KL")}<span style="display:block;font-weight:400;font-size:10px;color:#64748b;">${__("kg · SL")}</span></th>
+                <th class="text-center" title="${alumglass.esc(__("ĐVT của dòng vật tư (nhôm Kg, kính m2, phụ kiện theo mã hàng) — khác ĐVT sản phẩm báo giá (mặc định Bộ)."))}">${__("ĐVT")}</th>
                 <th class="text-center">${__("Màu sắc")}</th>
                 <th class="text-center">${__("Nơi cấp")}</th>
                 <th class="text-center">${__("Vị trí lắp đặt")}</th>
@@ -740,11 +753,13 @@ alumglass.render_bom_result_display = function (display, opts) {
         // tiết nhân số lượng dòng báo giá (row_qty) cho Tổng SL/Thành tiền/KL.
         // Khi N = 1 thì bỏ các vế phạm vi N (trùng số 1 nhiều lần) cho gọn.
         const scopeRules = __(
-            "Tổng Dài (mm) chỉ dành cho vật tư dạng dài = chiều dài × Tổng SL; kính/tấm 2D để «—». "
-            + "KL: nhôm/VTP dạng dài = Tổng Dài × Trọng lượng / 1000; "
+            "Tổng Dài (m) chỉ dành cho vật tư dạng dài = chiều dài × Tổng SL / 1000; kính/tấm 2D để «—». "
+            + "KL: nhôm/VTP dạng dài = Tổng Dài (m) × Trọng lượng; "
             + "kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm = Tổng SL. "
             + "Trọng lượng là kg/m với vật tư dạng dài. "
-            + "Ô Tổng Dài và KL không kèm đơn vị; giá trị 0 hoặc trống hiển thị «—».");
+            + "Ô Tổng Dài và KL không kèm đơn vị; giá trị 0 hoặc trống hiển thị «—». "
+            + "ĐVT cột này là ĐVT của dòng vật tư (nhôm Kg, kính m2, phụ kiện theo mã hàng) "
+            + "— khác ĐVT sản phẩm báo giá (mặc định Bộ).");
         let scopeNote;
         if (tableRowQty === 1) {
             scopeNote = __("SL là số lượng theo BOM cho 1 bộ. ") + scopeRules
@@ -3866,9 +3881,15 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
     // dimension mới.
     _var_to_field(v, current_val) {
         const optional = !!v.is_pricing_dimension;
+        const baseLabel = String(v.var_label || __("Thông số chưa đặt tên")).trim();
+        const varName = String(v.var_name || "").trim();
+        const safeName = varName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const hasName = !!varName && new RegExp("(^|[^A-Za-z0-9_])" + safeName
+            + "($|[^A-Za-z0-9_])").test(baseLabel);
+        const showName = varName && baseLabel !== varName && !hasName;
         const base = {
             fieldname: "al_var_" + v.var_name,
-            label: __(v.var_label || v.var_name),
+            label: __(baseLabel) + (showName ? " [" + varName + "]" : ""),
             default: current_val !== undefined ? current_val : v.default_value,
             reqd: optional ? 0 : (v.is_required || 0),
         };
@@ -4305,12 +4326,16 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             if (r?.current_version) this.dialog?.set_value("al_bom_version", r.current_version);
         });
         this.child_doc.al_bom = bom;
+        this.child_doc.uom = "";
         // Chỉ re-render vùng biến + thông tin BOM — dialog giữ nguyên vị trí/kích thước,
         // không giật, không tạo dialog mới, không reset preview.
         // Đổi BOM → reset về default của BOM mới (bỏ override cũ cho dòng này)
         this._load_variable_set().then(vars => {
             // Lượt nạp đã cũ (người dùng đổi BOM lần nữa) ⇒ bỏ.
             if (vars === null) return;
+            // Đổi BOM ⇒ ĐVT sản phẩm theo AL BOM.uom mới (chưa khai ⇒ Bộ).
+            this.child_doc.uom = alumglass.product_uom(
+                "", this._bom_meta && this._bom_meta.uom);
             this._current_vars = vars;
             this._render_vars_container(vars);
             this._render_bom_info(false);
@@ -5400,6 +5425,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             glass_count: Object.keys(glassMap).length,
             color_count: Object.keys(colorMap).length,
             glass_summary: glassSummaryParts.join(", "),
+            uom: values.uom || alumglass.product_uom("", meta.uom),
             accessory_brand: values.al_bom ? (this._dialog_field_value("al_accessory_brand") || meta.accessory_brand || "") : "",
             accessory_set: values.al_bom ? (this._dialog_field_value("al_accessory_set") || meta.accessory_set_code || meta.accessory_set_name || "") : "",
             profile_system: this._dialog_field_value("al_profile_system") || meta.profile_system_name || meta.profile_system_code || "",
@@ -5815,6 +5841,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
         // item_code/item_name: mã sản phẩm THẬT của BOM (A8) — chỉ áp khi đã
         // có BOM, ⛔ không clobber item người dùng tự nhập.
         const meta = bom ? (this._bom_meta || null) : null;
+        const currentUom = !blank(src.uom) ? src.uom : existing.uom;
         return {
             al_bom: bom,
             al_bom_version: keep("al_bom_version"),
@@ -5823,6 +5850,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 : src.al_bom_vars,
             item_code: keep("item_code", meta && meta.item_code),
             item_name: keep("item_name", meta && meta.item_name),
+            uom: alumglass.product_uom(currentUom, meta && meta.uom),
         };
     }
 
@@ -6260,11 +6288,8 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
                 || (this.frm && this.frm.doc && this.frm.doc.name) || "",
             parenttype: "Quotation",
         };
-        ["qty", "uom"].forEach((fieldname) => {
-            if (row[fieldname] !== undefined && row[fieldname] !== null) {
-                params[fieldname] = row[fieldname];
-            }
-        });
+        if (row.qty !== undefined && row.qty !== null) params.qty = row.qty;
+        params.uom = values.uom || alumglass.product_uom(row.uom, this._bom_meta && this._bom_meta.uom);
         return params;
     }
 
@@ -6661,6 +6686,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             al_bom_vars: vars_json,
             item_code: values.item_code || "",
             item_name: values.item_name || "",
+            uom: values.uom,
             parent: this.parent_name
                 || (this.frm && this.frm.doc && this.frm.doc.name) || "",
             parenttype: "Quotation",
@@ -6689,7 +6715,7 @@ alumglass.quotation.ItemParamDialog = class ItemParamDialog {
             // khi rỗng, còn `_apply_row_to_form` lại chép `child_doc` cũ đè
             // lên dòng lưới.
             const values = this._collect_row_values();
-            ["al_bom", "al_bom_version", "item_code", "item_name"].forEach((fn) => {
+            ["al_bom", "al_bom_version", "item_code", "item_name", "uom"].forEach((fn) => {
                 this._write_row_field(cdt, cdn, fn, values[fn]);
             });
         }

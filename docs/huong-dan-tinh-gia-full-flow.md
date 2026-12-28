@@ -485,14 +485,14 @@ quả cũ (map `bucket_name` theo `bucket_labels`/`bucket_meta`).
   **nhãn người đọc** lấy động từ metadata **AL Cost Bucket** (`bucket_labels`/`bucket_meta`;
   fallback mã; không có mã ⇒ *"Chưa phân nhóm"*), cộng tổng **Thành tiền** nhóm (ô cuối,
   `title` ghi phạm vi N đơn vị) và `colspan=19` cho ô nhãn.
-- Header `Tổng Dài` có dòng đơn vị phụ *mm · vật tư dạng dài* + `title`; header `KL` có
+- Header `Tổng Dài` có dòng đơn vị phụ *m · vật tư dạng dài* + `title`; header `KL` có
   *kg · SL* + `title`; `SL` / `Tổng SL` / `Trọng lượng` có `title` giải thích như Pricing Center.
 - **STT** đánh lại liên tục 1..n theo thứ tự nhóm/dòng đang hiển thị (không tính hàng tiêu đề
   nhóm).
 - Cột tính toán dùng chung quy tắc Pricing Center `logic.line_metrics` qua helper
   `alumglass.line_table_metrics(line, rowQty, opts)`: `row_qty` = số lượng dòng báo giá (fallback
-  1); `Tổng SL = SL × row_qty`; `Tổng Dài = chiều dài × Tổng SL` (dạng dài, kính 2D `—`);
-  `KL`: dạng dài = `Tổng Dài × Trọng lượng / 1000`, kính = `Rộng × Cao × Tổng SL / 1.000.000`,
+  1); `Tổng SL = SL × row_qty`; `Tổng Dài (m) = chiều dài (mm) × Tổng SL / 1000` (dạng dài, kính 2D `—`);
+  `KL`: dạng dài = `Tổng Dài (m) × Trọng lượng (kg/m)`, kính = `Rộng × Cao × Tổng SL / 1.000.000`,
   phụ kiện đếm = `Tổng SL`; `Thành tiền = line_total × row_qty`.
 - **Ghi chú dưới bảng Chi tiết** (`.al-bom-lines-note`) ghi rõ: SL theo BOM cho 1 bộ; Tổng SL =
   SL × số lượng dòng báo giá (đang là N); Thành tiền từng dòng + tổng đầu nhóm tính cho N đơn

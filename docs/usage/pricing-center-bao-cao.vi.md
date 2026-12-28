@@ -31,11 +31,21 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
    (đều là link mở bản ghi), trạng thái và nút `×` / **Xoá sản phẩm**.
 3. **Chi tiết sản phẩm**: chọn thẻ sản phẩm để xem/sửa:
    - **Chọn BOM & cấu hình**: BOM, phiên bản BOM, hãng nhôm, hệ nhôm, bộ phụ
-     kiện, mẫu tính giá, ĐVT, mã KH, diễn giải, số lượng; nút **Xem BOM** /
+     kiện, mẫu tính giá, **ĐVT** (giữ ĐVT hợp lệ người dùng chọn, nếu chưa có thì
+     lấy `AL BOM.uom` → `AL Accessory Set.uom` → «Bộ»; chỉ các giá trị cũ đúng
+     `""`, `Nos`, `nos`, `NOS`, `kg` bị coi là chưa khai và đồng bộ lại, còn `m`,
+     `m2`, `m²`, `Kg`… là ĐVT hợp lệ được giữ),
+     mã KH, diễn giải, số lượng; nút **Xem BOM** /
      **Xem định nghĩa BOM** mở bảng đầy đủ cột và công thức của `AL Bom Item`.
    - **Tham số sản phẩm / Biến đầu vào** và **Biến hệ thống** (khôi phục mặc
-     định được). Biến tự nạp giá trị mặc định theo cấu hình BOM/hệ nhôm/lựa
-     chọn phụ kiện và tự tính lại khi đủ đầu vào. Đổi **Bộ phụ kiện** thì danh
+     định được; biến hệ thống vẫn hiện trong khối «Biến hệ thống (tự động)» dù
+     máy chủ gắn cờ kỹ thuật/ẩn và không chặn tính tự động). Nhãn tham số ghi
+     kèm mã biến trong ngoặc vuông, ví dụ *Chiều rộng (mm) [W_mm]*. Biến tự
+     nạp giá trị mặc định theo cấu hình BOM/hệ nhôm/lựa chọn phụ kiện và tự
+     tính lại khi đủ đầu vào. Giá trị biến số dạng chuỗi (kể cả dấu phẩy thập
+     phân) được máy chủ ép kiểu số theo khai báo `AL Variable Library` trước
+     khi tính/lưu, ⛔ làm lỗi công thức hay ghép chuỗi; biến Select/Link/Data
+     giữ nguyên. Đổi **Bộ phụ kiện** thì danh
      sách biến lựa chọn phụ kiện đổi theo bộ đang chọn (bộ không khai nhóm lựa
      chọn thì các ô phụ kiện cũ được bỏ khỏi bảng và `al_bom_vars`). Trường
      phụ kiện chỉ **Bắt buộc** khi dòng `AL Accessory Set Item` có
@@ -150,10 +160,12 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
   cấp, vị trí lắp đặt, góc cắt, ghi chú; chỉ sửa SL mới kích hoạt tính lại
   máy chủ để Thành tiền, Cấu trúc chi phí và Phân tích chi phí đồng bộ; các
   cột kích thước, KL, đơn giá tính từ BOM nên khóa (Thành tiền tính từ BOM
-  theo SL hiện tại nên sửa SL làm đổi Thành tiền). **Tổng Dài** chỉ dành cho
-  vật tư dạng dài (mm); kính/tấm 2D để «—». **KL** không kèm đơn vị: nhôm/VTP
-  dạng dài = Tổng Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL /
-  1.000.000; phụ kiện/VTP đếm số lượng = Tổng SL. **Nơi cấp** hiển thị viết tắt
+  theo SL hiện tại nên sửa SL làm đổi Thành tiền). **Tổng Dài (m)** chỉ dành
+  cho vật tư dạng dài = chiều dài (mm) × Tổng SL / 1000; kính/tấm 2D để «—».
+  **KL** không kèm đơn vị: nhôm/VTP dạng dài = Tổng Dài (m) × Trọng lượng
+  (kg/m); kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm số lượng =
+  Tổng SL. Cột **ĐVT** từng dòng lấy theo `uom` của dòng vật tư (thiếu thì
+  theo phương pháp tính/`Item.stock_uom`; nhôm `Kg`, kính `m2`). **Nơi cấp** hiển thị viết tắt
   **CT** (Công trình) / **NM** (Nhà máy) lấy từ AL Bom Item; **Màu sắc** chọn
   từ danh mục màu chuẩn (giá trị ngoài danh mục được giữ nguyên).
 - **Cấu trúc chi phí**: bảng gồm STT, Mã khoản mục, Khoản mục, Công thức, Giá
@@ -204,10 +216,10 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
     **Rộng**, độ dày ở **Dày**, để trống **Cao**; kính điền **Rộng** và
     **Cao**, không điền **Dày**; phụ kiện điền số lượng ở **SL** và
     **Tổng SL**.
-  - **Tổng Dài** nằm ngay sau **Tổng SL**: chỉ là chiều dài (mm) của nhôm/vật
-    tư dạng dài = Rộng × Tổng SL; kính/tấm 2D để trống «—», ⛔ không có m².
+  - **Tổng Dài (m)** nằm ngay sau **Tổng SL**: chỉ là chiều dài (m) của nhôm/vật
+    tư dạng dài = chiều dài (mm) × Tổng SL / 1000; kính/tấm 2D để trống «—», ⛔ không có m².
   - **KL** (không kèm đơn vị trong ô, cột ĐVT ở sau): nhôm/VTP dạng dài = Tổng
-    Dài × Trọng lượng / 1000; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ
+    Dài (m) × Trọng lượng (kg/m); kính = Rộng × Cao × Tổng SL / 1.000.000; phụ
     kiện/VTP đếm số lượng = Tổng SL. Giá trị 0 hoặc trống hiển thị «—» (báo
     cáo và Excel dùng cùng quy ước này).
   - **Màu sắc**: chọn bất kỳ màu nào trong AL Color Standard (⛔ lọc màu đại
@@ -281,9 +293,36 @@ sửa tham số ngay khối Chi tiết, báo cáo & bản in đầy đủ.
   có gợi ý và nút mở bản ghi chuẩn của hệ thống; biến chọn danh sách giữ nguyên.
 - **Hãng phụ kiện và thương hiệu** trong Chi tiết sản phẩm dùng ô chọn chuẩn,
   có tên hiển thị và nút mở bản ghi; không hiện thêm mũi tên trùng lặp.
-- **Cột Tổng Dài / KL trong báo cáo, Excel**: giữ tiêu đề cột **Tổng Dài** và
-  **KL**, không ghi đơn vị trong ô; đơn vị theo loại vật tư được chú thích
-  tương ứng, giá trị 0/trống hiển thị «—» (thống nhất với màn hình).
+- **Cột Tổng Dài / KL trong báo cáo, Excel**: tiêu đề cột **Tổng Dài (m)** và
+  **KL**, không ghi đơn vị trong ô; **Tổng Dài tính bằng mét (m)** = chiều dài
+  (mm) × Tổng SL / 1000, KL dạng dài = Tổng Dài (m) × Trọng lượng (kg/m), kính
+  = Rộng × Cao × Tổng SL / 1.000.000, phụ kiện/VTP đếm = Tổng SL; giá trị
+  0/trống hiển thị «—» (thống nhất với màn hình).
+
+### Cập nhật đợt 2026-12-26
+
+- **Biến hệ thống**: hiện trong khối «Biến hệ thống (tự động)» của cả Pricing
+  Center và hộp thoại Tham số BOM (vẫn ẩn link nội bộ/màu); không chặn tính tự
+  động; vẫn sửa/khôi phục mặc định được.
+- **Ép kiểu số cho biến BOM**: sau khi gom `al_bom_vars`, biến khai
+  `Float`/`Int`/`Currency`/`Percent` trong `AL Variable Library` mà đang là
+  chuỗi số (kể cả `1.200,5`) được ép về số; Select/Link/Data/Check và khoá kỹ
+  thuật giữ nguyên. Công thức như Cánh đứng, Kính trên, Gioăng hết lỗi / không
+  ghép chuỗi.
+- **Nhãn tham số**: `Nhãn (đơn vị) [mã biến]`, nhãn đã có mã biến thì không lặp.
+- **ĐVT**: thêm `uom` trên `AL BOM`, `AL Bom Item`, `AL Accessory Set`,
+  `AL Accessory Item`; sản phẩm mặc định «Bộ» (`UOM` Bộ được tạo tự động khi
+  migrate/seed), thứ tự lấy ĐVT sản phẩm: người dùng chọn (nếu hợp lệ) →
+  `AL BOM.uom` → `AL Accessory Set.uom` → «Bộ». Ô ĐVT sản phẩm ở Pricing Center
+  không nhận các giá trị cũ `Nos`/`kg`/rỗng (đặt lại giá trị trước và báo ngắn);
+  đổi BOM đồng bộ lại ĐVT theo BOM mới. Dòng vật tư ưu tiên `AL Bom Item/AL Accessory
+  Item.uom` → phương pháp tính → `Item.stock_uom`, cột ĐVT dòng vật tư có tooltip
+  phân biệt với ĐVT sản phẩm; lưu báo giá tự kiểm UOM tồn tại.
+- **Đồng bộ sau tính toán**: mọi đường tính lại (từng dòng, «Tính lại tất
+  cả», hàng loạt, đổi tham số/số lượng/BOM/ĐVT) vẽ lại đủ các tab Chi tiết
+  vật tư / Cấu trúc chi phí / Phân tích chi phí, tổng hợp và dữ liệu báo
+  cáo/bản in; «Cập nhật báo giá» lưu đúng phiếu nháp đang tải, gửi kết quả
+  mới nhất, `al_bom_vars` đã làm sạch và ĐVT đã đồng bộ.
 
 ## Liên kết biến trong công thức (AL Bom Item, Cost Template, AL Rule)
 
