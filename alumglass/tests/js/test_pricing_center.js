@@ -3171,10 +3171,39 @@ test("2026-12-24: Chi tiết vật tư — header căn giữa, dữ liệu dư�
 	assert(head.indexOf('class="num"') !== -1, "th cột số vẫn giữ nowrap như cũ");
 	assert(body.indexOf('<td class="left" title="${esc(groupLabel)}">${esc(groupText)}</td>') !== -1,
 		"ô dữ liệu Nhóm vẫn căn trái (kèm title nhãn người đọc)");
-	assert(body.indexOf('<td class="left">${esc(name)}</td>') !== -1,
+	assert(body.indexOf('<td class="left al-pc-line-name">${esc(name)}</td>') !== -1,
 		"ô dữ liệu Tên vật tư vẫn căn trái");
 	assert(body.indexOf('<td class="num">${dim(m.display_width)}</td>') !== -1,
 		"ô số liệu vẫn căn phải");
+});
+
+test("2026-12-28: Chi tiết vật tư — cột Mã/Tên rộng hơn, ĐVT/Màu/Nơi cấp/Góc cắt bé hơn", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const start = src.indexOf("function detail_lines_panel(");
+	const body = src.slice(start, src.indexOf("function renumber_visible_line_stt(", start));
+	const colgroup = body.slice(body.indexOf("<colgroup>"), body.indexOf("</colgroup>"));
+	const widths = (colgroup.match(/width:(\d+)px/g) || []).map((s) => Number(s.match(/\d+/)[0]));
+	assert.strictEqual(widths.length, 20, "colgroup phải khai đủ 20 cột");
+	// Thứ tự cột: 0 STT, 1 Nhóm, 2 Mã vật tư, 3 Tên vật tư, …, 12 ĐVT,
+	// 13 Màu sắc, 14 Nơi cấp, 15 Vị trí lắp đặt, 16 Góc cắt.
+	assert(widths[2] >= 180 && widths[3] >= 220, "cột Mã vật tư / Tên vật tư phải rộng");
+	assert(widths[12] <= 60, "cột ĐVT phải hẹp");
+	assert(widths[13] <= 110, "cột Màu sắc phải hẹp");
+	assert(widths[14] <= 90, "cột Nơi cấp phải hẹp");
+	assert(widths[16] <= 70, "cột Góc cắt phải hẹp");
+	assert(body.indexOf('<td class="left al-pc-line-code">${codeHtml}</td>') !== -1,
+		"ô Mã vật tư có class giữ mã trên một dòng");
+	const css = fs.readFileSync(path.join(
+		__dirname, "..", "..", "al_selling", "page", "pricing_center", "pricing_center.css"
+	), "utf8");
+	assert(/\.al-pc-lines-table\s*\{[^}]*min-width:\s*1760px/.test(css),
+		"bảng phải đủ rộng cho các cột mới");
+	assert(/\.al-pc-lines-table td\.al-pc-line-code\s*\{[^}]*white-space:\s*nowrap/.test(css),
+		"mã vật tư không được xuống dòng che mất mã");
+	assert(!/al-pc-lines-table td\[data-line-color-cell\]\s*\{[^}]*min-width:\s*150px/.test(css),
+		"ô Màu sắc không còn ép min-width 150px");
+	assert(!/al-pc-lines-table select\[data-line-edit="supplier_location"\][^{]*\{[^}]*min-width:\s*104px/.test(css),
+		"ô Nơi cấp / Góc cắt không còn ép min-width 104px");
 });
 
 test("2026-12-24: Chi tiết vật tư — STT liên tục theo thứ tự hiển thị, bỏ qua hàng tiêu đề nhóm", function () {

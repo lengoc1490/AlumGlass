@@ -6908,8 +6908,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				return `<tr class="al-pc-lines-group-row" data-line-idx="${idx}">
 					<td data-line-stt>${lineStt}</td>
 					<td class="left" title="${esc(groupLabel)}">${esc(groupText)}</td>
-					<td class="left">${codeHtml}</td>
-					<td class="left">${esc(name)}</td>
+					<td class="left al-pc-line-code">${codeHtml}</td>
+					<td class="left al-pc-line-name">${esc(name)}</td>
 					<td class="num">${dim(m.display_width)}</td>
 					<td class="num">${dim(m.display_height)}</td>
 					<td class="num">${dim(m.display_thickness)}</td>
@@ -6952,6 +6952,16 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		return `
 			<div class="al-pc-table-wrap">
 				<table class="al-pc-table al-pc-table-compact al-pc-lines-table">
+					<colgroup>
+						<col style="width:32px;"><col style="width:96px;">
+						<col style="width:200px;"><col style="width:240px;">
+						<col style="width:62px;"><col style="width:62px;"><col style="width:62px;">
+						<col style="width:76px;"><col style="width:64px;">
+						<col style="width:72px;"><col style="width:72px;"><col style="width:64px;">
+						<col style="width:46px;"><col style="width:96px;"><col style="width:76px;">
+						<col style="width:96px;"><col style="width:58px;"><col style="width:120px;">
+						<col style="width:76px;"><col style="width:88px;">
+					</colgroup>
 					<thead><tr>
 						<th>${esc(__("STT"))}</th><th>${esc(__("Nhóm"))}</th><th>${esc(__("Mã vật tư"))}</th>
 						<th>${esc(__("Tên vật tư"))}</th>

@@ -732,13 +732,13 @@
 	white-space: nowrap;
 	text-align: center;
 }
-.al-pc-lines-table input[data-line-edit="install_position"] { min-width: 96px; }
+.al-pc-lines-table input[data-line-edit="install_position"] { min-width: 0; }
 
 /* Ô màu dạng Link trong bảng Chi tiết vật tư — căn thẳng hàng + cùng chiều
    cao 28px với các ô nhập khác (.al-pc-line-input / .form-control của Frappe). */
 .al-pc-lines-table td[data-line-color-cell] {
-	min-width: 150px;
-	max-width: 190px;
+	min-width: 0;
+	max-width: none;
 	text-align: left !important;
 	vertical-align: middle !important;
 }
@@ -1096,7 +1096,9 @@
 .al-pc-var-group-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 8px 0 4px; }
 .al-pc-var-group-title { font-weight: 600; color: var(--al-pc-ink); min-width: 0; }
 .al-pc-group-body.is-collapsed { display: none; }
-.al-pc-lines-table { min-width: 1680px; }
+.al-pc-lines-table { min-width: 1760px; }
+.al-pc-lines-table td.al-pc-line-code { white-space: nowrap; }
+.al-pc-lines-table td.al-pc-line-name { min-width: 220px; }
 .al-pc-lines-table tbody.al-pc-lines-group-head-row td { background: var(--al-pc-surface-2); }
 .al-pc-lines-group-head td { background: #f1f6fb; font-size: 12px; padding: 6px 8px; border-top: 1px solid #c9d4dc; }
 .al-pc-lines-group-head b { margin-right: 8px; color: var(--al-pc-primary-700); }
@@ -1111,10 +1113,10 @@
 .al-pc-analysis-table .al-pc-analysis-total td { background: #f1f6fb; }
 .al-pc-analysis-table td.num { text-align: right; }
 .al-pc-analysis-table th.num { text-align: right; }
-.al-pc-lines-table td[data-line-color-cell] { min-width: 150px; }
+.al-pc-lines-table td[data-line-color-cell] { min-width: 0; }
 .al-pc-lines-table td[data-line-color-cell] .frappe-control { margin: 0; }
 .al-pc-lines-table select[data-line-edit="supplier_location"],
-.al-pc-lines-table select[data-line-edit="cut_angle"] { min-width: 104px; }
+.al-pc-lines-table select[data-line-edit="cut_angle"] { min-width: 0; width: 100%; }
 /* Ký hiệu hai đầu thanh dùng font đều nét để cột `|` `/` `\` thẳng hàng, dễ đọc. */
 .al-pc-lines-table select[data-line-edit="cut_angle"] { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .al-pc-analysis-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
