@@ -5594,6 +5594,9 @@ class BomOrchestrator:
             else:
                 item_code_resolved = (lit.get("item_code")
                                       or item.get("item_code") or "")
+            representative_code = (
+                str(item.get("item_code") or "").strip()
+                if is_glass_row and is_representative_glass(item) else "")
 
             # Vết "quy tắc tính số lượng": chỉ có khi `qty`/`qty_formula` là
             # dạng đơn giản `lookup_rule('MÃ', INPUT) [* MULT]`. Dòng không
@@ -5618,6 +5621,7 @@ class BomOrchestrator:
             self.bom_result.append({
                 "slug": slug,
                 "item_code": item_code_resolved,
+                "representative_code": representative_code,
                 "width": result.get(f"{slug}__width", 0),
                 "height": result.get(f"{slug}__height", 0),
                 "qty": result.get(f"{slug}__qty", 0),
@@ -5763,7 +5767,8 @@ class BomOrchestrator:
         """Áp sửa tay dòng vật tư từ Pricing Center (chỉ preview).
 
         `params["line_edits"]` là map `{ "slug:<slug>" | "idx:<n>": {qty?,
-        color?, supplier_location?, install_position?, cut_angle?, note?} }`
+        color?, supplier_location?, install_position?, cut_angle?, note?,
+        uom?} }`
         (chuỗi JSON hoặc dict; hỏng/không phải dict ⇒ bỏ qua). Chạy SAU B4 và
         TRƯỚC B5 để bucket + cost template (GIA_BAN/GIA_VAT/TONG_M2…) tính
         lại theo SL mới, đúng con số người dùng đang thấy.
@@ -5771,7 +5776,8 @@ class BomOrchestrator:
         Sửa SL: tính lại `total_qty = unit_qty * qty` (thiếu `unit_qty` ⇒ suy
         `total_qty cũ / qty cũ`, cuối cùng fallback 1) và `line_total =
         total_qty * unit_price`. Các trường màu/nơi cấp/vị trí lắp đặt/góc
-        cắt/ghi chú chỉ ghi đè chuỗi hiển thị (kể cả rỗng để xoá), ⛔ đổi giá.
+        cắt/ghi chú/ĐVT (`uom` → `unit`) chỉ ghi đè chuỗi hiển thị (kể cả
+        rỗng để xoá), ⛔ đổi giá.
         """
         if self.persist:
             return
@@ -5864,17 +5870,19 @@ class BomOrchestrator:
                                 nested_row.update(updated_fields)
 
             for fieldname in ("color", "supplier_location",
-                              "install_position", "cut_angle", "note"):
+                              "install_position", "cut_angle", "note", "uom"):
                 if fieldname not in override:
                     continue
                 value = override.get(fieldname)
                 if isinstance(value, (dict, list)):
                     continue
-                row[fieldname] = ("" if value is None else str(value)).strip()
+                value = ("" if value is None else str(value)).strip()
+                target = "unit" if fieldname == "uom" else fieldname
+                row[target] = value
                 if slug and isinstance(self.row_literals, dict):
                     lit = self.row_literals.get(slug)
                     if isinstance(lit, dict):
-                        lit[fieldname] = row[fieldname]
+                        lit[target] = value
 
     # ══════════════════════════════════════════════════════════════════
     # B5: Aggregate Cost Buckets — gom line_total theo cost_bucket

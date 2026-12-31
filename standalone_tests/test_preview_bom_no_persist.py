@@ -620,6 +620,7 @@ def test_preview_line_edits_truong_hien_thi_khong_doi_gia():
             "install_position": "Tầng 2",
             "cut_angle": "45",
             "note": " Ghi chú ",
+            "uom": " m ",
         },
     }))
     line = _line(edited, "vien_nhom")
@@ -628,17 +629,19 @@ def test_preview_line_edits_truong_hien_thi_khong_doi_gia():
     assert line["install_position"] == "Tầng 2", line
     assert line["cut_angle"] == "45", line
     assert line["note"] == "Ghi chú", line
+    assert line["unit"] == "m", line
     for key in ("buckets", "cost_template", "gia_ban", "gia_vat"):
         assert edited[key] == base_res[key], key
     assert line["line_total"] == _line(base_res, "vien_nhom")["line_total"]
 
     # Chuỗi rỗng có mặt trong override ⇒ XOÁ giá trị cũ.
     cleared = _preview(line_edits=json.dumps({
-        "slug:vien_nhom": {"color": "", "note": "   "},
+        "slug:vien_nhom": {"color": "", "note": "   ", "uom": ""},
     }))
     cleared_line = _line(cleared, "vien_nhom")
     assert cleared_line["color"] == "", cleared_line
     assert cleared_line["note"] == "", cleared_line
+    assert cleared_line["unit"] == "", cleared_line
     assert cleared["buckets"] == base_res["buckets"]
 
 

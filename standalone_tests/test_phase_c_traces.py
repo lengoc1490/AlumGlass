@@ -1846,6 +1846,7 @@ def test_representative_glass_selects_real_glass_master():
         orch = _run_rep_glass_engine()
         line = _line(orch, "kinh_tren")
         assert line["item_code"] == "ITEM-KINH-8", line
+        assert line["representative_code"] == "KINH-01", line
         assert line["glass_master"] == "KINH-DON-8", line
         assert line["unit_price"] == 300000, line
         assert line["total_thick_mm"] == 8, line
@@ -1919,6 +1920,7 @@ def test_representative_glass_not_chosen_reports_selection():
         orch = _run_rep_glass_engine()
         line = _line(orch, "kinh_tren")
         assert line["item_code"] == "", line
+        assert line["representative_code"] == "KINH-01", line
         assert line["glass_master"] == "", line
         assert line["unit_price"] == 0, line
         assert line.get("total_thick_mm", 0) == 0, line

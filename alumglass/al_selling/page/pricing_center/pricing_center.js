@@ -1506,7 +1506,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				: [];
 			const idx = Number(lineIndex);
 			if (!(idx >= 0) || !lines[idx] || typeof lines[idx] !== "object") return r;
-			const allowed = ["qty", "color", "supplier_location", "install_position", "cut_angle", "note"];
+			const allowed = ["qty", "color", "supplier_location", "install_position", "cut_angle", "note", "uom"];
 			if (allowed.indexOf(field) < 0) return r;
 			const line = lines[idx];
 			if (field === "qty") {
@@ -1521,6 +1521,8 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				line.unit_qty = _has_value(line.unit_qty) ? unit_qty : line.unit_qty;
 				line.total_qty = _round(unit_qty * qty, 6);
 				line.line_total = _round(_num(line.total_qty) * _num(line.unit_price), 4);
+			} else if (field === "uom") {
+				line.unit = String(value === null || value === undefined ? "" : value).trim();
 			} else {
 				line[field] = String(value === null || value === undefined ? "" : value).trim();
 			}
@@ -2779,6 +2781,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				["supplier_location", "install_position", "cut_angle", "note", "color"].forEach((f) => {
 					if (Object.prototype.hasOwnProperty.call(ov, f)) copy[f] = ov[f];
 				});
+				if (Object.prototype.hasOwnProperty.call(ov, "uom")) copy.unit = ov.uom;
 				if (Object.prototype.hasOwnProperty.call(ov, "qty")) {
 					const old_qty = _num(copy.qty);
 					const qty = Math.max(0, _num(ov.qty));
@@ -3823,6 +3826,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			color_doctype: "",
 			color_query: "",
 			line_color_controls: [],
+			line_uom_controls: [],
 			var_groups_cache: {},
 			param_dialog_open: false,
 			auto_batch_seq: 0,
@@ -6835,7 +6839,10 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				${tabs.map((t) => `<button type="button" class="al-pc-tab ${t.key === tab ? "is-active" : ""}" data-detail-tab="${esc(t.key)}">${esc(t.label)}</button>`).join("")}
 			</div>
 			<div class="al-pc-tab-panel">${panel}</div>`);
-		if (tab === "lines") mount_line_color_controls(state, row, result);
+		if (tab === "lines") {
+			mount_line_color_controls(state, row, result);
+			mount_line_uom_controls(state, row, result);
+		}
 		apply_read_only_state(state);
 	}
 
@@ -6885,9 +6892,9 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 			const rowsHtml = grp.rows.map(({ line, idx, metrics: m }) => {
 				const lineStt = sttMap[String(idx)] !== undefined ? sttMap[String(idx)] : "";
 				const name = line.item_name || line.line_label || line.line_name || __("Mặt hàng chưa đặt tên");
-				const code = line.item_code || "—";
+				const code = line.item_code || line.representative_code || "—";
 				// Bấm vào Mã vật tư để xem quy luật tra cứu giá (⛔ nút «?» riêng).
-				const codeHtml = (line.slug || line.item_code)
+				const codeHtml = (line.slug || line.item_code || line.representative_code)
 					? `<a href="#" class="al-pc-line-code-link" data-line-explain="${idx}" title="${esc(__("Xem cách tra cứu mã và vì sao ra số này"))}">${esc(code)}</a>`
 					: esc(code);
 				const colorCode = line_color_code(state, rowVars, line);
@@ -6918,7 +6925,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					<td class="num">${totalLenText}</td>
 					<td class="num">${m.weight_per_unit !== null ? esc(logic.format_number(m.weight_per_unit, 3)) : "—"}</td>
 					<td class="num"><b>${klText}</b></td>
-					<td>${esc(m.unit || line.unit || "—")}</td>
+					<td class="al-pc-line-uom-cell" data-line-uom-cell="${idx}"><span class="al-pc-uom-fallback">${esc(m.unit || line.unit || "—")}</span></td>
 					<td class="left" data-line-color-cell="${idx}" data-color-code="${esc(colorCode)}" title="${esc(colorCode ? color_display_value(state, colorCode) : "")}"></td>
 					<td><select class="form-control input-sm al-pc-line-input" data-line-edit="supplier_location" data-line-idx="${idx}" aria-label="${esc(__("Nơi cấp"))}">
 						${logic.supplier_location_options(supVal, state).map((opt) => (
@@ -6958,7 +6965,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 						<col style="width:62px;"><col style="width:62px;"><col style="width:62px;">
 						<col style="width:76px;"><col style="width:64px;">
 						<col style="width:72px;"><col style="width:72px;"><col style="width:64px;">
-						<col style="width:46px;"><col style="width:96px;"><col style="width:76px;">
+						<col style="width:84px;"><col style="width:96px;"><col style="width:76px;">
 						<col style="width:96px;"><col style="width:58px;"><col style="width:120px;">
 						<col style="width:76px;"><col style="width:88px;">
 					</colgroup>
@@ -6969,7 +6976,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 						<th class="num" title="${esc(__("SL là số lượng theo cấu hình BOM cho 1 bộ."))}">${esc(__("SL"))}</th><th class="num" title="${esc(__("Tổng SL = SL × số lượng dòng báo giá."))}">${esc(__("Tổng SL"))}</th>
 						<th class="num" title="${esc(__("Vật tư dạng dài: Tổng Dài (m) = Rộng × Tổng SL / 1000. Kính/tấm 2D không có Tổng Dài."))}">${esc(__("Tổng Dài"))}<span class="al-pc-col-unit">${esc(__("m · vật tư dạng dài"))}</span></th>
 						<th class="num" title="${esc(__("Trọng lượng đơn vị (kg/m) của vật tư dạng dài."))}">${esc(__("Trọng lượng"))}</th>
-						<th class="num" title="${esc(__("KL: nhôm/VTP dạng dài = Tổng Dài (m) × Trọng lượng; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm = Tổng SL. Không kèm đơn vị trong ô."))}">${esc(__("KL"))}<span class="al-pc-col-unit">${esc(__("kg · SL"))}</span></th><th title="${esc(__("ĐVT của dòng vật tư (nhôm Kg, kính m2, phụ kiện theo mã hàng) — khác ĐVT sản phẩm báo giá (mặc định Bộ)."))}">${esc(__("ĐVT"))}</th>
+						<th class="num" title="${esc(__("KL: nhôm/VTP dạng dài = Tổng Dài (m) × Trọng lượng; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm = Tổng SL. Không kèm đơn vị trong ô."))}">${esc(__("KL"))}<span class="al-pc-col-unit">${esc(__("kg · SL"))}</span></th><th title="${esc(__("ĐVT (uom) của dòng vật tư — Link tới danh mục UOM, sửa được; mặc định theo AL Bom Item.uom (nhôm Kg, kính m2, phụ kiện theo mã hàng) — khác ĐVT sản phẩm báo giá (mặc định Bộ)."))}">${esc(__("ĐVT"))}</th>
 						<th>${esc(__("Màu sắc"))}</th><th>${esc(__("Nơi cấp"))}</th><th>${esc(__("Vị trí lắp đặt"))}</th>
 						<th>${esc(__("Góc cắt"))}</th><th>${esc(__("Ghi chú"))}</th>
 						<th class="num">${esc(__("Đơn giá"))}</th><th class="num">${esc(__("Thành tiền"))}</th>
@@ -6977,7 +6984,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 					${body}
 				</table>
 			</div>
-			<div class="al-pc-small-muted">${esc(__("SL là số lượng theo cấu hình BOM cho 1 bộ; Tổng SL = SL × số lượng báo giá. Tổng Dài (m) chỉ dành cho vật tư dạng dài = Rộng × Tổng SL / 1000; kính/tấm 2D không có Tổng Dài. KL: nhôm/VTP dạng dài = Tổng Dài (m) × Trọng lượng; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm số lượng = Tổng SL. Ô Tổng Dài và KL không kèm đơn vị; giá trị 0 hoặc trống hiển thị «—». ĐVT cột này là ĐVT của dòng vật tư (nhôm Kg, kính m2, phụ kiện theo mã hàng) — khác ĐVT sản phẩm báo giá (mặc định Bộ). Sửa được SL, màu sắc, nơi cấp, vị trí lắp đặt, góc cắt, ghi chú: sửa SL sẽ tính lại Thành tiền, Cấu trúc chi phí và Phân tích chi phí theo máy chủ; các cột kích thước, KL, đơn giá tính từ BOM nên khóa."))}</div>`;
+			<div class="al-pc-small-muted">${esc(__("SL là số lượng theo cấu hình BOM cho 1 bộ; Tổng SL = SL × số lượng báo giá. Tổng Dài (m) chỉ dành cho vật tư dạng dài = Rộng × Tổng SL / 1000; kính/tấm 2D không có Tổng Dài. KL: nhôm/VTP dạng dài = Tổng Dài (m) × Trọng lượng; kính = Rộng × Cao × Tổng SL / 1.000.000; phụ kiện/VTP đếm số lượng = Tổng SL. Ô Tổng Dài và KL không kèm đơn vị; giá trị 0 hoặc trống hiển thị «—». ĐVT cột này là ĐVT của dòng vật tư (nhôm Kg, kính m2, phụ kiện theo mã hàng) — khác ĐVT sản phẩm báo giá (mặc định Bộ). Sửa được SL, đơn vị tính, màu sắc, nơi cấp, vị trí lắp đặt, góc cắt, ghi chú: sửa SL sẽ tính lại Thành tiền, Cấu trúc chi phí và Phân tích chi phí theo máy chủ; các cột kích thước, KL, đơn giá tính từ BOM nên khóa."))}</div>`;
 	}
 
 	// Đánh lại STT các dòng vật tư đang hiện mỗi khi thu gọn/mở nhóm — số liền
@@ -7026,6 +7033,43 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 				ctrl.$input.attr("placeholder", __("Chọn màu…"));
 			}
 			state.line_color_controls.push(ctrl);
+		});
+	}
+
+	// Gắn ô ĐVT dạng Link UOM cho từng dòng vật tư sau khi bảng đã render.
+	// Giá trị hiển thị ban đầu là `line.unit` (engine lấy từ AL Bom Item.uom /
+	// AL Accessory Item.uom); sửa thì ghi vào line_edits khoá `uom`.
+	function mount_line_uom_controls(state, row, result) {
+		const $box = $(state.page.main).find('[data-role="detail_tabs"]');
+		const lines = (result && Array.isArray(result.lines)) ? result.lines : [];
+		if (!$box.length || typeof frappe === "undefined" || !frappe.ui || !frappe.ui.form
+			|| typeof frappe.ui.form.make_control !== "function") return;
+		state.line_uom_controls = [];
+		lines.forEach((line, idx) => {
+			if (!line || typeof line !== "object") return;
+			const $cell = $box.find('[data-line-uom-cell="' + idx + '"]');
+			if (!$cell.length) return;
+			const current = String(line.unit || "").trim();
+			let ctrlRef = null;
+			$cell.empty();
+			const ctrl = make_control($cell, {
+				fieldname: "line_uom_" + idx,
+				fieldtype: "Link",
+				options: "UOM",
+				label: "",
+				default: current,
+			}, () => {
+				const val = String(ctrlRef.get_value() || "").trim();
+				on_line_edit(state, "uom", idx, val);
+			});
+			ctrlRef = ctrl;
+			set_control(ctrl, current);
+			if (ctrl.$input) {
+				ctrl.$input.attr("aria-label", __("Đơn vị tính"));
+				ctrl.$input.attr("title", current || __("Chọn đơn vị tính từ danh mục UOM"));
+				ctrl.$input.attr("placeholder", __("ĐVT"));
+			}
+			state.line_uom_controls.push(ctrl);
 		});
 	}
 
@@ -8007,6 +8051,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		state.link_display = {};
 		state.var_groups_cache = {};
 		state.line_color_controls = [];
+		state.line_uom_controls = [];
 		state.rows = ((payload && payload.rows) || []).map(normalize_loaded_row);
 		state.active_id = state.rows.length ? state.rows[0].id : "";
 		state.bom = state.active_id ? (state.rows[0].al_bom || "") : "";
@@ -9247,7 +9292,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		if (state && state.read_only) return;
 		const row = active_row(state);
 		if (!row) return;
-		const editable = ["qty", "color", "supplier_location", "install_position", "cut_angle", "note"];
+		const editable = ["qty", "color", "supplier_location", "install_position", "cut_angle", "note", "uom"];
 		if (editable.indexOf(field) < 0) return;
 		// Ô SL trống/≤ 0 ⇒ chặn, báo rõ và giữ nguyên số lượng cũ (vẽ lại ô)
 		// thay vì âm thầm ghi 0 rồi tính lại theo 0.
@@ -9630,6 +9675,7 @@ frappe.pricing_center.DRAFT_KEY = "alumglass_pricing_center_draft_v1";
 		state.color_pending = {};
 		state.color_choice_labels = {};
 		state.line_color_controls = [];
+		state.line_uom_controls = [];
 		state.var_groups_cache = {};
 		state.param_dialog_open = false;
 		state.recalc_busy = false;

@@ -3187,7 +3187,7 @@ test("2026-12-28: Chi tiết vật tư — cột Mã/Tên rộng hơn, ĐVT/Màu
 	// Thứ tự cột: 0 STT, 1 Nhóm, 2 Mã vật tư, 3 Tên vật tư, …, 12 ĐVT,
 	// 13 Màu sắc, 14 Nơi cấp, 15 Vị trí lắp đặt, 16 Góc cắt.
 	assert(widths[2] >= 180 && widths[3] >= 220, "cột Mã vật tư / Tên vật tư phải rộng");
-	assert(widths[12] <= 60, "cột ĐVT phải hẹp");
+	assert(widths[12] >= 76 && widths[12] <= 96, "cột ĐVT đủ chỗ cho ô Link UOM, không rộng quá");
 	assert(widths[13] <= 110, "cột Màu sắc phải hẹp");
 	assert(widths[14] <= 90, "cột Nơi cấp phải hẹp");
 	assert(widths[16] <= 70, "cột Góc cắt phải hẹp");
@@ -3196,7 +3196,7 @@ test("2026-12-28: Chi tiết vật tư — cột Mã/Tên rộng hơn, ĐVT/Màu
 	const css = fs.readFileSync(path.join(
 		__dirname, "..", "..", "al_selling", "page", "pricing_center", "pricing_center.css"
 	), "utf8");
-	assert(/\.al-pc-lines-table\s*\{[^}]*min-width:\s*1760px/.test(css),
+	assert(/\.al-pc-lines-table\s*\{[^}]*min-width:\s*1800px/.test(css),
 		"bảng phải đủ rộng cho các cột mới");
 	assert(/\.al-pc-lines-table td\.al-pc-line-code\s*\{[^}]*white-space:\s*nowrap/.test(css),
 		"mã vật tư không được xuống dòng che mất mã");
@@ -3587,6 +3587,63 @@ test("2026-12-28: nhóm «Cấu hình và thông số» bọc 5 phần khai báo
 		src.indexOf("function toggle_detail_panel_from("));
 	assert(all.indexOf('$section.children(".al-pc-panel-head")') !== -1,
 		"toggle_all_sections phải lấy head trực tiếp của từng panel");
+});
+
+test("2026-12-31: Chi tiết vật tư — cột ĐVT là Link UOM, sửa lưu line_edits/unit", function () {
+	const row = {
+		id: "r1", qty: 1,
+		result: { lines: [
+			{ slug: "khung", qty: 2, unit: "Kg", unit_price: 10, line_total: 20 },
+		] },
+	};
+	const edited = logic.apply_line_edit(row, 0, "uom", " m ");
+	assert.strictEqual(edited.result.lines[0].unit, "m",
+		"sửa ĐVT dòng phải ghi vào line.unit");
+	assert.strictEqual(JSON.parse(edited.al_bom_result).lines[0].unit, "m");
+	const edits = logic.record_line_edit({}, row.result.lines[0], 0, "uom", "m");
+	assert.deepStrictEqual(edits, { "slug:khung": { uom: "m" } },
+		"phải lưu sửa ĐVT vào line_edits khoá uom");
+	const applied = logic.apply_line_overrides(row.result, edits);
+	assert.strictEqual(applied.lines[0].unit, "m",
+		"áp lại line_edits phải hiện đúng ĐVT đã sửa");
+	assert.strictEqual(logic.line_edit_needs_recalc("uom"), false,
+		"sửa ĐVT không cần tính lại giá");
+
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	assert(src.indexOf('data-line-uom-cell="${idx}"') !== -1,
+		"ô ĐVT phải có đích gắn control Link UOM");
+	assert(src.indexOf("function mount_line_uom_controls(") !== -1,
+		"thiếu hàm gắn ô ĐVT dạng Link UOM");
+	const mountStart = src.indexOf("function mount_line_uom_controls(");
+	const mountBody = src.slice(mountStart, src.indexOf("function cost_meta_context(", mountStart));
+	assert(mountBody.indexOf('fieldtype: "Link"') !== -1
+		&& mountBody.indexOf('options: "UOM"') !== -1,
+		"ô ĐVT phải là control Link tới UOM");
+	assert(mountBody.indexOf('on_line_edit(state, "uom", idx, val)') !== -1,
+		"đổi ĐVT phải ghi qua on_line_edit");
+	const tabsStart = src.indexOf("function render_detail_tabs(");
+	const tabsBody = src.slice(tabsStart, src.indexOf("function line_color_code(", tabsStart));
+	assert(tabsBody.indexOf("mount_line_uom_controls(state, row, result)") !== -1,
+		"render_detail_tabs phải gắn ô ĐVT Link UOM");
+	const editStart = src.indexOf("function on_line_edit(");
+	const editBody = src.slice(editStart, src.indexOf("function delete_row(", editStart));
+	assert(editBody.indexOf('"uom"]') !== -1,
+		"on_line_edit phải cho sửa trường uom");
+	const css = fs.readFileSync(path.join(
+		__dirname, "..", "..", "al_selling", "page", "pricing_center", "pricing_center.css"
+	), "utf8");
+	assert(css.indexOf("td[data-line-uom-cell] .frappe-control") !== -1,
+		"CSS phải phủ ô Link UOM trong bảng Chi tiết vật tư");
+});
+
+test("2026-12-31: Chi tiết vật tư — dòng kính đại diện chưa chọn hiện mã KINH-xx thay vì —", function () {
+	const src = fs.readFileSync(PAGE_JS, "utf8");
+	const start = src.indexOf("function detail_lines_panel(");
+	const body = src.slice(start, src.indexOf("function renumber_visible_line_stt(", start));
+	assert(body.indexOf('const code = line.item_code || line.representative_code || "—";') !== -1,
+		"mã vật tư phải lấy mã đại diện khi dòng kính chưa chọn kính thực tế");
+	assert(body.indexOf("(line.slug || line.item_code || line.representative_code)") !== -1,
+		"link giải thích phải hiện với dòng có mã đại diện");
 });
 
 console.log("");

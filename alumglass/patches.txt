@@ -49,3 +49,4 @@ alumglass.patches.v1_0.cleanup_legacy_bom_versions_20261221
 alumglass.patches.v1_0.sync_sample_master_data_20261222
 alumglass.patches.v1_0.backfill_cost_template_unit
 alumglass.patches.v1_0.ensure_product_uom_20261226
+alumglass.patches.v1_0.seed_sample_bom_xingfa_felite
